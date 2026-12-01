@@ -74,7 +74,7 @@ function vInvMobile() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
   const wl = watchlistSymbols(list), trends = state.market._trends?.rows || [];
   const tabs = '<div class="market-tabs" role="tablist">'
-    + [['resumen', 'En directo'], ['activos', 'Cartera (' + list.length + ')'], ['derivs', 'Derivados (' + ders.length + ')']].map(([k, n]) => '<button type="button" data-invview="' + k + '" aria-pressed="' + (invView === k) + '">' + n + '</button>').join('')
+    + [['resumen', 'En directo'], ['activos', 'Cartera (' + list.length + ')'], ['derivs', 'Derivados (' + ders.length + ')'], ['plan', 'Plan']].map(([k, n]) => '<button type="button" data-invview="' + k + '" aria-pressed="' + (invView === k) + '">' + n + '</button>').join('')
     + '</div>';
   const refreshBtn = btn(ico('sync'), state.settings.worker ? 'data-act="refresh" aria-label="Actualizar"' : 'data-act="prices" aria-label="Actualizar precios"', 'ghost iconbtn');
   const primaryAct = invView === 'derivs'
@@ -83,7 +83,9 @@ function vInvMobile() {
   const acts = refreshBtn + primaryAct;
 
   let body = '';
-  if (invView === 'derivs') {
+  if (invView === 'plan') {
+    body = renderStrategyView(true);
+  } else if (invView === 'derivs') {
     const stressLiqHits = ders.filter(d => {
       if (!d.liq || !d.mark) return false;
       const newMark = d.mark * (1 + marketShock / 100);

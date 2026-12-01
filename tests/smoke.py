@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FAILS = []
 JS_MODULES = [
     'js/state.js', 'js/finance.js', 'js/charts.js', 'js/importers.js',
-    'js/live.js', 'js/connectors.js', 'js/ai.js',
+    'js/live.js', 'js/connectors.js', 'js/strategy.js', 'js/ai.js',
     'js/views-desktop.js', 'js/views-mobile.js', 'js/app.js'
 ]
 def ok(m): print('  ✓', m)
@@ -55,16 +55,23 @@ async def browser_checks():
             return await route.abort()
         p = re.split(r'worker(?:-backup)?\.test', r.url, 1)[1]
         if r.headers.get('x-caudal-token') != 'TOKEN-PRUEBA': return await route.fulfill(status=401, json={'error': 'Código incorrecto'})
-        if p.startswith('/ping'): return await route.fulfill(json={'ok': True, 'version': 'w6', 'kv': True, 'originProtected': True, 'openBanking': True, 'onchain': True, 'ohlcv': True, 'ai': {'gemini': True}, 'mirrors': [], 'exchanges': {'binance': True, 'kraken': True, 'kraken_futures': True, 'kucoin': True, 'okx': False, 'bybit': False}})
+        if p.startswith('/ping'): return await route.fulfill(json={'ok': True, 'version': 'w6', 'kv': True, 'originProtected': True, 'openBanking': True, 'onchain': True, 'ohlcv': True, 'ai': {'gemini': True}, 'mirrors': [], 'exchanges': {'binance': True, 'kraken': True, 'kraken_futures': True, 'kucoin': True, 'okx': True, 'okx_eth': False, 'bybit': False}})
         if p.startswith('/balances'): return await route.fulfill(json={'exchanges': {
             'binance': {'assets': {'BTC': 0.05, 'ETH': 1, 'USDT': 200, 'EUR': 30}, 'positions': [{'symbol': 'BTCUSDT', 'amt': 0.01, 'side': 'long', 'entry': 60000, 'mark': 65000, 'pnl': 50, 'lev': 5, 'liq': 50000, 'margin': 130, 'exchange': 'binance'}]},
             'kucoin': {'assets': {'KCS': 40, 'USDT': 350}, 'positions': [{'symbol': 'ETHUSDTM', 'amt': 0.5, 'side': 'long', 'entry': 2900, 'mark': 3000, 'pnl': 50, 'lev': 4, 'liq': 2300, 'margin': 375, 'exchange': 'kucoin'}]},
-            'kraken': {'assets': {'ETH': 0.3, 'EUR': 150}, 'positions': []}
+            'kraken': {'assets': {'ETH': 0.3, 'EUR': 150}, 'positions': []},
+            'okx': {'assets': {'BTC': 0.05, 'USDC': -1800}, 'positions': [], 'margin': {'totalEq': 1450, 'adjEq': 1390, 'mmr': 130, 'imr': 260, 'mgnRatio': 10.69, 'borrowRateUsdc': 4.1, 'accruedInterestUsdc': 2.5, 'liabs': {'USDC': {'liab': 1800, 'interest': 2.5}}, 'details': [{'ccy': 'BTC', 'eq': 0.05, 'cashBal': 0.05, 'liab': 0}, {'ccy': 'USDC', 'eq': -1800, 'cashBal': 0, 'liab': 1800, 'interest': 2.5}]}}
         }, 'errors': {}})
-        if p.startswith('/prices'): return await route.fulfill(json={'eurusd': 1.08, 'crypto': {'BTC': {'usd': 65000, 'chg': 2.1}, 'ETH': {'usd': 3000, 'chg': -1}, 'USDT': {'usd': 1, 'chg': 0}, 'SOL': {'usd': 150, 'chg': 9}, 'KCS': {'usd': 11.5, 'chg': 3.4}}, 'yahoo': {'VWCE.DE': {'price': 120, 'cur': 'EUR', 'chg': 0.5}}})
+        if p.startswith('/okx-rates'): return await route.fulfill(json={'ok': True, 'usdcApr': 4.1, 'source': 'OKX'})
+        if p.startswith('/prices'): return await route.fulfill(json={'eurusd': 1.08, 'crypto': {'BTC': {'usd': 65000, 'chg': 2.1}, 'ETH': {'usd': 3000, 'chg': -1}, 'USDT': {'usd': 1, 'chg': 0}, 'USDC': {'usd': 1, 'chg': 0}, 'SOL': {'usd': 150, 'chg': 9}, 'KCS': {'usd': 11.5, 'chg': 3.4}}, 'yahoo': {'VWCE.DE': {'price': 120, 'cur': 'EUR', 'chg': 0.5}}})
         if p.startswith('/ohlcv'):
-            candles = [[1760000000000 + i * 86400000, 62000 + i * 50, 62400 + i * 50, 61700 + i * 50, 62200 + i * 50, 1200] for i in range(60)]
-            return await route.fulfill(json={'source': 'Binance', 'interval': '1d', 'candles': candles})
+            is_w = 'interval=1w' in p
+            is_eb = 'ETHBTC' in p
+            n = 220 if is_w else 60
+            base = 0.025 if is_eb else 45000
+            step = 0.00001 if is_eb else 80
+            candles = [[1700000000000 + i * (604800000 if is_w else 86400000), base + i * step, base + i * step * 1.02, base + i * step * 0.98, base + i * step, 1200] for i in range(n)]
+            return await route.fulfill(json={'source': 'Binance', 'interval': '1w' if is_w else '1d', 'candles': candles})
         if p.startswith('/hist'):
             sym = re.search(r'sym=(\w+)', p).group(1)
             return await route.fulfill(json={'eur': {'BTC': 50000, 'ETH': 2500, 'SOL': 120, 'USDT': 0.92}.get(sym, 1)})
@@ -245,6 +252,10 @@ async def browser_checks():
         ok('Velas OHLCV renderizadas') if await ev("!!document.querySelector('[data-chart=ohlcv]')") else fail('Falta gráfico de velas')
         await ev("invTab='derivs';render()"); await ev("editDeriv('')"); await ev("$('dv-instr').value='SOLUSDT';$('dv-size').value='10';$('dv-entry').value='140';$('dv-lev').value='5';document.querySelector('[data-act=\"dv-save\"]').click()")
         ok('Derivado manual creado') if await ev("state.derivs.length===1&&derivRows().length===3") else fail('Derivado manual falló')
+        await ev("(async()=>{invTab='plan';render();await loadStrategyMarketData(true)})()")
+        ok('Pestaña Plan BTC/ETH y cálculo OKX live') if await ev("!!document.querySelector('.strat-wrap')&&computeStrategyState().mode==='live'&&computeStrategyState().btc.usdcLiab===1800") else fail('Plan BTC/ETH falló')
+        await ev("document.querySelector('[data-act=\"strat-step-toggle\"][data-id=\"st_f3\"]').click()")
+        ok('Checklist Plan editable persistido') if await ev("getStrategy().steps.find(x=>x.id==='st_f3').done===true") else fail('Checklist Plan no persistió')
         await ev("state.settings.aiProvider='local';save(false);go('copiloto');sendChatMessage('¿Qué posiciones abiertas tengo?')"); await pg.wait_for_timeout(200)
         ok('Chat Copiloto local responde con posiciones') if await ev("state.aiChats[0].msgs.length===2&&state.aiChats[0].msgs[1].text.includes('Posiciones abiertas')") else fail('Chat local falló')
         for width, height in [(360, 800), (390, 844), (412, 915), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)]:

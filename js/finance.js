@@ -129,7 +129,7 @@ function positionRows() {
     else for (const l of state.ledger) if (l.acc === a.id) q[l.asset] = (q[l.asset] || 0) + l.change;
     for (const [asset, qty] of Object.entries(q)) if (Math.abs(qty) > 1e-9) rows.push({ acc: a.id, asset, qty });
   }
-  for (const r of rows) { const p = priceEUR(r.asset); r.eur = r.qty * p; r.priced = !!p || r.asset === 'EUR'; const c = assetCls(r.asset); r.cls = c === 'fiat' ? 'cash' : c; }
+  for (const r of rows) { const p = priceEUR(r.asset); r.eur = r.qty * p; r.isDebt = r.qty < 0; r.priced = !!p || r.asset === 'EUR'; const c = assetCls(r.asset); r.cls = c === 'fiat' ? 'cash' : c; }
   return rows;
 }
 function accValue(a, rows) { return sum(rows.filter(r => r.acc === a.id).map(r => r.eur)); }
@@ -384,6 +384,7 @@ function alerts() {
   for (const e of state.apiErrors || []) add('api|' + e, 'err', 'Conexión: ' + e);
   if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''));
   const lastTx = state.tx.map(t => t.date).sort().at(-1); if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.');
+  if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt);
   return out;
 }
 
@@ -417,7 +418,7 @@ async function taxPrefetch(onStep) {
 const histEUR = (s, t) => s === 'EUR' ? 1 : state.hist[s + '|' + t.slice(0, 13).replace(' ', 'T')] || null;
 function taxCompute() {
   const { groups } = taxGroups(), lots = {}, years = {}, missingPrice = new Set(), gaps = [];
-  const Y = y => years[y] = years[y] || { disp: [], rewards: [], derivs: [], gain: 0, loss: 0, rew: 0, der: 0 };
+  const Y = y => years[y] = years[y] || { disp: [], rewards: [], derivs: [], gain: 0, loss: 0, rew: 0, der: 0, marginInt: 0 };
   const consume = (asset, qty, t, refId) => {
     let need = qty, cost = 0, missing = 0; const q = lots[asset] = lots[asset] || [];
     while (need > 1e-12 && q.length) { const lot = q[0], take = Math.min(need, lot.qty); cost += lot.cpu * take; if (lot.missing) missing += take; lot.qty -= take; need -= take; if (lot.qty <= 1e-12) q.shift(); }
@@ -452,6 +453,8 @@ function taxCompute() {
       for (const l of g) if (!FIAT.includes(l.asset) && l.change < 0) consume(l.asset, -l.change, t, l.id);
     } else if (kind === 'deriv') {
       for (const l of g) { const p = l.asset === 'EUR' ? 1 : histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; Y(y).derivs.push({ t, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).der += v; }
+    } else if (kind === 'margin_interest') {
+      for (const l of g) { const p = l.asset === 'EUR' ? 1 : histEUR(l.asset, t); if (p) Y(y).marginInt += Math.abs(l.change) * p; }
     }
   }
   for (const d of state.derivs.filter(d => d.closeDate && d.exit)) {

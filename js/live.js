@@ -122,16 +122,17 @@ async function priceAt(sym, t) {
   return v;
 }
 
-async function loadOHLCV(sym, interval = chartInterval, force = false) {
+async function loadOHLCV(sym, interval = chartInterval, force = false, limit = 180) {
   const key = sym + '|' + interval, cached = state.ohlcv[key];
   const ttl = (interval === '15m' || interval === '1h') ? 180e3 : 900e3;
-  if (!force && cached && Date.now() - (cached.ts || 0) < ttl && cached.candles?.length) return cached;
+  if (!force && cached && Date.now() - (cached.ts || 0) < ttl && (cached.candles?.length || 0) >= Math.min(limit, 180)) return cached;
   let res = null;
   try {
     if (state.settings.worker) {
-      res = await api('/ohlcv?symbol=' + encodeURIComponent(sym) + '&interval=' + encodeURIComponent(interval) + '&limit=180&yahoo=' + encodeURIComponent(state.assets[sym]?.yahoo || ''));
-    } else if (isCryptoish(sym) && !STABLE.includes(sym)) {
-      const r = await fetch('https://data-api.binance.vision/api/v3/klines?symbol=' + sym + 'USDT&interval=' + interval + '&limit=180');
+      res = await api('/ohlcv?symbol=' + encodeURIComponent(sym) + '&interval=' + encodeURIComponent(interval) + '&limit=' + limit + '&yahoo=' + encodeURIComponent(state.assets[sym]?.yahoo || ''));
+    } else if ((isCryptoish(sym) || sym === 'ETHBTC') && !STABLE.includes(sym)) {
+      const bnPair = sym === 'ETHBTC' ? 'ETHBTC' : sym + 'USDT';
+      const r = await fetch('https://data-api.binance.vision/api/v3/klines?symbol=' + bnPair + '&interval=' + interval + '&limit=' + limit);
       if (r.ok) { const arr = await r.json(); res = { source: 'Binance', interval, candles: arr.map(x => [x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]) }; }
     }
     if (res && res.candles?.length) {
@@ -141,6 +142,21 @@ async function loadOHLCV(sym, interval = chartInterval, force = false) {
     }
   } catch (e) { console.warn('ohlcv', e.message); }
   return state.ohlcv[key] || null;
+}
+
+async function loadStrategyMarketData(force = false) {
+  const tasks = [
+    loadOHLCV('BTC', '1w', force, 260),
+    loadOHLCV('BTC', '1d', force, 220),
+    loadOHLCV('ETHBTC', '1w', force, 120)
+  ];
+  if (state.settings.worker) {
+    tasks.push(api('/okx-rates').then(r => {
+      if (r && r.usdcApr != null) { state.market._okxRates = { ts: Date.now(), usdcApr: +r.usdcApr, source: r.source || 'OKX' }; save(false); }
+    }).catch(() => { }));
+  }
+  await Promise.allSettled(tasks);
+  if (ready && view === 'inversiones') render();
 }
 
 function calcTechnical(closes) {

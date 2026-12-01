@@ -56,7 +56,7 @@ async function api(path, opts = {}) {
   throw lastNetErr || Error('No se pudo conectar con el servidor.');
 }
 
-const EXCH = { binance: 'Binance', kraken: 'Kraken', kraken_futures: 'Kraken Futures', kucoin: 'KuCoin', okx: 'OKX', bybit: 'Bybit' };
+const EXCH = { binance: 'Binance', kraken: 'Kraken', kraken_futures: 'Kraken Futures', kucoin: 'KuCoin', okx: 'OKX BTC_CORE', okx_eth: 'OKX ETH_ALPHA', bybit: 'Bybit' };
 let balBusy = false;
 
 async function syncBalances(manual = false) {
@@ -71,6 +71,7 @@ async function syncBalances(manual = false) {
         if (!a) { a = { id: 'a_api_' + ex, name: EXCH[ex] || ex, kind: 'exchange', inst: EXCH[ex] || ex, currency: 'EUR', api: ex, reportsSpain: ex === 'binance' }; state.accounts.push(a); structural = true; }
         const assets = {}; for (const [k, v] of Object.entries(data.assets || {})) { const s = normAsset(k); assets[s] = (assets[s] || 0) + (+v || 0); ensureAsset(s); }
         state.apiBal[a.id] = { ts: Date.now(), assets };
+        if (data.margin) state.apiMargin[a.id] = { ts: Date.now(), ...data.margin };
         for (const p of data.positions || []) derivs.push({ ...p, acc: a.id, exchange: p.exchange || ex });
         for (const w of data.warnings || []) errs.push((EXCH[ex] || ex) + ': ' + w);
       }
@@ -461,7 +462,7 @@ const VAULT_GROUPS = {
     required: []
   },
   okx: {
-    label: 'OKX',
+    label: 'OKX · BTC_CORE',
     tab: 'okx',
     fields: [
       ['vc-okx-key', 'OKX_KEY'],
@@ -469,6 +470,16 @@ const VAULT_GROUPS = {
       ['vc-okx-pass', 'OKX_PASSPHRASE']
     ],
     required: ['OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE']
+  },
+  okx_eth: {
+    label: 'OKX · ETH_ALPHA',
+    tab: 'okx',
+    fields: [
+      ['vc-okx-eth-key', 'OKX_ETH_KEY'],
+      ['vc-okx-eth-sec', 'OKX_ETH_SECRET'],
+      ['vc-okx-eth-pass', 'OKX_ETH_PASSPHRASE']
+    ],
+    required: ['OKX_ETH_KEY', 'OKX_ETH_SECRET', 'OKX_ETH_PASSPHRASE']
   },
   binance: {
     label: 'Binance',
@@ -575,7 +586,7 @@ function openConnectHub(initialTab = 'bancos') {
     { id: 'bancos', label: 'Bancos · PSD2', on: ebOn || ebAccCount > 0 },
     { id: 'kucoin', label: 'KuCoin', on: !!ex.kucoin },
     { id: 'kraken', label: 'Kraken', on: !!(ex.kraken || ex.kraken_futures) },
-    { id: 'okx', label: 'OKX', on: !!ex.okx },
+    { id: 'okx', label: 'OKX', on: !!(ex.okx || ex.okx_eth) },
     { id: 'binance-bybit', label: 'Binance / Bybit', on: !!(ex.binance || ex.bybit) },
     { id: 'wallets', label: 'Wallets On-Chain', on: wallets.length > 0 }
   ];
@@ -675,21 +686,41 @@ function openConnectHub(initialTab = 'bancos') {
     + '</div>';
 
   const okxCanClear = isVault('okx', ex.okx);
+  const okxEthCanClear = isVault('okx_eth', ex.okx_eth);
   const okxForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">OKX API Key</span><input type="password" class="ch-input" id="vc-okx-key" ' + secAttrs + ' placeholder="OKX_KEY…"></label>'
+    + '<label class="f ch-field"><span class="ch-label">OKX API Key (BTC_CORE / Principal)</span><input type="password" class="ch-input" id="vc-okx-key" ' + secAttrs + ' placeholder="OKX_KEY…"></label>'
     + '<label class="f ch-field"><span class="ch-label">OKX Secret Key</span><input type="password" class="ch-input" id="vc-okx-sec" ' + secAttrs + ' placeholder="OKX_SECRET…"></label>'
     + '<label class="f ch-field"><span class="ch-label">OKX Passphrase</span><input type="password" class="ch-input" id="vc-okx-pass" ' + secAttrs + ' placeholder="OKX_PASSPHRASE…"></label>'
     + '</div>'
     + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="okx"', 'primary')
-    + (okxCanClear ? btn('Desconectar', 'data-vault-clear="okx"', 'small') : '')
+    + btn(ico('sync') + 'Guardar BTC_CORE y sincronizar', 'data-vault-save="okx"', 'primary')
+    + (ex.okx ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx"', 'small') : '')
+    + (okxCanClear ? btn('Desconectar BTC_CORE', 'data-vault-clear="okx"', 'small') : '')
     + '</div>';
+  const okxEthForm = '<div class="form">'
+    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA API Key (opcional)</span><input type="password" class="ch-input" id="vc-okx-eth-key" ' + secAttrs + ' placeholder="OKX_ETH_KEY…"></label>'
+    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA Secret Key</span><input type="password" class="ch-input" id="vc-okx-eth-sec" ' + secAttrs + ' placeholder="OKX_ETH_SECRET…"></label>'
+    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA Passphrase</span><input type="password" class="ch-input" id="vc-okx-eth-pass" ' + secAttrs + ' placeholder="OKX_ETH_PASSPHRASE…"></label>'
+    + '</div>'
+    + '<div class="row ch-actions">'
+    + btn(ico('sync') + 'Guardar ETH_ALPHA y sincronizar', 'data-vault-save="okx_eth"', 'primary')
+    + (ex.okx_eth ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '')
+    + (okxEthCanClear ? btn('Desconectar ETH_ALPHA', 'data-vault-clear="okx_eth"', 'small') : '')
+    + '</div>';
+  const okxGuide = '<details class="ch-details mt-12"><summary>Guía paso a paso: crear subcuentas y claves Read en OKX Europe</summary><div class="ch-details-body"><ol class="m-0" style="padding-left:18px;line-height:1.55">'
+    + '<li><b>Ingreso barato:</b> Transferencia SEPA desde Santander (0,00 €) y compra <code>USDC/EUR</code> con orden Límite <b>Post-Only</b> (0,00 % comisión).</li>'
+    + '<li><b>Bajar comisiones a 0,08 % Maker:</b> Completa el test de idoneidad de derivados <code>X-Perps</code> en OKX Europe para desbloquear comisiones reducidas en Spot/Margin.</li>'
+    + '<li><b>Crear 2 subcuentas:</b> Perfil → <i>Sub-accounts → Create sub-account</i>: crea <b>BTC_CORE</b> (cuenta estándar/trading unificado) y <b>ETH_ALPHA</b> (opcional hasta que toque rotar).</li>'
+    + '<li><b>Crear clave API v5 Read en cada subcuenta:</b> Entra en cada subcuenta → <i>API → Create V5 API Key</i> → selecciona <b>solo permiso Read</b> (nunca Trade ni Withdraw) y pégala arriba.</li>'
+    + '</ol></div></details>';
 
   const paneOkx = '<div data-hub-pane="okx"' + (curTab === 'okx' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>OKX · Cuenta Unificada V5, Spot y Perpetuos</b><div class="ch-note">API V5 oficial · Balance unificado y posiciones de derivados</div></div><div class="row">' + envTag('okx') + badge(ex.okx) + '</div></div>'
+    + '<div class="ch-head"><div><b>OKX Europe · Subcuentas Spot Margin &amp; X-Perps</b><div class="ch-note">API V5 oficial (eea.okx.com) · Balances, deuda USDC, mgnRatio, tasa e historial</div></div><div class="row">' + envTag('okx') + badge(ex.okx, 'BTC_CORE') + badge(ex.okx_eth, 'ETH_ALPHA') + '</div></div>'
     + '<div class="callout"><b>Solo lectura:</b> En OKX → <i>API → Create V5 API Key</i>, selecciona exclusivamente el permiso <b>Read</b>. <b>Nunca</b> marques <i>Trade</i> ni <i>Withdraw</i>.</div>'
-    + (ex.okx ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + (okxCanClear ? btn('Desconectar', 'data-vault-clear="okx"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.okx, 'Cambiar credenciales de OKX', okxForm)
+    + ((ex.okx || ex.okx_eth) ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + (ex.okx ? btn('Historial BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'small') : '') + (ex.okx_eth ? btn('Historial ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '') + '</div>' : '')
+    + wrapCreds(!!ex.okx, 'Subcuenta 1 · BTC_CORE (OKX_KEY)', okxForm)
+    + '<div class="mt-10">' + wrapCreds(!!ex.okx_eth, 'Subcuenta 2 · ETH_ALPHA (opcional, OKX_ETH_KEY)', okxEthForm) + '</div>'
+    + okxGuide
     + '</div>';
 
   const bnCanClear = isVault('binance', ex.binance);

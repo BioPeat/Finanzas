@@ -51,6 +51,7 @@ function aiPayload(kind) {
       positions: derivRows().map(d => ({ instr: d.instr, exchange: d.exchange || 'manual', type: d.type, side: d.side, size: d.size, entry: d.entry, mark: d.mark, lev: d.lev, marginEUR: round(d.marginEUR), pnlEUR: round(d.pnlEUR), roiPct: d.roiPct != null ? round(d.roiPct, 1) : null, liq: d.liq, liqDistPct: d.liqDistPct != null ? round(d.liqDistPct, 1) : null }))
     },
     upcomingCharges: upcoming(21).slice(0, 6).map(u => ({ name: u.name, amount: round(u.amount), next: u.next })),
+    strategyPlan: typeof strategySummaryForAI === 'function' ? strategySummaryForAI() : null,
     alerts: alerts().slice(0, 10).map(a => a.txt)
   };
   if (state.settings.aiShareDetails) base.recentTransactions = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(t => ({ date: t.date, merchant: merchantOf(t.desc), amount: t.amount, category: catById(t.cat).name }));

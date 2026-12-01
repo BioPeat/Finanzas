@@ -57,6 +57,9 @@ const testSecrets = {
   OKX_KEY: 'okx_key_secret_value_111',
   OKX_SECRET: 'okx_sec_secret_value_222',
   OKX_PASSPHRASE: 'okx_pass_secret_value_333',
+  OKX_ETH_KEY: 'okx_eth_key_secret_value_777',
+  OKX_ETH_SECRET: 'okx_eth_sec_secret_value_888',
+  OKX_ETH_PASSPHRASE: 'okx_eth_pass_secret_value_999',
   KUCOIN_KEY: 'kc_key_secret_value_444',
   KUCOIN_SECRET: 'kc_sec_secret_value_555',
   KUCOIN_PASSPHRASE: 'kc_pass_secret_value_666'
@@ -65,6 +68,7 @@ r = await call('/credentials', { method: 'POST', body: JSON.stringify({ set: tes
 assert.equal(r.status, 200);
 j = await r.json();
 assert.equal(j.exchanges.okx, true);
+assert.equal(j.exchanges.okx_eth, true);
 assert.equal(j.exchanges.kucoin, true);
 for (const secVal of Object.values(testSecrets)) {
   assert.equal(JSON.stringify(j).includes(secVal), false);
@@ -84,6 +88,7 @@ r = await call('/ping');
 assert.equal(r.status, 200);
 j = await r.json();
 assert.equal(j.exchanges.okx, true);
+assert.equal(j.exchanges.okx_eth, true);
 assert.equal(j.exchanges.kucoin, true);
 for (const secVal of Object.values(testSecrets)) {
   assert.equal(JSON.stringify(j).includes(secVal), false);
@@ -95,6 +100,7 @@ j = await r.json();
 assert.equal(j.exchanges.okx, true);
 assert.equal(j.vaultLocked, false);
 assert.equal(j.credentialSources.okx, 'vault');
+assert.equal(j.credentialSources.okx_eth, 'vault');
 assert.equal(j.credentialSources.kucoin, 'vault');
 assert.equal(j.credentialSources.bybit, null);
 for (const secVal of Object.values(testSecrets)) {

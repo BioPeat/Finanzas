@@ -73,11 +73,12 @@ function goalRow(g) {
   return '<div class="goal" data-goal="' + g.id + '"><span class="ring" style="--p:' + pc.toFixed(0) + '" data-l="' + nf(pc, 0, 0) + '%"></span><div class="goal-body"><b>' + esc(g.name) + '</b><div class="faint goal-sub">' + money(saved, { d: 0 }) + ' de ' + money(g.target, { d: 0 }) + (left > 0 && months ? ' · ' + money(left / months, { d: 0 }) + '/mes hasta ' + fmtDate(g.date, { month: 'short', year: 'numeric' }) : left <= 0 ? ' · conseguido' : '') + '</div></div></div>';
 }
 function holdingRow(x) {
-  const p = state.prices[x.asset], g = x.cost != null && !x.costMissing ? x.eur - x.cost : null, pr = priceEUR(x.asset);
+  const isDebt = x.qty < 0;
+  const p = state.prices[x.asset], g = !isDebt && x.cost != null && !x.costMissing ? x.eur - x.cost : null, pr = priceEUR(x.asset);
   return '<button type="button" class="hold" data-asset="' + esc(x.asset) + '">'
-    + '<span class="cat-dot" style="background:' + assetColor(x.asset) + '"></span>'
-    + '<span class="hold-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + '</b><small>' + nf(x.qty, x.qty < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + (pr ? ' · <span data-live-price="' + esc(x.asset) + '">' + money(pr, { d: pr < 1 ? 4 : 2 }) + '</span>' : ' · sin precio') + '</small></span>'
-    + '<span class="r"><b>' + money(x.eur, { d: 0 }) + '</b><small>' + (p?.chg != null ? '<span data-live-chg="' + esc(x.asset) + '" class="' + cls(p.chg) + '">' + pct(p.chg) + ' hoy</span>' : '') + (g != null ? (p?.chg != null ? ' · ' : '') + '<span class="' + cls(g) + '">' + money(g, { sign: true, d: 0 }) + ' FIFO</span>' : '') + '</small></span></button>';
+    + '<span class="cat-dot" style="background:' + (isDebt ? 'var(--down)' : assetColor(x.asset)) + '"></span>'
+    + '<span class="hold-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + (isDebt ? ' <span class="tag err">Deuda Margin</span>' : '') + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + (pr ? ' · <span data-live-price="' + esc(x.asset) + '">' + money(pr, { d: pr < 1 ? 4 : 2 }) + '</span>' : ' · sin precio') + '</small></span>'
+    + '<span class="r"><b class="' + (isDebt ? 'down' : '') + '">' + money(x.eur, { d: 0 }) + '</b><small>' + (p?.chg != null && !isDebt ? '<span data-live-chg="' + esc(x.asset) + '" class="' + cls(p.chg) + '">' + pct(p.chg) + ' hoy</span>' : '') + (g != null ? (p?.chg != null ? ' · ' : '') + '<span class="' + cls(g) + '">' + money(g, { sign: true, d: 0 }) + ' FIFO</span>' : '') + '</small></span></button>';
 }
 function accCard(a, rows) {
   const v = accValue(a, rows), n = a.kind === 'bank' || a.kind === 'cash' ? 0 : rows.filter(r => r.acc === a.id && !r.bank).length;
@@ -325,7 +326,9 @@ function vInvDesktop() {
   const posLbl = ds.count === 1 ? '1 posición' : ds.count + ' posiciones';
 
   let tabBody = '';
-  if (invTab === 'derivs') {
+  if (invTab === 'plan') {
+    tabBody = renderStrategyView(false);
+  } else if (invTab === 'derivs') {
     tabBody = '<div class="kpi-strip mb-16">'
       + '<div class="kpi-card"><small>PyG abierto</small><b class="' + cls(ds.totalPnlEUR) + '">' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</b><span>' + posLbl + ' · capital ' + money(ds.equityEUR, { d: 0 }) + '</span></div>'
       + '<div class="kpi-card"><small>Margen usado</small><b>' + money(ds.totalMarginEUR, { d: 0 }) + '</b><span>Bruta ' + money(ds.grossNotionalEUR, { d: 0 }) + '</span></div>'
@@ -337,7 +340,8 @@ function vInvDesktop() {
       + (stressLiqHits.length ? '<div class="callout err mt-12"><b>Riesgo de liquidación (' + stressLiqHits.length + '):</b> ' + stressLiqHits.map(x => esc(x.instr)).join(', ') + '</div>' : '<p class="note">Ningún derivado alcanza su precio de liquidación en este escenario.</p>')
       + '</section></div>';
   } else if (invTab === 'ops') {
-    tabBody = '<section class="panel"><div class="module-title"><b>Historial de operaciones (' + ops.length + ')</b><div class="row">' + (state.workerInfo?.exchanges?.kucoin ? btn('Importar KuCoin API', 'data-act="sync-hist" data-id="kucoin"', 'ghost small') : '') + (state.workerInfo?.exchanges?.kraken ? btn('Importar Kraken API', 'data-act="sync-hist" data-id="kraken"', 'ghost small') : '') + '</div></div>' + opsTable(ops) + '</section>';
+    const okxHistBtns = (state.workerInfo?.exchanges?.okx ? btn('Importar OKX BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'ghost small') : '') + (state.workerInfo?.exchanges?.okx_eth ? btn('Importar OKX ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'ghost small') : '');
+    tabBody = '<section class="panel"><div class="module-title"><b>Historial de operaciones (' + ops.length + ')</b><div class="row">' + okxHistBtns + (state.workerInfo?.exchanges?.kucoin ? btn('Importar KuCoin API', 'data-act="sync-hist" data-id="kucoin"', 'ghost small') : '') + (state.workerInfo?.exchanges?.kraken ? btn('Importar Kraken API', 'data-act="sync-hist" data-id="kraken"', 'ghost small') : '') + '</div></div>' + opsTable(ops) + '</section>';
   } else if (invTab === 'radar') {
     const intel = state.market[selectedSymbol];
     tabBody = '<div class="grid"><section class="panel span6"><div class="module-title"><b>Radar 24 h</b></div>'
@@ -355,7 +359,7 @@ function vInvDesktop() {
 
   const dersLbl = ders.length === 1 ? '1 derivado abierto' : ders.length + ' derivados abiertos';
   const tabBar = '<div class="tab-bar">'
-    + '<div class="seg"><button type="button" data-invtab="spot" aria-pressed="' + (invTab === 'spot') + '">Cartera Spot (' + list.length + ')</button><button type="button" data-invtab="derivs" aria-pressed="' + (invTab === 'derivs') + '">Derivados (' + ders.length + ')</button><button type="button" data-invtab="ops" aria-pressed="' + (invTab === 'ops') + '">Operaciones (' + ops.length + ')</button><button type="button" data-invtab="radar" aria-pressed="' + (invTab === 'radar') + '">Radar y Noticias</button></div>'
+    + '<div class="seg"><button type="button" data-invtab="spot" aria-pressed="' + (invTab === 'spot') + '">Cartera Spot (' + list.length + ')</button><button type="button" data-invtab="derivs" aria-pressed="' + (invTab === 'derivs') + '">Derivados (' + ders.length + ')</button><button type="button" data-invtab="ops" aria-pressed="' + (invTab === 'ops') + '">Operaciones (' + ops.length + ')</button><button type="button" data-invtab="radar" aria-pressed="' + (invTab === 'radar') + '">Radar y Noticias</button><button type="button" data-invtab="plan" aria-pressed="' + (invTab === 'plan') + '">Plan BTC/ETH</button></div>'
     + '</div>';
 
   const marketHeader = invTab === 'spot'
@@ -494,6 +498,7 @@ function vGoalsDesktop() {
   return head('Plan y Alertas', 'Bolsillos de ahorro, alertas de precio y límites de gasto.',
     btn(ico('plus') + 'Nuevo bolsillo', 'data-act="goal-new"', 'primary'))
     + '<div class="grid">'
+    + renderStrategySummaryCard()
     + '<section class="panel span6"><div class="module-title"><b>Bolsillos de ahorro</b></div>' + (state.goals.length ? state.goals.map(goalRow).join('') : compactEmpty('Sin bolsillos creados', 'Separa dinero para un objetivo o colchón de emergencia.'))
     + '<div class="module-title mt-20"><b>Alertas de precio en directo</b>' + btn('+ Nueva', 'data-act="add-price-alert"', 'ghost small') + '</div>'
     + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + pa.id + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + pa.id + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')

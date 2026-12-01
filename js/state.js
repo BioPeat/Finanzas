@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 20, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 21, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -126,7 +126,8 @@ function defaults() {
     aiNotes: [],    // partes guardados
     priceAlerts: [],// alertas de precio {id,sym,dir:'above'|'below',target,active,_m}
     aiChats: [],    // hilos de chat IA {id,title,msgs:[{role,text,t}],_m}
-    costs: {}, prices: {}, hist: {}, snaps: {}, ohlcv: {}, apiBal: {}, apiDerivs: [],
+    costs: {}, prices: {}, hist: {}, snaps: {}, ohlcv: {}, apiBal: {}, apiMargin: {}, apiDerivs: [],
+    strategy: null,
     rules: [], budgets: {}, dismissed: {}, watchlist: {}, market: {},
     deleted: {}, stamps: {},
     settings: { show: 'EUR', theme: 'dark', hide: false, lowBal: 100, worker: '', workerFallback: '', workerMirrors: [], token: '', sync: '', lastSync: 0, lastRemote: 0, lastPush: 0, pushed: 0, autoMinutes: 15, taxYear: 0, gestureHint: true, aiProvider: 'auto', aiModel: '', aiShareDetails: false, deviceId: 'dev_' + uid(), syncRetries: 0 }
@@ -144,7 +145,8 @@ function load() {
 function migrate(o) {
   const d = defaults(), s = { ...d, ...o, settings: { ...d.settings, ...(o.settings || {}) } };
   for (const k of [...LISTS, 'apiDerivs']) if (!Array.isArray(s[k])) s[k] = [];
-  for (const k of ['assets', 'costs', 'prices', 'hist', 'snaps', 'ohlcv', 'apiBal', 'budgets', 'dismissed', 'watchlist', 'market', 'deleted', 'stamps']) if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {};
+  for (const k of ['assets', 'costs', 'prices', 'hist', 'snaps', 'ohlcv', 'apiBal', 'apiMargin', 'budgets', 'dismissed', 'watchlist', 'market', 'deleted', 'stamps']) if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {};
+  if (s.strategy && (typeof s.strategy !== 'object' || Array.isArray(s.strategy))) s.strategy = null;
   for (const r of s.rules) if (!r.id) r.id = 'r:' + r.match;
   for (const t of s.tx) if (t && t.cat === 'otros' && /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULARIZACI[OÓ]N\s+INICIAL/i.test(String(t.desc || ''))) t.cat = 'interno';
   s.appRevision = APP_REVISION;
@@ -253,6 +255,8 @@ function mergeStates(local, remote) {
   out.snaps = { ...(remote.snaps || {}), ...out.snaps };
   out.ohlcv = { ...(remote.ohlcv || {}), ...out.ohlcv };
   for (const [k, v] of Object.entries(remote.apiBal || {})) if (!out.apiBal[k] || (v.ts || 0) > (out.apiBal[k].ts || 0)) out.apiBal[k] = v;
+  for (const [k, v] of Object.entries(remote.apiMargin || {})) if (!out.apiMargin[k] || (v.ts || 0) > (out.apiMargin[k].ts || 0)) out.apiMargin[k] = v;
+  if (remote.strategy && (!out.strategy || (remote.strategy._m || 0) > (out.strategy._m || 0))) out.strategy = clone(remote.strategy);
   if ((remote.apiTs || 0) > (local.apiTs || 0)) { out.apiDerivs = remote.apiDerivs || []; out.apiTs = remote.apiTs; }
   out.updated = Math.max(local.updated || 0, remote.updated || 0);
   return out;

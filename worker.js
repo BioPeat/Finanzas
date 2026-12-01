@@ -201,9 +201,43 @@ async function kucoin(env) {
 }
 
 // ---------- OKX V5 ----------
-async function okxReq(env, path, base = '') {
+function parseOkxBorrowApr(rawRate) {
+  const n = +rawRate;
+  if (!Number.isFinite(n) || n <= 0) return null;
+  // OKX devuelve tasa horaria (~0.000005) o diaria (~0.00011) según endpoint; normalizamos a % TAE
+  if (n < 0.0005) return +(n * 24 * 365 * 100).toFixed(2);
+  if (n < 0.05) return +(n * 365 * 100).toFixed(2);
+  return +n.toFixed(2);
+}
+async function okxPublicRates(env) {
+  const roots = [String(env?.OKX_BASE || 'https://www.okx.com').replace(/\/$/, '')];
+  if (!env?.OKX_BASE) roots.push('https://eea.okx.com');
+  for (const root of roots) {
+    try {
+      const r = await getJSON(root + '/api/v5/public/interest-rate-loan-quota');
+      const data = r && r.data && r.data[0];
+      const basic = (data && data.basic) || [];
+      const pick = ccy => basic.find(x => String(x.ccy || '').toUpperCase() === ccy);
+      const usdc = pick('USDC'), btc = pick('BTC'), eth = pick('ETH');
+      const usdcApr = usdc ? parseOkxBorrowApr(usdc.rate) : null;
+      if (usdcApr != null) {
+        return {
+          ok: true,
+          usdcApr,
+          btcApr: btc ? parseOkxBorrowApr(btc.rate) : null,
+          ethApr: eth ? parseOkxBorrowApr(eth.rate) : null,
+          ts: Date.now(),
+          source: 'OKX'
+        };
+      }
+    } catch (e) { }
+  }
+  return { ok: false, usdcApr: null, ts: Date.now(), source: 'OKX' };
+}
+async function okxReq(env, path, base = '', creds = null) {
   const root = (base || env.OKX_BASE || 'https://www.okx.com').replace(/\/$/, '');
-  const key = String(env.OKX_KEY || '').trim(), sec = String(env.OKX_SECRET || '').trim(), pass = String(env.OKX_PASSPHRASE || '').trim();
+  const c = creds || { key: env.OKX_KEY, sec: env.OKX_SECRET, pass: env.OKX_PASSPHRASE };
+  const key = String(c.key || '').trim(), sec = String(c.sec || '').trim(), pass = String(c.pass || '').trim();
   const ts = new Date().toISOString(), pre = ts + 'GET' + path;
   const sign = b64(await hmac('SHA-256', sec, pre));
   const r = await getJSON(root + path, { headers: { 'OK-ACCESS-KEY': key, 'OK-ACCESS-SIGN': sign, 'OK-ACCESS-TIMESTAMP': ts, 'OK-ACCESS-PASSPHRASE': pass } });
@@ -217,32 +251,85 @@ async function okxReq(env, path, base = '') {
 function isOkxRegionErr(e) {
   return (e && e.status === 401) || /50119|50111|50101|API key doesn't exist|Invalid OK-ACCESS-KEY/i.test(String(e && (e.okxCode || e.message) || ''));
 }
-async function okx(env) {
+async function okxAccount(env, creds = null, exId = 'okx') {
   let okxBase = String(env.OKX_BASE || 'https://www.okx.com').replace(/\/$/, '');
   let r;
   try {
-    r = await okxReq(env, '/api/v5/account/balance', okxBase);
+    r = await okxReq(env, '/api/v5/account/balance', okxBase, creds);
   } catch (e) {
     if (!env.OKX_BASE && isOkxRegionErr(e)) {
       okxBase = 'https://eea.okx.com';
-      r = await okxReq(env, '/api/v5/account/balance', okxBase);
+      r = await okxReq(env, '/api/v5/account/balance', okxBase, creds);
     } else throw e;
   }
   const assets = {}, positions = [], warnings = [];
-  for (const d of (r.data && r.data[0] && r.data[0].details) || []) add(assets, d.ccy, d.eq || d.cashBal || d.availBal);
+  const acc = (r.data && r.data[0]) || {};
+  const margin = {
+    totalEq: +acc.totalEq || 0,
+    adjEq: +acc.adjEq || 0,
+    mmr: +acc.mmr || 0,
+    imr: +acc.imr || 0,
+    mgnRatio: acc.mgnRatio !== '' && acc.mgnRatio != null ? +acc.mgnRatio : null,
+    isoEq: +acc.isoEq || 0,
+    uTime: +acc.uTime || Date.now(),
+    borrowRateUsdc: null,
+    accruedInterestUsdc: 0,
+    liabs: {},
+    details: []
+  };
+  for (const d of acc.details || []) {
+    add(assets, d.ccy, d.eq || d.cashBal || d.availBal);
+    const liab = Math.abs(+d.liab || 0), crossLiab = Math.abs(+d.crossLiab || 0), isoLiab = Math.abs(+d.isoLiab || 0), interest = Math.abs(+d.interest || 0);
+    margin.details.push({
+      ccy: d.ccy,
+      eq: +d.eq || 0,
+      cashBal: +d.cashBal || 0,
+      availBal: +d.availBal || 0,
+      eqUsd: +d.eqUsd || 0,
+      disEq: +d.disEq || 0,
+      liab,
+      crossLiab,
+      isoLiab,
+      interest
+    });
+    if (liab > 0 || crossLiab > 0 || isoLiab > 0 || interest > 0) {
+      margin.liabs[d.ccy] = { liab, crossLiab, isoLiab, interest };
+    }
+  }
   try {
-    const fr = await okxReq(env, '/api/v5/asset/balances', okxBase);
+    const fr = await okxReq(env, '/api/v5/asset/balances', okxBase, creds);
     for (const d of fr.data || []) add(assets, d.ccy, d.bal != null ? d.bal : ((+d.availBal || 0) + (+d.frozenBal || 0)));
   } catch (e) { warnings.push('fondos: ' + e.message); }
   try {
-    const pr = await okxReq(env, '/api/v5/account/positions', okxBase);
+    const pr = await okxReq(env, '/api/v5/account/positions', okxBase, creds);
     for (const p of pr.data || []) {
       const sz = +p.pos || 0; if (!sz) continue;
       const side = p.posSide === 'short' || sz < 0 ? 'short' : 'long';
-      positions.push({ symbol: p.instId, amt: side === 'short' ? -Math.abs(sz) : Math.abs(sz), side, entry: +p.avgPx || 0, mark: +p.markPx || 0, pnl: +p.upl || 0, lev: +p.lever || null, liq: +p.liqPx || null, margin: +p.margin || +p.imr || null, quote: p.ccy || 'USDT', exchange: 'okx', type: 'perpetuo' });
+      const type = p.instType === 'MARGIN' ? 'margen' : 'perpetuo';
+      positions.push({ symbol: p.instId, amt: side === 'short' ? -Math.abs(sz) : Math.abs(sz), side, entry: +p.avgPx || 0, mark: +p.markPx || 0, pnl: +p.upl || 0, lev: +p.lever || null, liq: +p.liqPx || null, margin: +p.margin || +p.imr || null, quote: p.ccy || 'USDT', exchange: exId, type, mgnMode: p.mgnMode || '', instType: p.instType || '' });
     }
   } catch (e) { warnings.push('posiciones: ' + e.message); }
-  return { assets, positions, warnings };
+  try {
+    const ir = await okxReq(env, '/api/v5/account/interest-rate?ccy=USDC', okxBase, creds);
+    const row = ir && ir.data && ir.data[0];
+    if (row && row.interestRate != null) margin.borrowRateUsdc = parseOkxBorrowApr(row.interestRate);
+  } catch (e) { }
+  if (margin.borrowRateUsdc == null) {
+    const pub = await okxPublicRates(env);
+    if (pub && pub.usdcApr != null) margin.borrowRateUsdc = pub.usdcApr;
+  }
+  try {
+    const ia = await okxReq(env, '/api/v5/account/interest-accrued?limit=50', okxBase, creds);
+    let totInt = 0;
+    for (const x of ia.data || []) {
+      if (String(x.ccy || '').toUpperCase() === 'USDC') totInt += Math.abs(+x.interest || 0);
+    }
+    if (totInt > 0) margin.accruedInterestUsdc = +totInt.toFixed(4);
+  } catch (e) { }
+  return { assets, positions, warnings, margin };
+}
+async function okx(env) {
+  return okxAccount(env, { key: env.OKX_KEY, sec: env.OKX_SECRET, pass: env.OKX_PASSPHRASE }, 'okx');
 }
 
 // ---------- Bybit V5 ----------
@@ -275,6 +362,7 @@ const EXCHANGES = {
   kraken_futures: { fn: krakenFutures, keys: ['KRAKEN_FUTURES_KEY', 'KRAKEN_FUTURES_SECRET'] },
   kucoin: { fn: kucoin, keys: ['KUCOIN_KEY', 'KUCOIN_SECRET', 'KUCOIN_PASSPHRASE'] },
   okx: { fn: okx, keys: ['OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE'] },
+  okx_eth: { fn: env => okxAccount(env, { key: env.OKX_ETH_KEY, sec: env.OKX_ETH_SECRET, pass: env.OKX_ETH_PASSPHRASE }, 'okx_eth'), keys: ['OKX_ETH_KEY', 'OKX_ETH_SECRET', 'OKX_ETH_PASSPHRASE'] },
   bybit: { fn: bybit, keys: ['BYBIT_KEY', 'BYBIT_SECRET'] }
 };
 
@@ -325,8 +413,52 @@ async function exchangeHistory(env, ex) {
         if (+f.fee && f.feeCurrency) rows.push({ t, asset: f.feeCurrency, change: -Math.abs(+f.fee), kind: 'fee', ref, note: 'Comisión' });
       }
     } catch (e) { warnings.push('fills spot: ' + e.message); }
+  } else if (ex === 'okx' || ex === 'okx_eth') {
+    const cfg = EXCHANGES[ex];
+    if (!cfg || !cfg.keys.every(k => env[k])) throw new Error('Faltan claves de ' + ex.toUpperCase() + '.');
+    const creds = ex === 'okx_eth'
+      ? { key: env.OKX_ETH_KEY, sec: env.OKX_ETH_SECRET, pass: env.OKX_ETH_PASSPHRASE }
+      : { key: env.OKX_KEY, sec: env.OKX_SECRET, pass: env.OKX_PASSPHRASE };
+    let okxBase = String(env.OKX_BASE || 'https://www.okx.com').replace(/\/$/, '');
+    const reqOkx = async path => {
+      try { return await okxReq(env, path, okxBase, creds); }
+      catch (e) {
+        if (!env.OKX_BASE && isOkxRegionErr(e)) { okxBase = 'https://eea.okx.com'; return await okxReq(env, path, okxBase, creds); }
+        throw e;
+      }
+    };
+    for (const instType of ['SPOT', 'MARGIN']) {
+      try {
+        const fl = await reqOkx('/api/v5/trade/fills-history?instType=' + instType + '&limit=100');
+        for (const f of fl.data || []) {
+          const [base, quote] = String(f.instId || '').split('-');
+          if (!base || !quote) continue;
+          const t = fmtISO(+f.ts || Date.now()), sz = Math.abs(+f.fillSz || 0), px = +f.fillPx || 0;
+          if (!sz || !px) continue;
+          const dir = f.side === 'buy' ? 1 : -1;
+          const ref = ex + '|' + (f.ordId || f.billId || f.tradeId);
+          rows.push({ t, asset: base, change: dir * sz, kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
+          rows.push({ t, asset: quote, change: -dir * (sz * px), kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
+          const fee = Math.abs(+f.fee || 0);
+          if (fee && f.feeCcy) rows.push({ t, asset: f.feeCcy, change: -fee, kind: 'fee', ref, note: 'Comisión OKX' });
+        }
+      } catch (e) { warnings.push('fills ' + instType + ': ' + e.message); }
+    }
+    try {
+      const bl = await reqOkx('/api/v5/account/bills?limit=100');
+      for (const b of bl.data || []) {
+        const tp = String(b.type || ''), ch = +b.balChg || 0;
+        if (!ch) continue;
+        const t = fmtISO(+b.ts || Date.now()), ref = ex + '|b|' + (b.billId || b.ts);
+        if (tp === '1') rows.push({ t, asset: b.ccy, change: Math.abs(ch), kind: 'deposit', ref, note: 'Depósito OKX' });
+        else if (tp === '2') rows.push({ t, asset: b.ccy, change: -Math.abs(ch), kind: 'withdraw', ref, note: 'Retiro OKX' });
+        else if (tp === '7') rows.push({ t, asset: b.ccy, change: ch, kind: 'margin_interest', ref, note: 'Interés préstamo margen OKX' });
+        else if (tp === '8') rows.push({ t, asset: b.ccy, change: ch, kind: 'deriv', ref, note: 'Funding X-Perps OKX' });
+        else if (tp === '22' || tp === '24') rows.push({ t, asset: b.ccy, change: ch, kind: 'move', ref, note: tp === '22' ? 'Préstamo margen' : 'Amortización margen' });
+      }
+    } catch (e) { warnings.push('bills: ' + e.message); }
   } else {
-    throw new Error('Historial automático disponible para Kraken y KuCoin; usa CSV para el resto.');
+    throw new Error('Historial automático disponible para Kraken, KuCoin y OKX; usa CSV para el resto.');
   }
   return { exchange: ex, rows, warnings };
 }
@@ -380,13 +512,25 @@ async function ohlcv(url) {
   if (!sym) throw new Error('Falta el símbolo');
   const bnInt = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d', '1w': '1w' }[interval] || '1d';
   if (!y && /^[A-Z0-9]{2,12}$/.test(sym) && !['EUR', 'USD'].includes(sym)) {
+    const bnPair = sym === 'ETHBTC' ? 'ETHBTC' : sym + 'USDT';
     try {
-      const r = await getJSON('https://data-api.binance.vision/api/v3/klines?symbol=' + sym + 'USDT&interval=' + bnInt + '&limit=' + limit);
+      const r = await getJSON('https://data-api.binance.vision/api/v3/klines?symbol=' + bnPair + '&interval=' + bnInt + '&limit=' + limit);
       if (Array.isArray(r) && r.length) return { source: 'Binance', interval: bnInt, candles: r.map(x => [x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]) };
     } catch (e) { }
+    if (sym === 'ETHBTC') {
+      try {
+        const okxBar = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc' }[bnInt] || '1Wutc';
+        const r = await getJSON('https://www.okx.com/api/v5/market/candles?instId=ETH-BTC&bar=' + okxBar + '&limit=' + Math.min(300, limit));
+        if (r && Array.isArray(r.data) && r.data.length) {
+          const candles = r.data.slice().reverse().map(x => [+x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]);
+          return { source: 'OKX', interval: bnInt, candles };
+        }
+      } catch (e) { }
+    }
     try {
       const kcInt = { '15m': '15min', '1h': '1hour', '4h': '4hour', '1d': '1day', '1w': '1week' }[bnInt] || '1day';
-      const r = await getJSON('https://api.kucoin.com/api/v1/market/candles?type=' + kcInt + '&symbol=' + sym + '-USDT');
+      const kcPair = sym === 'ETHBTC' ? 'ETH-BTC' : sym + '-USDT';
+      const r = await getJSON('https://api.kucoin.com/api/v1/market/candles?type=' + kcInt + '&symbol=' + kcPair);
       if (r && Array.isArray(r.data) && r.data.length) {
         const candles = r.data.slice(0, limit).reverse().map(x => [+x[0] * 1000, +x[1], +x[3], +x[4], +x[2], +x[5]]);
         return { source: 'KuCoin', interval: bnInt, candles };
@@ -692,6 +836,7 @@ const VAULT_ALLOWLIST = [
   'KRAKEN_KEY', 'KRAKEN_SECRET',
   'KRAKEN_FUTURES_KEY', 'KRAKEN_FUTURES_SECRET',
   'OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE',
+  'OKX_ETH_KEY', 'OKX_ETH_SECRET', 'OKX_ETH_PASSPHRASE',
   'BINANCE_KEY', 'BINANCE_SECRET',
   'BYBIT_KEY', 'BYBIT_SECRET',
   'ENABLE_BANKING_APP_ID', 'ENABLE_BANKING_PRIVATE_KEY',
@@ -704,6 +849,7 @@ const PROVIDER_KEYS = {
   kraken: EXCHANGES.kraken.keys,
   kraken_futures: EXCHANGES.kraken_futures.keys,
   okx: EXCHANGES.okx.keys,
+  okx_eth: EXCHANGES.okx_eth.keys,
   binance: EXCHANGES.binance.keys,
   bybit: EXCHANGES.bybit.keys
 };
@@ -876,6 +1022,7 @@ export default {
       if (url.pathname === '/hist') return respond(await hist(url));
       if (url.pathname === '/series') return respond(await series(url));
       if (url.pathname === '/ohlcv') return respond(await ohlcv(url));
+      if (url.pathname === '/okx-rates') return respond(await okxPublicRates(await getEffEnv()));
       if (url.pathname === '/market') return respond(await market(url));
       if (url.pathname === '/onchain') return respond(await onchain(url));
       if (url.pathname === '/bank/aspsps') {

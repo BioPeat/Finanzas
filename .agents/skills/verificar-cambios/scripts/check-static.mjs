@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const JS_MODULES = [
   'js/state.js', 'js/finance.js', 'js/charts.js', 'js/importers.js',
-  'js/live.js', 'js/connectors.js', 'js/ai.js',
+  'js/live.js', 'js/connectors.js', 'js/strategy.js', 'js/ai.js',
   'js/views-desktop.js', 'js/views-mobile.js', 'js/app.js'
 ];
 

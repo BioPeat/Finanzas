@@ -610,6 +610,87 @@ async function act(a, el) {
     case 'tax-csv': taxCSV(String(state.settings.taxYear || val('tax-year'))); break;
     case 'tax-ai': copyText(taxAIText(val('tax-year')), 'Copiado: pégalo en el Copiloto IA o en tu gestor.'); break;
     case 'tax-721': { const y = val('tax-year'); el.textContent = 'Calculando…'; const r = await modelo721(y); m721 = { ...r, year: y }; render(); break; }
+    case 'strat-refresh': {
+      toast('Actualizando velas semanales y datos OKX…');
+      await Promise.allSettled([loadStrategyMarketData(true), workerEndpoints().length ? syncBalances(false) : refreshPrices(true)]);
+      render();
+      break;
+    }
+    case 'strat-config': openStrategyConfigModal(); break;
+    case 'strat-config-save': {
+      saveStrategy(st => {
+        const c = st.cfg;
+        c.initialCapitalEur = Math.max(50, numv('sc-init-eur') || c.initialCapitalEur);
+        c.monthlyEur = Math.max(0, numv('sc-mon-eur') ?? c.monthlyEur);
+        c.entryHighUsd = Math.max(1000, numv('sc-ent-hi') || c.entryHighUsd);
+        c.entryLowUsd = Math.max(1000, numv('sc-ent-lo') || c.entryLowUsd);
+        c.initialLev = Math.max(1, numv('sc-lev-init') || c.initialLev);
+        c.cruiseLev = Math.max(1, numv('sc-lev-cruise') || c.cruiseLev);
+        c.deepPullbackLev = Math.max(1, numv('sc-lev-deep') || c.deepPullbackLev);
+        c.maxSafeLev = Math.max(1.2, numv('sc-lev-max') || c.maxSafeLev);
+        c.btcHaircutPct = Math.max(0, numv('sc-haircut') ?? c.btcHaircutPct);
+        c.stopBufferPct = Math.max(1, numv('sc-stop-buf') || c.stopBufferPct);
+        c.usdcAprAlert = Math.max(1, numv('sc-apr-alert') || c.usdcAprAlert);
+        c.mgnRatioWarn = Math.max(1.1, numv('sc-mgn-warn') || c.mgnRatioWarn);
+        c.ethBtcMax = Math.max(0.005, numv('sc-eth-max') || c.ethBtcMax);
+        c.ethMarginLev = Math.max(1, numv('sc-eth-lev') || c.ethMarginLev);
+        c.santanderPattern = val('sc-san-pat') || c.santanderPattern;
+      }, 'Parámetros del Plan guardados');
+      $('modal').close();
+      break;
+    }
+    case 'strat-config-reset': {
+      saveStrategy(st => { st.cfg = strategyDefaults().cfg; }, 'Perfil prudente restaurado');
+      $('modal').close();
+      break;
+    }
+    case 'strat-step-toggle': {
+      const id = el.dataset.id;
+      saveStrategy(st => { const x = st.steps.find(s => s.id === id); if (x) x.done = !x.done; }, 'Hito actualizado');
+      break;
+    }
+    case 'strat-step-edit': openStrategyStepModal(el.dataset.id); break;
+    case 'strat-step-new': openStrategyStepModal(''); break;
+    case 'strat-step-save': {
+      const id = el.dataset.id, title = val('ss-title');
+      if (!title) return toast('Escribe un título para el hito');
+      saveStrategy(st => {
+        let x = id ? st.steps.find(s => s.id === id) : null;
+        if (!x) { x = { id: 'st_' + uid(), done: false, autoKey: '' }; st.steps.push(x); }
+        x.phase = val('ss-phase') || 'Personalizado';
+        x.title = title;
+        x.target = val('ss-target');
+        x.note = val('ss-note');
+      }, 'Hito guardado');
+      $('modal').close();
+      break;
+    }
+    case 'strat-step-del': {
+      const id = el.dataset.id;
+      saveStrategy(st => { st.steps = st.steps.filter(s => s.id !== id); }, 'Hito eliminado');
+      $('modal').close();
+      break;
+    }
+    case 'strat-log-new': openStrategyLogModal(); break;
+    case 'strat-log-save': {
+      const action = val('sl-act');
+      if (!action) return toast('Describe la acción ejecutada');
+      saveStrategy(st => {
+        st.logs.unshift({ id: 'sl_' + uid(), date: val('sl-date') || today(), eur: numv('sl-eur') || 0, action, note: val('sl-note') });
+      }, 'Ejecución registrada en diario');
+      $('modal').close();
+      break;
+    }
+    case 'strat-log-del': {
+      const id = el.dataset.id;
+      saveStrategy(st => { st.logs = st.logs.filter(l => l.id !== id); }, 'Registro eliminado');
+      break;
+    }
+    case 'strat-copy-order': {
+      const s = computeStrategyState(), dec = computeMonthlyDecision(s);
+      copyText(dec.orderText, 'Instrucción de orden Post-Only copiada');
+      break;
+    }
   }
 }
 
@@ -621,7 +702,7 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const d = t.dataset;
   if (d.act) { e.preventDefault(); await act(d.act, t); return; }
-  if (d.go) { if ($('modal').open) $('modal').close(); if (d.invDeriv) { invView = 'derivs'; invTab = 'derivs'; } go(d.go, d.gof ? JSON.parse(d.gof) : null); return; }
+  if (d.go) { if ($('modal').open) $('modal').close(); if (d.invDeriv) { invView = 'derivs'; invTab = 'derivs'; } if (d.invPlan) { invView = 'plan'; invTab = 'plan'; loadStrategyMarketData(false); } go(d.go, d.gof ? JSON.parse(d.gof) : null); return; }
   if (d.tx) { editTx(d.tx); return; }
   if (d.fcat != null) { filt.cat = d.fcat; render(); return; }
   if (d.day) { filt.day = filt.day === d.day ? '' : d.day; filt.m = d.day.slice(0, 7); render(); return; }
@@ -632,8 +713,8 @@ document.addEventListener('click', async e => {
   if (d.month != null) { if (view !== 'movimientos') go('movimientos', { m: d.month, all: !d.month, type: 'out', cat: '' }); else { filt.m = d.month; filt.all = !d.month; filt.day = ''; render(); } return; }
   if (d.ftype != null) { filt.type = d.ftype; render(); return; }
   if (d.range) { range = d.range; render(); return; }
-  if (d.invview) { invView = d.invview; render(); return; }
-  if (d.invtab) { invTab = d.invtab; render(); return; }
+  if (d.invview) { invView = d.invview; render(); if (invView === 'plan') loadStrategyMarketData(false); return; }
+  if (d.invtab) { invTab = d.invtab; render(); if (invTab === 'plan') loadStrategyMarketData(false); return; }
   if (d.selectSym) { selectedSymbol = d.selectSym; if (view !== 'inversiones') go('inversiones'); else { render(); if (chartMode === 'candles') loadOHLCV(selectedSymbol, chartInterval); } return; }
   if (d.chartmode) { chartMode = d.chartmode; render(); if (chartMode === 'candles') loadOHLCV(selectedSymbol, chartInterval); return; }
   if (d.interval) { chartInterval = d.interval; render(); loadOHLCV(selectedSymbol, chartInterval); return; }
@@ -659,6 +740,14 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'f-q') { filt.q = t.value; clearTimeout(t._tm); t._tm = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); }
+  if (t.id === 'strat-sim-price') {
+    const v = toNum(t.value);
+    if (v > 0) {
+      stratSimExitUsd = v;
+      const out = $('strat-sim-out');
+      if (out) { const s = computeStrategyState(); out.innerHTML = stratSimOutputHTML(simulateAutoRepay(s, v), s); }
+    }
+  }
 });
 document.addEventListener('change', e => {
   const t = e.target, m = { 'f-m': 'm', 'f-cat': 'cat', 'f-type': 'type', 'f-acc': 'acc' }[t.id];

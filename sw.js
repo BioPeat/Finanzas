@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-v12-20';
+const CACHE = 'finanzas-v12-21';
 const CORE = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const CORE = [
   'js/importers.js',
   'js/live.js',
   'js/connectors.js',
+  'js/strategy.js',
   'js/ai.js',
   'js/views-desktop.js',
   'js/views-mobile.js',
