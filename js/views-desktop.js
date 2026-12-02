@@ -156,6 +156,49 @@ function renderAIDrawer() {
     + '<form class="ai-composer" data-chat-form><input type="text" placeholder="Pregunta al Copiloto…" aria-label="Pregunta al Copiloto"><button class="btn primary small" type="submit">' + ico('send') + '</button></form>';
 }
 
+function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, extraHTML = '') {
+  const savePct = mt.inc > 0 ? Math.round((mt.save / mt.inc) * 100) : null;
+  const expPct = mt.inc > 0 ? Math.round((mt.exp / mt.inc) * 100) : (mt.exp > 0 ? 100 : 0);
+  const totBar = Math.max(1, mt.inc, mt.exp);
+  const expW = mt.exp > 0 ? Math.max(4, Math.min(100, (mt.exp / totBar) * 100)) : 0;
+  const saveW = mt.save > 0 && mt.inc > 0 ? Math.max(4, Math.min(100 - expW, (mt.save / totBar) * 100)) : 0;
+  const statusPill = mt.inc > 0
+    ? (mt.save >= 0
+      ? '<span class="pill up">Ahorras ' + savePct + '\u00A0%</span>'
+      : '<span class="pill down">Exceso ' + money(-mt.save, { d: 0 }) + '</span>')
+    : (mt.exp > 0 ? '<span class="pill">Solo gastos</span>' : '<span class="pill">Sin datos</span>');
+  const barCaption = mt.inc > 0
+    ? (mt.save >= 0 ? 'Has gastado el ' + expPct + '\u00A0% de tus ingresos' : 'Gastas un ' + (expPct - 100) + '\u00A0% más de lo ingresado')
+    : (mt.exp > 0 ? 'Sin ingresos registrados aún este mes' : 'Importa o añade un movimiento para ver tu ritmo');
+  const cushTone = cush == null ? '' : cush >= 3 ? 'is-good' : cush >= 1 ? 'is-warn' : 'is-bad';
+  const dayTone = s.per > 0 ? 'is-good' : 'is-bad';
+  const upSlice = up.slice(0, isMobile ? 2 : 3);
+  const tag = isMobile ? 'section' : 'aside';
+  const clsWrap = isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card';
+
+  return '<' + tag + ' class="' + clsWrap + '" data-act="flow-detail" data-id="' + esc(m) + '" role="button" tabindex="0" aria-label="Ver detalle del flujo de ' + esc(monthCap) + '">'
+    + '<div class="module-title"><b>Flujo de ' + esc(monthCap) + '</b><div class="row">' + statusPill + '<span class="flow-chevron">Detalle ›</span></div></div>'
+    + '<div class="flow-nums">'
+    + '<div><small>Ingresos</small><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
+    + '<div><small>Gastos</small><b class="flow-exp">' + money(mt.exp, { d: 0 }) + '</b></div>'
+    + '<div><small>Balance</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></div>'
+    + '</div>'
+    + '<div class="flow-bar" aria-hidden="true">'
+    + (expW ? '<i class="flow-bar-exp" style="width:' + expW.toFixed(1) + '%"></i>' : '')
+    + (saveW ? '<i class="flow-bar-save" style="width:' + saveW.toFixed(1) + '%"></i>' : '')
+    + '</div>'
+    + '<div class="flow-bar-cap">' + barCaption + '</div>'
+    + '<div class="flow-kpis-grid">'
+    + '<div class="flow-kpi ' + dayTone + '"><small>Puedes gastar hoy</small><b>' + money(s.per, { d: 0 }) + '/día</b><span>para no bajar saldo</span></div>'
+    + '<div class="flow-kpi ' + cushTone + '"><small>Reserva</small><b>' + (cush == null ? '—' : nf(cush, 1) + '\u00A0meses') + '</b><span>' + (avgExp ? 'gasto ~' + money(avgExp, { d: 0 }) + '/m' : 'liquidez') + '</span></div>'
+    + '<div class="flow-kpi"><small>Fin de mes est.</small><b>' + money(s.f.end, { d: 0 }) + '</b><span>saldo previsto</span></div>'
+    + '</div>'
+    + extraHTML
+    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
+    + '<div class="flow-foot-hint">Toca para ver explicación, comparativa y desglose ›</div>'
+    + '</' + tag + '>';
+}
+
 // ===== 1. Inicio Escritorio (Editorial Ledger) =====
 function vResumenDesktop() {
   if (!state.accounts.length) {
@@ -210,18 +253,12 @@ function vResumenDesktop() {
       + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver el desglose por categorías.'))
       + '<div class="panel-foot">' + svgCompare(m) + '</div></section>';
 
-  const maxUp = Math.max(0, 3 - al.length);
-  const upSlice = up.slice(0, maxUp);
-  const extraCatsCount = hasInv ? Math.max(0, 2 - al.length) : 0;
-  const flowMiddle = '<div class="flow-extra">'
-    + al.map(a => '<div class="decision-line"><b>' + esc(a.txt) + '</b><button type="button" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button></div>').join('')
-    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + (extraCatsCount > 0 && cats.length ? '<div class="label">Principales gastos</div>' + cats.slice(0, extraCatsCount).map(([k, v]) => { const c = catById(k); return '<div class="mini-cat-line"><span class="mini-cat-name"><i style="background:var(' + c.color + ')"></i>' + esc(c.name) + '</span><span class="num"><b>' + money(v, { d: 0 }) + '</b> <small class="faint">' + nf(mt.exp ? v / mt.exp * 100 : 0, 0) + '\u00A0%</small></span></div>'; }).join('') : '')
-    + '</div>';
-
-  const thirdFlowCell = (!hasInv && Math.round(s.f.end) === Math.round(cash))
-    ? '<div class="change-cell"><small>Media mensual</small><b>' + money(avgExp, { d: 0 }) + '</b><span>gasto habitual</span></div>'
-    : '<div class="change-cell"><small>Fin de mes</small><b>' + money(s.f.end, { d: 0 }) + '</b><span>liquidez est.</span></div>';
+  const flowExtraDesktop = (al.length || (hasInv && cats.length))
+    ? '<div class="flow-extra">'
+      + al.map(a => '<div class="decision-line"><b>' + esc(a.txt) + '</b><button type="button" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button></div>').join('')
+      + (hasInv && cats.length && al.length < 2 ? '<div class="label">Principales gastos</div>' + cats.slice(0, 2 - al.length).map(([k, v]) => { const c = catById(k); return '<div class="mini-cat-line"><span class="mini-cat-name"><i style="background:var(' + c.color + ')"></i>' + esc(c.name) + '</span><span class="num"><b>' + money(v, { d: 0 }) + '</b> <small class="faint">' + nf(mt.exp ? v / mt.exp * 100 : 0, 0) + '\u00A0%</small></span></div>'; }).join('') : '')
+      + '</div>'
+    : '';
   const chartH = hasInv ? 185 : 156;
 
   return head(monthCap + ' <span class="title-year">' + yearNum + '</span>', '', btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
@@ -237,22 +274,7 @@ function vResumenDesktop() {
     + '<div class="position-chart">' + svgLine(pts, { id: 'nw', h: chartH }) + '</div>'
     + '<div class="panel-foot">' + changeGridHTML('div') + '</div>'
     + '</section>'
-    + '<aside class="panel span4 hero-flow"><div class="module-title"><b>Flujo de ' + monthCap + '</b><button type="button" class="link-btn" data-go="movimientos">Ver todo</button></div>'
-    + '<div class="flow-summary">'
-    + '<div class="flow-summary-nums">'
-    + '<div><small>Ingresos</small><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
-    + '<div><small>Gastos</small><b>' + money(mt.exp, { d: 0 }) + '</b></div>'
-    + '<div><small>Balance</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></div>'
-    + '</div>'
-    + '<div class="bar" title="Gastos sobre ingresos (' + expRatio + '%)"><i style="width:' + Math.max(mt.exp > 0 ? 4 : 0, expRatio) + '%;background:' + (mt.inc > 0 && mt.exp > mt.inc ? 'var(--down)' : 'var(--ink2)') + '"></i></div>'
-    + '</div>'
-    + '<div class="change-grid flow-kpis">'
-    + '<div class="change-cell"><small>Margen/día</small><b>' + money(s.per, { d: 0 }) + '/día</b><span>ritmo mes</span></div>'
-    + '<div class="change-cell"><small>Colchón</small><b>' + (cush != null ? nf(cush, 1) + '\u00A0m' : '—') + '</b><span>' + (avgExp ? 'media ' + money(avgExp, { d: 0 }) : 'liquidez') + '</span></div>'
-    + thirdFlowCell
-    + '</div>'
-    + flowMiddle
-    + '</aside>'
+    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, false, flowExtraDesktop)
     + '<section class="panel span6 home-col-tx"><div class="module-title"><b>Movimientos recientes</b><button type="button" class="link-btn" data-go="movimientos">Ver todos</button></div>'
     + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto bancario.'))
     + '</section>'
@@ -282,17 +304,109 @@ function watchlistSymbols(list) {
   const set = new Set([...list.map(x => x.asset), ...Object.keys(state.watchlist || {}), 'BTC', 'ETH', 'SOL']);
   return [...set].filter(s => s && !FIAT.includes(s)).slice(0, 20);
 }
+function renderRadarPanel(compact = false) {
+  const tr = state.market?._trends || {};
+  const ownedSet = new Set(positionRows().map(r => r.asset));
+  for (const d of derivRows()) if (d.markSym) ownedSet.add(d.markSym);
+  const watchSet = new Set(Object.keys(state.watchlist || {}));
+
+  const tabs = [
+    ['mine', 'Mis activos'],
+    ['movers', 'Top movidos'],
+    ['volume', 'Volumen'],
+    ['macro', 'Índices/ETFs']
+  ];
+  let items = [];
+  if (radarTab === 'mine') {
+    const syms = trackedAssets().filter(s => !FIAT.includes(s));
+    items = syms.map(s => {
+      const p = state.prices[s] || {};
+      const tRow = (tr.rows || []).find(x => x.symbol === s) || (tr.volume || []).find(x => x.symbol === s) || (tr.macro || []).find(x => x.symbol === s);
+      return {
+        symbol: s,
+        name: state.assets[s]?.name || tRow?.name || s,
+        priceTxt: fmtAssetPrice(s, priceEUR(s)),
+        change: p.chg ?? tRow?.change ?? null,
+        cls: assetCls(s),
+        isMine: ownedSet.has(s),
+        isWatch: watchSet.has(s)
+      };
+    }).sort((a, b) => (b.change != null ? Math.abs(b.change) : -1) - (a.change != null ? Math.abs(a.change) : -1));
+  } else if (radarTab === 'macro') {
+    const macroList = (tr.macro && tr.macro.length) ? tr.macro : [
+      { symbol: '^GSPC', name: 'S&P 500', cls: 'index' },
+      { symbol: '^NDX', name: 'Nasdaq 100', cls: 'index' },
+      { symbol: '^IBEX', name: 'IBEX 35', cls: 'index' },
+      { symbol: 'GC=F', name: 'Oro', cls: 'index' },
+      { symbol: 'VWCE.DE', name: 'FTSE All-World', cls: 'etf' },
+      { symbol: 'EURUSD=X', name: 'EUR / USD', cls: 'index' }
+    ];
+    items = macroList.map(m => {
+      const p = state.prices[m.symbol];
+      const pr = m.price ?? p?.raw ?? priceEUR(m.symbol);
+      const isFx = /=X$/i.test(m.symbol);
+      return {
+        symbol: m.symbol,
+        name: m.name || m.symbol,
+        priceTxt: pr ? '<span class="money num">' + nf(pr, isFx ? 4 : 2) + (m.cls === 'etf' ? ' €' : isFx ? '' : ' pts') + '</span>' : '—',
+        change: m.change ?? p?.chg ?? null,
+        cls: m.cls || 'index',
+        yahoo: m.symbol,
+        isMine: ownedSet.has(m.symbol),
+        isWatch: watchSet.has(m.symbol)
+      };
+    });
+  } else {
+    const srcList = radarTab === 'volume' ? (tr.volume || tr.rows || []) : (tr.rows || []);
+    items = srcList.slice(0, compact ? 8 : 12).map(x => ({
+      symbol: x.symbol,
+      name: state.assets[x.symbol]?.name || '',
+      priceTxt: x.price ? '<span class="money num">' + nf(x.price, x.price < 1 ? 4 : 2) + ' $</span>' : '—',
+      change: x.change ?? 0,
+      cls: 'crypto',
+      isMine: ownedSet.has(x.symbol),
+      isWatch: watchSet.has(x.symbol)
+    }));
+  }
+
+  const maxAbs = Math.max(4, ...items.map(x => Math.abs(x.change || 0)));
+  const rowsHTML = items.length
+    ? '<div class="radar-list">' + items.map(x => {
+      const ch = x.change;
+      const barW = ch != null ? Math.min(100, Math.max(4, Math.abs(ch) / maxAbs * 100)) : 0;
+      const tag = x.isMine ? '<span class="radar-badge mine">Cartera</span>' : x.isWatch ? '<span class="radar-badge watch">Siguiendo</span>' : '';
+      const addBtn = (!x.isMine && !x.isWatch)
+        ? '<button type="button" class="radar-add" data-act="quick-watch" data-id="' + esc(x.symbol) + '" data-watch-cls="' + esc(x.cls || 'crypto') + '" data-watch-name="' + esc(x.name || x.symbol) + '" data-watch-yahoo="' + esc(x.yahoo || '') + '" title="Añadir a seguimiento" aria-label="Seguir ' + esc(x.symbol) + '">+</button>'
+        : '';
+      return '<div class="radar-item">'
+        + '<button type="button" class="radar-row" data-select-sym="' + esc(x.symbol) + '">'
+        + '<span class="cat-dot" style="background:' + assetColor(x.symbol) + '"></span>'
+        + '<span class="radar-main"><b>' + esc(x.symbol) + tag + '</b>' + (x.name && x.name !== x.symbol ? '<small>' + esc(x.name) + '</small>' : '') + '</span>'
+        + '<span class="radar-bar-wrap"><i class="radar-bar ' + (ch >= 0 ? 'up' : 'down') + '" style="width:' + barW.toFixed(0) + '%"></i></span>'
+        + '<span class="radar-vals"><b>' + x.priceTxt + '</b><small class="' + cls(ch) + '">' + (ch != null ? pct(ch) : '—') + '</small></span>'
+        + '</button>' + addBtn + '</div>';
+    }).join('') + '</div>'
+    : compactEmpty('Cargando pulso de mercado…', 'Pulsa Actualizar si no aparece en unos segundos.', btn('Actualizar', 'data-act="market-radar"', 'primary small'));
+
+  return '<section class="panel"><div class="module-title"><b>Radar 24 h' + (tr.source ? ' · <span class="faint">' + esc(tr.source) + '</span>' : '') + '</b>' + btn(ico('sync') + 'Actualizar', 'data-act="market-radar"', 'ghost small') + '</div>'
+    + '<div class="months radar-chips mb-10">' + tabs.map(([k, n]) => '<button type="button" data-radartab="' + k + '" aria-pressed="' + (radarTab === k) + '">' + n + '</button>').join('') + '</div>'
+    + rowsHTML + '</section>';
+}
+
 function marketChartDeck(sym) {
   const pr = priceEUR(sym), chg = state.prices[sym]?.chg, ohlcv = state.ohlcv?.[sym + '|' + chartInterval], pts = invSeries(rangeDays());
   const closes = (ohlcv?.candles || []).map(c => c[4]), tech = closes.length >= 15 ? calcTechnical(closes) : null;
   const intervals = ['15m', '1h', '4h', '1d', '1w'];
+  const tvSym = tvSymbol(sym);
+  const tvMapped = chartMode === 'tv' && (TV_EMBED_MAP[String(sym || '').toUpperCase()] || TV_EMBED_MAP[String(state.assets[sym]?.yahoo || '').toUpperCase()]);
   return '<section class="panel">'
     + '<div class="chart-toolbar">'
-    + '<div class="deck-asset"><span class="cat-dot lg" style="background:' + assetColor(sym) + '"></span><div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b><span class="faint">' + esc(sym) + '</span></div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + (pr ? money(pr, { d: pr < 1 ? 4 : 2 }) : '—') + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
+    + '<div class="deck-asset"><span class="cat-dot lg" style="background:' + assetColor(sym) + '"></span><div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b><span class="faint">' + esc(sym) + '</span></div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
     + '<div class="row"><div class="seg"><button type="button" data-chartmode="candles" aria-pressed="' + (chartMode === 'candles') + '">' + ico('candles') + 'Velas</button><button type="button" data-chartmode="tv" aria-pressed="' + (chartMode === 'tv') + '">TradingView</button><button type="button" data-chartmode="portfolio" aria-pressed="' + (chartMode === 'portfolio') + '">Cartera</button></div>'
     + (narrow() ? '' : btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small')) + '</div></div>'
     + (chartMode === 'tv'
       ? '<iframe class="tv-frame" title="TradingView ' + esc(sym) + '" loading="lazy" referrerpolicy="origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" src="' + esc(tradingViewURL(sym)) + '"></iframe>'
+        + (tvMapped ? '<p class="note mt-8">Gráfico TradingView vía <b>' + esc(tvSym) + '</b></p>' : '')
       : chartMode === 'portfolio'
         ? svgLine(pts, { id: 'inv', h: 250 }) + '<div class="mt-8">' + rangeBtns() + '</div>'
         : '<div class="deck-subbar"><div class="seg">' + intervals.map(iv => '<button type="button" data-interval="' + iv + '" aria-pressed="' + (chartInterval === iv) + '">' + iv + '</button>').join('') + '</div>'
@@ -344,9 +458,8 @@ function vInvDesktop() {
     tabBody = '<section class="panel"><div class="module-title"><b>Historial de operaciones (' + ops.length + ')</b><div class="row">' + okxHistBtns + (state.workerInfo?.exchanges?.kucoin ? btn('Importar KuCoin API', 'data-act="sync-hist" data-id="kucoin"', 'ghost small') : '') + (state.workerInfo?.exchanges?.kraken ? btn('Importar Kraken API', 'data-act="sync-hist" data-id="kraken"', 'ghost small') : '') + '</div></div>' + opsTable(ops) + '</section>';
   } else if (invTab === 'radar') {
     const intel = state.market[selectedSymbol];
-    tabBody = '<div class="grid"><section class="panel span6"><div class="module-title"><b>Radar 24 h</b></div>'
-      + (trends.length ? '<table class="tbl"><thead><tr><th>Símbolo</th><th class="r">Precio</th><th class="r">24 h</th></tr></thead><tbody>' + trends.slice(0, 10).map(x => '<tr data-open data-select-sym="' + esc(x.symbol) + '"><td><b>' + esc(x.symbol) + '</b></td><td class="r">' + nf(x.price, x.price < 1 ? 5 : 2) + ' $</td><td class="r ' + cls(x.change) + '">' + pct(x.change) + '</td></tr>').join('') + '</tbody></table>' : compactEmpty('Radar sin cargar', 'Pulsa «Actualizar radar» arriba para consultar los activos más movidos.'))
-      + '</section><section class="panel span6"><div class="module-title"><b>Noticias de ' + esc(selectedSymbol) + '</b>' + btn('Cargar noticias', 'data-act="asset-intel" data-id="' + esc(selectedSymbol) + '"', 'ghost small') + '</div>'
+    tabBody = '<div class="grid"><div class="span7">' + renderRadarPanel(false) + '</div>'
+      + '<section class="panel span5"><div class="module-title"><b>Noticias de ' + esc(selectedSymbol) + '</b>' + btn('Cargar noticias', 'data-act="asset-intel" data-id="' + esc(selectedSymbol) + '"', 'ghost small') + '</div>'
       + (intel?.news?.length ? intel.news.slice(0, 6).map(n => '<a class="account-line" href="' + esc(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') : compactEmpty('Sin noticias cargadas', 'Pulsa «Cargar noticias» para consultar titulares recientes de ' + esc(selectedSymbol) + '.'))
       + '</section></div>';
   } else {
@@ -359,7 +472,7 @@ function vInvDesktop() {
 
   const dersLbl = ders.length === 1 ? '1 derivado abierto' : ders.length + ' derivados abiertos';
   const tabBar = '<div class="tab-bar">'
-    + '<div class="seg"><button type="button" data-invtab="spot" aria-pressed="' + (invTab === 'spot') + '">Cartera Spot (' + list.length + ')</button><button type="button" data-invtab="derivs" aria-pressed="' + (invTab === 'derivs') + '">Derivados (' + ders.length + ')</button><button type="button" data-invtab="ops" aria-pressed="' + (invTab === 'ops') + '">Operaciones (' + ops.length + ')</button><button type="button" data-invtab="radar" aria-pressed="' + (invTab === 'radar') + '">Radar y Noticias</button><button type="button" data-invtab="plan" aria-pressed="' + (invTab === 'plan') + '">Plan BTC/ETH</button></div>'
+    + '<div class="seg"><button type="button" data-invtab="spot" aria-pressed="' + (invTab === 'spot') + '">Cartera Spot (' + list.length + ')</button><button type="button" data-invtab="derivs" aria-pressed="' + (invTab === 'derivs') + '">Derivados (' + ders.length + ')</button><button type="button" data-invtab="ops" aria-pressed="' + (invTab === 'ops') + '">Operaciones (' + ops.length + ')</button><button type="button" data-invtab="radar" aria-pressed="' + (invTab === 'radar') + '">Radar y Noticias</button><button type="button" data-invtab="plan" aria-pressed="' + (invTab === 'plan') + '">Plan</button></div>'
     + '</div>';
 
   const marketHeader = invTab === 'spot'
@@ -368,7 +481,7 @@ function vInvDesktop() {
       + '<aside class="panel"><div class="module-title"><b>Seguimiento</b>' + btn('+ Activo', 'data-act="add-watch"', 'ghost small') + '</div>'
       + '<div class="watchlist-panel">' + wl.map(s => {
         const p = state.prices[s], eur = priceEUR(s), canRm = !!state.watchlist?.[s] && !list.some(x => x.asset === s);
-        const rowBtn = '<button type="button" class="wl-row" data-select-sym="' + esc(s) + '" aria-current="' + (selectedSymbol === s) + '"><span class="cat-dot" style="background:' + assetColor(s) + '"></span><span class="wl-main"><b>' + esc(s) + '</b><small>' + esc(state.assets[s]?.name || { USDT: 'Tether', USDC: 'USD Coin' }[s] || CLASS_NAMES[assetCls(s)] || '') + '</small></span><span class="r"><b data-live-price="' + esc(s) + '">' + (eur ? money(eur, { d: eur < 1 ? 4 : 2 }) : '—') + '</b><small data-live-chg="' + esc(s) + '" class="' + cls(p?.chg) + '">' + (p?.chg != null ? pct(p.chg) : '') + '</small></span></button>';
+        const rowBtn = '<button type="button" class="wl-row" data-select-sym="' + esc(s) + '" aria-current="' + (selectedSymbol === s) + '"><span class="cat-dot" style="background:' + assetColor(s) + '"></span><span class="wl-main"><b>' + esc(s) + '</b><small>' + esc(state.assets[s]?.name || { USDT: 'Tether', USDC: 'USD Coin' }[s] || CLASS_NAMES[assetCls(s)] || '') + '</small></span><span class="r"><b data-live-price="' + esc(s) + '">' + fmtAssetPrice(s, eur) + '</b><small data-live-chg="' + esc(s) + '" class="' + cls(p?.chg) + '">' + (p?.chg != null ? pct(p.chg) : '') + '</small></span></button>';
         return canRm ? '<div class="wl-item">' + rowBtn + '<button type="button" class="wl-rm" data-act="rm-watch" data-id="' + esc(s) + '" aria-label="Quitar ' + esc(s) + '" title="Quitar de seguimiento">×</button></div>' : rowBtn;
       }).join('') + '</div></aside></div>'
     : '';
@@ -405,6 +518,8 @@ function vMovsDesktop() {
   const recs = recurring().slice(0, 5), otrosCount = state.tx.filter(t => t.cat === 'otros').length;
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
     + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
+  const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
+  const dupBanner = dupCount ? '<div class="callout warn mb-12"><span><b>' + dupCount + (dupCount === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar ahora', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 
   return head('Movimientos', 'Actividad de ' + mName,
     (otrosCount ? btn(ico('brain') + 'IA (' + otrosCount + ')', 'data-act="ai-cat"', 'ghost') : '')
@@ -426,6 +541,7 @@ function vMovsDesktop() {
     + '<div class="seg">' + tseg.map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
     + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>'
     + (activeBadges ? '<div class="row mb-12">' + activeBadges + '</div>' : '')
+    + dupBanner
     + (rows.length ? Object.entries(byDay).map(([d, ts]) => '<div class="day"><span>' + fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: d.slice(0, 4) === today().slice(0, 4) ? undefined : 'numeric' }) + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('')).join('') + (rows.length > 500 ? '<p class="note trunc-note">Mostrando 500 de ' + rows.length + ' movimientos. Filtra por mes o búsqueda para acotar.</p>' : '') : '<div class="empty">Nada con estos filtros.<div class="row mt-12 center">' + btn('Quitar filtros', 'data-act="clear-filt"', 'small') + '</div></div>')
     + '</section></div>';
 }
@@ -491,14 +607,13 @@ function vCuentasDesktop() {
     }).join('');
 }
 
-// ===== 5. Plan, Presupuestos y Alertas de precio =====
+// ===== 5. Presupuestos y Alertas de precio =====
 function vGoalsDesktop() {
   const m = monthKey(today()), mt = monthTotals(m), avg = {};
   for (const mm of lastMonths(4).slice(0, 3)) { const t = monthTotals(mm); for (const [k, v] of Object.entries(t.byCat)) avg[k] = (avg[k] || 0) + v / 3; }
-  return head('Plan y Alertas', 'Bolsillos de ahorro, alertas de precio y límites de gasto.',
+  return head('Presupuestos y Alertas', 'Bolsillos de ahorro, alertas de precio y límites de gasto.',
     btn(ico('plus') + 'Nuevo bolsillo', 'data-act="goal-new"', 'primary'))
     + '<div class="grid">'
-    + renderStrategySummaryCard()
     + '<section class="panel span6"><div class="module-title"><b>Bolsillos de ahorro</b></div>' + (state.goals.length ? state.goals.map(goalRow).join('') : compactEmpty('Sin bolsillos creados', 'Separa dinero para un objetivo o colchón de emergencia.'))
     + '<div class="module-title mt-20"><b>Alertas de precio en directo</b>' + btn('+ Nueva', 'data-act="add-price-alert"', 'ghost small') + '</div>'
     + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + pa.id + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + pa.id + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')

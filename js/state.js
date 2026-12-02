@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 21, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 22, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -149,6 +149,10 @@ function migrate(o) {
   if (s.strategy && (typeof s.strategy !== 'object' || Array.isArray(s.strategy))) s.strategy = null;
   for (const r of s.rules) if (!r.id) r.id = 'r:' + r.match;
   for (const t of s.tx) if (t && t.cat === 'otros' && /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULARIZACI[OÓ]N\s+INICIAL/i.test(String(t.desc || ''))) t.cat = 'interno';
+  if ((+o?.appRevision || 0) < 22 && typeof dedupeBankTransactions === 'function') {
+    const cleaned = dedupeBankTransactions(s, { markDeleted: true, onlyEb: true });
+    if (cleaned > 0) s.dirty = (s.dirty || 0) + 1;
+  }
   s.appRevision = APP_REVISION;
   if (!Array.isArray(s.settings.workerMirrors)) s.settings.workerMirrors = [];
   if (!s.settings.deviceId) s.settings.deviceId = 'dev_' + uid();

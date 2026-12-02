@@ -228,6 +228,22 @@ async def browser_checks():
         ok('Botón rápido claro/oscuro en móvil junto a privacidad') if t_mob['vis'] and t_mob['adj'] and t_mob['before'] != t_mob['after'] and t_mob['before'] == t_mob['restored'] else fail('Botón tema móvil: ' + str(t_mob))
         await pg2.evaluate("""(()=>{const fire=(t,x,y)=>document.dispatchEvent(new PointerEvent(t,{bubbles:true,pointerId:7,pointerType:'touch',isPrimary:true,clientX:x,clientY:y}));fire('pointerdown',4,360);fire('pointermove',125,362);fire('pointerup',125,362)})()""")
         ok('Gesto borde izquierdo abre menú') if await pg2.evaluate("document.querySelector('#mobile-drawer').classList.contains('open')") else fail('Gesto borde falló')
+        await pg2.evaluate("closeDrawer()")
+        await pg2.evaluate("""(()=>{const fire=(t,x,y)=>document.dispatchEvent(new PointerEvent(t,{bubbles:true,pointerId:8,pointerType:'touch',isPrimary:true,clientX:x,clientY:y}));fire('pointerdown',260,320);fire('pointermove',140,322);fire('pointerup',140,322)})()""")
+        ok('Gesto horizontal cambia de pestaña') if await pg2.evaluate("view==='movimientos'") else fail('Gesto swipe entre pestañas falló')
+        await pg2.evaluate("go('inversiones')")
+        mt_ok = await pg2.evaluate("""(()=>{
+          const btns=[...document.querySelectorAll('.market-tabs button')];
+          if(btns.length!==4)return false;
+          const tops=btns.map(b=>Math.round(b.getBoundingClientRect().top));
+          const ov=btns.some((b,i)=>i>0&&b.getBoundingClientRect().left<btns[i-1].getBoundingClientRect().right-1);
+          return Math.max(...tops)-Math.min(...tops)<=2&&!ov;
+        })()""")
+        ok('Pestañas Mercados móvil en 1 fila sin solape') if mt_ok else fail('Pestañas Mercados móvil solapadas')
+        await pg2.evaluate("go('resumen')")
+        await pg2.evaluate("document.querySelector('.flow-card').click()"); await pg2.wait_for_timeout(150)
+        ok('Flujo del mes abre modal de detalle') if await pg2.evaluate("$('modal').open && /Flujo de/i.test($('modal-title').textContent)") else fail('Modal Flujo del mes no abrió')
+        await pg2.evaluate("$('modal').close()")
         await ctx2.close()
 
         sync_opts['fail_primary'] = True
@@ -253,9 +269,32 @@ async def browser_checks():
         await ev("invTab='derivs';render()"); await ev("editDeriv('')"); await ev("$('dv-instr').value='SOLUSDT';$('dv-size').value='10';$('dv-entry').value='140';$('dv-lev').value='5';document.querySelector('[data-act=\"dv-save\"]').click()")
         ok('Derivado manual creado') if await ev("state.derivs.length===1&&derivRows().length===3") else fail('Derivado manual falló')
         await ev("(async()=>{invTab='plan';render();await loadStrategyMarketData(true)})()")
-        ok('Pestaña Plan BTC/ETH y cálculo OKX live') if await ev("!!document.querySelector('.strat-wrap')&&computeStrategyState().mode==='live'&&computeStrategyState().btc.usdcLiab===1800") else fail('Plan BTC/ETH falló')
-        await ev("document.querySelector('[data-act=\"strat-step-toggle\"][data-id=\"st_f3\"]').click()")
-        ok('Checklist Plan editable persistido') if await ev("getStrategy().steps.find(x=>x.id==='st_f3').done===true") else fail('Checklist Plan no persistió')
+        ok('Pestaña Plan interactivo y cálculo OKX live') if await ev("!!document.querySelector('.strat-wrap')&&computeStrategyState().mode==='live'&&computeStrategyState().btc.usdcLiab===1800") else fail('Plan BTC/ETH falló')
+        plan_slider_ok = await ev("""(()=>{
+          const inp=document.querySelector('[data-plan-ctrl="targetLev"]');
+          if(!inp)return false;
+          const prevEl=inp;
+          inp.value='3.0';
+          inp.dispatchEvent(new Event('input',{bubbles:true}));
+          const sameEl=document.querySelector('[data-plan-ctrl="targetLev"]')===prevEl;
+          return sameEl && getStrategy().cfg.targetLev===3 && !!document.querySelector('.plan-svg');
+        })()""")
+        ok('Sliders del Plan actualizan SVG sin perder foco') if plan_slider_ok else fail('Sliders del Plan fallaron')
+        tv_ok = await ev("tvSymbol('^SPX')==='FOREXCOM:SPXUSD'&&tvSymbol('^IBEX')==='CAPITALCOM:SPAIN35'&&tvSymbol('^NDX')==='FOREXCOM:NSXUSD'")
+        ok('Símbolos TradingView embebibles para índices (^SPX)') if tv_ok else fail('tvSymbol índices falló')
+        dedup_ok = await ev("""(()=>{
+          const snap=JSON.stringify(state);
+          const acc=state.accounts[0];
+          const t1={id:'t_eb_sat',acc:acc.id,date:'2026-11-28',desc:'INGRESO EN CAJERO AUTOMATICO 004938300020 EL 28/11/2026 A LAS 19:18',amount:230,bal:500,src:'enablebanking',cat:'otros_in'};
+          const t2={id:'t_eb_mon',acc:acc.id,date:'2026-11-30',desc:'INGRESO EN CAJERO AUTOMATICO 004938300020 EL 28/11/2026 A LAS 19:18',amount:230,bal:500,src:'enablebanking',cat:'otros_in'};
+          state.tx.push(t1,t2);
+          const removed=dedupeBankTransactions(state,{markDeleted:true,onlyAccId:acc.id});
+          const left=state.tx.filter(t=>t.id==='t_eb_sat'||t.id==='t_eb_mon').length;
+          const delOk=!!state.deleted['t_eb_sat']||!!state.deleted['t_eb_mon'];
+          state=migrate(JSON.parse(snap));save(false);
+          return removed===1 && left===1 && delOk;
+        })()""")
+        ok('Deduplicación bancaria elimina fantasmas de liquidación y registra deleted') if dedup_ok else fail('Deduplicación bancaria falló')
         await ev("state.settings.aiProvider='local';save(false);go('copiloto');sendChatMessage('¿Qué posiciones abiertas tengo?')"); await pg.wait_for_timeout(200)
         ok('Chat Copiloto local responde con posiciones') if await ev("state.aiChats[0].msgs.length===2&&state.aiChats[0].msgs[1].text.includes('Posiciones abiertas')") else fail('Chat local falló')
         for width, height in [(360, 800), (390, 844), (412, 915), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)]:

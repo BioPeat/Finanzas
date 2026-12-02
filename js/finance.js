@@ -70,8 +70,8 @@ const isInternal = t => catById(t.cat).kind === 'internal' || INIT_ADJUST_RE.tes
 // ===== Activos, divisas y normalización =====
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
 const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD', 'USDE', 'EURC', 'EURI', 'EURT', 'USD1'];
-const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };
-const CLASS_COLOR = { cash: '--c3', crypto: '--c2', stable: '--c8', etf: '--c1', fund: '--c5', stock: '--c6', bond: '--c4', deriv: '--c7', other: '--c3' };
+const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', index: 'Índices', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };
+const CLASS_COLOR = { cash: '--c3', crypto: '--c2', stable: '--c8', etf: '--c1', fund: '--c5', stock: '--c6', index: '--c1', bond: '--c4', deriv: '--c7', other: '--c3' };
 const KIND_NAMES = { bank: 'Banco', exchange: 'Exchange', broker: 'Bróker / fondos', wallet: 'Monedero / On-chain', cash: 'Efectivo' };
 const KIND_ICON = { bank: 'bank', exchange: 'coin', broker: 'chart', wallet: 'shield', cash: 'wallet' };
 
@@ -96,6 +96,15 @@ function priceEUR(sym) {
   return state.prices[sym]?.eur || 0;
 }
 const isCryptoish = s => { const c = assetCls(s); return c === 'crypto' || c === 'stable'; };
+const isIndexSym = s => state.assets[s]?.cls === 'index' || /^\^/.test(String(s || '')) || /=F$|=X$/i.test(String(s || ''));
+function fmtAssetPrice(sym, eur) {
+  const p = state.prices[sym];
+  if (isIndexSym(sym) && p?.raw) {
+    const isFx = /=X$/i.test(String(sym || ''));
+    return '<span class="money num">' + nf(p.raw, isFx ? 4 : 2) + (isFx ? '' : ' pts') + '</span>';
+  }
+  return eur ? money(eur, { d: eur < 1 ? 4 : 2 }) : '—';
+}
 function trackedAssets() {
   const s = new Set(['BTC', 'ETH', 'SOL']);
   for (const r of positionRows()) if (r.asset !== 'EUR') s.add(r.asset);

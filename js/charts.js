@@ -3,7 +3,7 @@
 
 let filt = { q: '', m: '', cat: '', acc: '', type: 'out', day: '' };
 let range = '1M', invView = 'resumen', invTab = 'spot', marketShock = -10, lastView = '';
-let selectedSymbol = 'BTC', chartMode = 'candles', chartInterval = '1d', movView = 'list';
+let selectedSymbol = 'BTC', chartMode = 'candles', chartInterval = '1d', movView = 'list', radarTab = 'mine';
 let activeAccId = '', activeChatId = '', taxBusy = false, taxExtra = 0, m721 = null;
 
 const CHARTS = {};

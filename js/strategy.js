@@ -1,48 +1,38 @@
-// ===== Motor Cuantitativo BTC/ETH · Apalancamiento Elástico + Dip-Pyramiding + Fiscalidad España =====
+// ===== Plan Interactivo Multi-Exchange (OKX + Kraken Spot/Margen/Futuros) =====
+"use strict";
+
 let stratSimExitUsd = 0;
+let planChartTab = 'map'; // 'map' | 'whatif'
+let planSaveTimer = 0;
 
 function strategyDefaults() {
   return {
     _m: 0,
     cfg: {
-      initialCapitalEur: 1000,
+      activeAsset: 'BTC',
+      useLivePosition: true,
+      capitalEur: 1000,
       monthlyEur: 450,
-      entryHighUsd: 54000,
-      entryLowUsd: 51000,
-      deepCapUsd: 47000,
-      initialLev: 2.5,
-      cruiseLev: 2.5,
-      deepPullbackLev: 2.8,
-      maxSafeLev: 3.2,
-      btcHaircutPct: 2.0,
-      ethHaircutPct: 4.0,
+      targetLev: 2.5,
+      dipStepPct: 12,
+      dipLevels: 2,
+      dipExtraLev: 2.8,
+      minMarginBufPct: 15,
+      haircutPct: 2.0,
       mmrPct: 4.0,
-      stopBufferPct: 8.0,
-      pullbackAMin: 15,
-      pullbackAMax: 22,
-      pullbackBMin: 25,
-      pullbackBMax: 35,
-      euphoria200wMult: 2.2,
-      euphoriaRsiW: 80,
       usdcAprAlert: 10.0,
       mgnRatioWarn: 2.5,
       mgnRatioDanger: 1.8,
       ethBtcMax: 0.0265,
-      ethRequireReversal: true,
-      ethMarginLev: 2.3,
-      ethPerpLev: 3.5,
+      euphoria200wMult: 2.2,
+      euphoriaRsiW: 80,
       m721LimitEur: 50000,
       m721WarnEur: 40000,
-      santanderPattern: 'okx|aux cayes|okcoin|plan btc|cripto'
+      simHorizonMonths: 12,
+      simShockPct: 0,
+      santanderPattern: 'okx|aux cayes|okcoin|kraken|plan btc|cripto'
     },
-    steps: [
-      { id: 'st_prep', phase: 'Preparación', title: 'OKX Europe: X-Perps + Subcuentas BTC_CORE y ETH_ALPHA (solo Read)', target: 'Comisión Spot/Margin 0,08 % Maker · USDC/EUR 0,00 %', done: false, autoKey: 'okx_ready', note: '' },
-      { id: 'st_f1a', phase: 'Fase 1 · Entrada', title: 'Tramo 1 BTC_CORE (50 % en zona 54.000 $ a 2,5x)', target: '~500 € colateral · Spot Margin BTC/USDC Post-Only', done: false, autoKey: 'btc_live', note: '' },
-      { id: 'st_f1b', phase: 'Fase 1 · Entrada', title: 'Tramo 2 BTC_CORE (50 % en 51.000 $ o capitulación 45-48k)', target: 'Media ~52.500 $ · 2,5x-2,8x con Stop catástrofe', done: false, autoKey: 'btc_full', note: '' },
-      { id: 'st_f2', phase: 'Fase 2 · Retesteo', title: 'Recuperación y retesteo 200W SMA / 21W EMA', target: 'Re-apalancar hacia 2,5x-2,8x en pullback de confirmación', done: false, autoKey: 'above_200w', note: '' },
-      { id: 'st_f3', phase: 'Fase 3 · Ciclo', title: 'Dip-Pyramiding y Rotación táctica ETH_ALPHA', target: 'Nunca añadir deuda en máximos · usar aportes 450 €/mes', done: false, autoKey: '', note: '' },
-      { id: 'st_f4', phase: 'Fase 4 · Salida', title: 'Desapalancamiento en euforia o 2 cierres < 50W SMA', target: 'Auto-Repay mínimo FIFO: (Deuda / Precio) × 1,01', done: false, autoKey: '', note: '' }
-    ],
+    steps: [],
     logs: []
   };
 }
@@ -52,19 +42,30 @@ function getStrategy() {
   if (!state.strategy || typeof state.strategy !== 'object') {
     state.strategy = def;
   } else {
-    state.strategy.cfg = { ...def.cfg, ...(state.strategy.cfg || {}) };
-    if (!Array.isArray(state.strategy.steps) || !state.strategy.steps.length) state.strategy.steps = def.steps;
+    const raw = state.strategy.cfg || {};
+    const migrated = {
+      ...def.cfg,
+      ...raw,
+      capitalEur: raw.capitalEur ?? raw.initialCapitalEur ?? def.cfg.capitalEur,
+      targetLev: raw.targetLev ?? raw.initialLev ?? def.cfg.targetLev,
+      dipExtraLev: raw.dipExtraLev ?? raw.deepPullbackLev ?? def.cfg.dipExtraLev,
+      minMarginBufPct: raw.minMarginBufPct ?? raw.stopBufferPct ?? def.cfg.minMarginBufPct,
+      haircutPct: raw.haircutPct ?? raw.btcHaircutPct ?? def.cfg.haircutPct
+    };
+    state.strategy.cfg = migrated;
+    if (!Array.isArray(state.strategy.steps)) state.strategy.steps = [];
     if (!Array.isArray(state.strategy.logs)) state.strategy.logs = [];
   }
   return state.strategy;
 }
 
-function saveStrategy(fn, msg) {
+function saveStrategy(fn, msg, sync = true) {
   change(() => {
     const st = getStrategy();
     fn(st);
     st._m = Date.now();
   }, msg);
+  if (!sync) save(false);
 }
 
 // ===== Indicadores técnicos semanales y diarios =====
@@ -97,7 +98,6 @@ function closedWeeklyCloses(candles) {
   if (!Array.isArray(candles) || !candles.length) return [];
   const last = candles.at(-1);
   const ageMs = Date.now() - (+last[0] || 0);
-  // Una vela semanal 1w abierta tiene < 7 días desde su apertura
   const closed = ageMs < 6.8 * 864e5 && candles.length > 1 ? candles.slice(0, -1) : candles.slice();
   return closed.map(c => +c[4]).filter(Number.isFinite);
 }
@@ -118,14 +118,10 @@ function calcStrategyIndicators(cfg) {
   const sma20w = sma(wCloses, 20);
   const ema21w = calcEMA(wCloses, 21);
   const rsi14w = calcRSI(wCloses, 14);
-  const sma200d = sma(dCloses, 200);
-  const ema50d = calcEMA(dCloses, 50);
-
   const recentHigh = dCloses.length ? Math.max(...dCloses.slice(-90), liveBtcUsd || 0) : liveBtcUsd;
   const drawdownPct = recentHigh > 0 && liveBtcUsd > 0 ? ((liveBtcUsd - recentHigh) / recentHigh) * 100 : 0;
   const mult200w = sma200w && liveBtcUsd ? liveBtcUsd / sma200w : null;
 
-  // Contar cierres semanales consecutivos cerrados bajo la 50W SMA
   let closedBelow50w = 0;
   if (wCloses.length >= 52) {
     for (let i = wCloses.length - 1; i >= 50; i--) {
@@ -136,20 +132,8 @@ function calcStrategyIndicators(cfg) {
   }
   const bmsbTop = Math.max(sma20w || 0, ema21w || 0);
   const aboveBmsb = bmsbTop > 0 && liveBtcUsd >= bmsbTop;
-  const btcStable = (ema50d && liveBtcUsd >= ema50d) || (ema21w && liveBtcUsd >= ema21w);
-
   const ebCloses = closedWeeklyCloses(ethBtcW);
   const ethBtc = (liveEthUsd && liveBtcUsd) ? (liveEthUsd / liveBtcUsd) : (ebCloses.at(-1) || 0);
-  const ethBtcEma8w = calcEMA(ebCloses, 8);
-  const ethBtcEma20w = calcEMA(ebCloses, 20);
-  const ethBtcRsi = calcRSI(ebCloses, 14);
-  const ethBtcRsiPrev = ebCloses.length > 15 ? calcRSI(ebCloses.slice(0, -1), 14) : null;
-  const ethReversal = !!(
-    (ethBtcEma8w && ebCloses.at(-1) > ethBtcEma8w) ||
-    (ethBtcRsi != null && ethBtcRsiPrev != null && ethBtcRsiPrev <= 35 && ethBtcRsi > ethBtcRsiPrev)
-  );
-  const ethZoneOk = ethBtc > 0 && ethBtc <= cfg.ethBtcMax;
-  const ethSignalActive = ethZoneOk && (!cfg.ethRequireReversal || ethReversal) && !!btcStable;
 
   return {
     hasWeekly: wCloses.length >= 50,
@@ -161,27 +145,18 @@ function calcStrategyIndicators(cfg) {
     sma20w,
     ema21w,
     rsi14w,
-    sma200d,
-    ema50d,
     recentHigh,
     drawdownPct,
     mult200w,
     closedBelow50w,
     aboveBmsb,
-    btcStable: !!btcStable,
-    ethBtc,
-    ethBtcEma8w,
-    ethBtcEma20w,
-    ethBtcRsi,
-    ethReversal,
-    ethZoneOk,
-    ethSignalActive
+    ethBtc
   };
 }
 
-// ===== Detección automática de aportes desde Santander =====
+// ===== Detección automática de aportes bancarios =====
 function detectSantanderTransfers(cfg) {
-  const rx = new RegExp(cfg.santanderPattern || 'okx|aux cayes|okcoin|plan btc|cripto', 'i');
+  const rx = new RegExp(cfg.santanderPattern || 'okx|aux cayes|okcoin|kraken|plan btc|cripto', 'i');
   const bankAccs = state.accounts.filter(a => a.kind === 'bank');
   const sanAccs = bankAccs.filter(a => /santander/i.test(a.inst || a.name || ''));
   const targetIds = new Set((sanAccs.length ? sanAccs : bankAccs).map(a => a.id));
@@ -191,17 +166,10 @@ function detectSantanderTransfers(cfg) {
     .sort((a, b) => b.date.localeCompare(a.date));
   const monthEur = sum(matches.filter(t => monthKey(t.date) === curMonth).map(t => -t.amount));
   const totalEur = sum(matches.map(t => -t.amount));
-  return {
-    hasBank: bankAccs.length > 0,
-    hasSantander: sanAccs.length > 0,
-    monthEur,
-    totalEur,
-    count: matches.length,
-    recent: matches.slice(0, 5)
-  };
+  return { hasBank: bankAccs.length > 0, monthEur, totalEur, count: matches.length };
 }
 
-// ===== Telemetría viva OKX (BTC_CORE + ETH_ALPHA) =====
+// ===== Telemetría viva multi-exchange (OKX + Kraken Spot/Margen/Futuros) =====
 function readOkxSubaccount(apiKey, sym, haircutPct, mmrPct, fallbackPrice) {
   const acc = state.accounts.find(a => a.api === apiKey);
   const bal = acc ? state.apiBal[acc.id] : null;
@@ -225,408 +193,490 @@ function readOkxSubaccount(apiKey, sym, haircutPct, mmrPct, fallbackPrice) {
 
   return {
     connected: !!acc && (!!bal || !!mgn || !!state.workerInfo?.exchanges?.[apiKey]),
-    acc,
-    qty,
-    priceUsd,
-    grossUsd,
-    usdcLiab,
-    usdcCash,
-    totalEqUsd,
-    adjEqUsd: mgn?.adjEq || 0,
-    mmrUsd: mgn?.mmr || 0,
+    acc, qty, priceUsd, grossUsd, usdcLiab, usdcCash, totalEqUsd,
+    adjEqUsd: mgn?.adjEq || 0, mmrUsd: mgn?.mmr || 0,
     mgnRatio: mgn?.mgnRatio ?? null,
     borrowRateUsdc: mgn?.borrowRateUsdc ?? null,
     accruedInterestUsdc: mgn?.accruedInterestUsdc || 0,
-    effLev,
-    estLiqUsd,
-    liqDistPct,
-    derivs,
+    effLev, estLiqUsd, liqDistPct, derivs,
     ts: bal?.ts || mgn?.ts || 0
   };
+}
+
+function detectExchangePositions(cfg, usdFx, ind) {
+  const byAsset = {};
+  const ensure = sym => {
+    if (!byAsset[sym]) {
+      const pUsd = state.prices?.[sym]?.usd || (priceEUR(sym) ? priceEUR(sym) * usdFx : 0) || (sym === 'BTC' ? ind.btcPrice : sym === 'ETH' ? ind.ethPrice : 0);
+      byAsset[sym] = { sym, live: false, sources: new Set(), qty: 0, priceUsd: pUsd, grossUsd: 0, debtUsd: 0, equityUsd: 0, marginUsedUsd: 0, pnlUsd: 0, liqUsd: null, mgnRatio: null, apr: null, derivs: [] };
+    }
+    return byAsset[sym];
+  };
+
+  const targetExchanges = ['okx', 'okx_eth', 'kraken', 'kraken_futures'];
+  for (const ex of targetExchanges) {
+    const acc = state.accounts.find(a => a.api === ex);
+    if (!acc) continue;
+    const bal = state.apiBal[acc.id];
+    const mgn = state.apiMargin[acc.id];
+    const label = EXCH[ex] || ex;
+
+    // 1) Activos spot / margen en cuenta
+    const assets = bal?.assets || {};
+    for (const [rawSym, rawQty] of Object.entries(assets)) {
+      const sym = normAsset(rawSym);
+      const q = +rawQty || 0;
+      if (!sym || FIAT.includes(sym) || STABLE.includes(sym) || Math.abs(q) < 1e-6) continue;
+      const pUsd = state.prices?.[sym]?.usd || (priceEUR(sym) * usdFx) || 0;
+      if (Math.abs(q * pUsd) < 5 && q <= 0) continue;
+      const row = ensure(sym);
+      row.live = true;
+      row.sources.add(label);
+      row.qty += q;
+      row.grossUsd += q * (row.priceUsd || pUsd);
+    }
+
+    // 2) Detalles de margen OKX (deudas USDC/USDT y mgnRatio)
+    if (mgn) {
+      const details = mgn.details || [];
+      const usdcDet = details.find(d => d.ccy === 'USDC') || details.find(d => d.ccy === 'USDT');
+      const debt = usdcDet ? Math.max(0, +usdcDet.liab || 0) : Object.values(mgn.liabs || {}).reduce((s, l) => s + (+l.liab || 0), 0);
+      if (debt > 0 || mgn.mgnRatio != null) {
+        const riskDetails = details.filter(d => !FIAT.includes(d.ccy) && !STABLE.includes(d.ccy) && +d.eq > 0);
+        const mainSym = ex === 'okx_eth' ? 'ETH' : (riskDetails[0]?.ccy || 'BTC');
+        const row = ensure(mainSym);
+        row.debtUsd += debt;
+        if (mgn.totalEq > 0 && row.equityUsd === 0 && riskDetails.length <= 1) row.equityUsd = +mgn.totalEq;
+        if (mgn.mgnRatio != null) row.mgnRatio = row.mgnRatio == null ? mgn.mgnRatio : Math.min(row.mgnRatio, mgn.mgnRatio);
+        if (mgn.borrowRateUsdc != null) row.apr = mgn.borrowRateUsdc;
+        if (debt > 0) { row.live = true; row.sources.add(label); }
+      }
+    }
+  }
+
+  // 3) Posiciones abiertas de margen/futuros en OKX y Kraken
+  for (const d of state.apiDerivs || []) {
+    if (!targetExchanges.includes(d.exchange)) continue;
+    const sym = baseSym(d.symbol);
+    if (!sym) continue;
+    const row = ensure(sym);
+    const sz = Math.abs(+d.amt || 0);
+    const markUsd = (+d.mark || row.priceUsd || 0) * (d.quote === 'EUR' ? usdFx : 1);
+    const notionalUsd = sz * markUsd;
+    const mgnUsd = (+d.margin || (d.lev ? notionalUsd / +d.lev : 0)) * (d.quote === 'EUR' ? usdFx : 1);
+    const pnlUsd = (+d.pnl || 0) * (d.quote === 'EUR' ? usdFx : 1);
+    const liqUsd = d.liq ? (+d.liq * (d.quote === 'EUR' ? usdFx : 1)) : null;
+
+    row.live = true;
+    row.sources.add((EXCH[d.exchange] || d.exchange) + (d.type ? ' · ' + d.type : ''));
+    if (d.type === 'futuro' || d.type === 'perpetuo' || d.type === 'margen') {
+      row.derivs.push(d);
+      row.marginUsedUsd += mgnUsd;
+      row.pnlUsd += pnlUsd;
+      if (row.grossUsd === 0) {
+        row.qty += d.side === 'short' ? -sz : sz;
+        row.grossUsd += notionalUsd;
+      }
+      if (d.type === 'margen' && mgnUsd > 0 && notionalUsd > mgnUsd) row.debtUsd = Math.max(row.debtUsd, notionalUsd - mgnUsd);
+      if (liqUsd && liqUsd > 0) row.liqUsd = row.liqUsd ? Math.max(row.liqUsd, liqUsd) : liqUsd;
+    }
+  }
+
+  const buffer = Math.min(0.4, ((cfg.haircutPct || 2) + (cfg.mmrPct || 4)) / 100);
+  const list = Object.values(byAsset).map(r => {
+    if (r.equityUsd <= 0) r.equityUsd = Math.max(0, r.grossUsd - r.debtUsd + r.pnlUsd);
+    if (r.equityUsd <= 0 && r.marginUsedUsd > 0) r.equityUsd = r.marginUsedUsd + r.pnlUsd;
+    r.effLev = r.equityUsd > 0 && r.grossUsd > 0 ? r.grossUsd / r.equityUsd : (r.derivs[0]?.lev || 1);
+    if (!r.liqUsd && r.qty > 0 && r.debtUsd > 0) {
+      r.liqUsd = r.debtUsd / (r.qty * (1 - buffer));
+    }
+    r.liqDistPct = (r.liqUsd && r.priceUsd > 0) ? ((r.priceUsd - r.liqUsd) / r.priceUsd) * 100 : null;
+    r.sources = [...r.sources];
+    return r;
+  }).filter(r => r.live);
+
+  return { byAsset, list };
 }
 
 function computeStrategyState() {
   const st = getStrategy(), cfg = st.cfg;
   const usdFx = fx('USD') || 1.08;
   const ind = calcStrategyIndicators(cfg);
-  const btc = readOkxSubaccount('okx', 'BTC', cfg.btcHaircutPct, cfg.mmrPct, ind.btcPrice);
-  const eth = readOkxSubaccount('okx_eth', 'ETH', cfg.ethHaircutPct, cfg.mmrPct, ind.ethPrice);
+  const btc = readOkxSubaccount('okx', 'BTC', cfg.haircutPct, cfg.mmrPct, ind.btcPrice);
+  const eth = readOkxSubaccount('okx_eth', 'ETH', cfg.haircutPct, cfg.mmrPct, ind.ethPrice);
+  const detected = detectExchangePositions(cfg, usdFx, ind);
   const santander = detectSantanderTransfers(cfg);
 
   const liveRate = btc.borrowRateUsdc ?? eth.borrowRateUsdc ?? state.market?._okxRates?.usdcApr ?? 4.0;
-  const totalDebtUsd = btc.usdcLiab + eth.usdcLiab;
-  const totalGrossUsd = btc.grossUsd + btc.usdcCash + eth.grossUsd + eth.usdcCash;
-  const totalNetUsd = btc.totalEqUsd + eth.totalEqUsd;
+  const totalDebtUsd = detected.list.length ? sum(detected.list.map(x => x.debtUsd)) : (btc.usdcLiab + eth.usdcLiab);
+  const totalGrossUsd = detected.list.length ? sum(detected.list.map(x => x.grossUsd)) : (btc.grossUsd + btc.usdcCash + eth.grossUsd + eth.usdcCash);
+  const totalNetUsd = detected.list.length ? sum(detected.list.map(x => x.equityUsd)) : (btc.totalEqUsd + eth.totalEqUsd);
   const totalGrossEur = totalGrossUsd / usdFx;
   const totalNetEur = totalNetUsd / usdFx;
   const annualIntUsd = totalDebtUsd * (liveRate / 100);
-  // DGT V0648-24: intereses no deducibles en IRPF (coste equivalente pre-tax ~23.5% medio)
   const annualIntPreTaxUsd = annualIntUsd / (1 - 0.19);
-
-  const isLive = btc.connected && (btc.qty > 0 || btc.usdcLiab > 0 || btc.usdcCash > 0);
-  const autoFlags = {
-    okx_ready: !!(state.workerInfo?.exchanges?.okx || btc.connected),
-    btc_live: btc.qty > 0.0005,
-    btc_full: btc.totalEqUsd >= (cfg.initialCapitalEur * usdFx * 0.75),
-    above_200w: !!(ind.sma200w && ind.btcPrice > ind.sma200w)
-  };
-
-  const steps = st.steps.map(s => ({
-    ...s,
-    doneEffective: s.done || (s.autoKey ? !!autoFlags[s.autoKey] : false),
-    autoDone: s.autoKey ? !!autoFlags[s.autoKey] : false
-  }));
+  const anyLive = detected.list.length > 0 || (btc.connected && (btc.qty > 0 || btc.usdcLiab > 0 || btc.usdcCash > 0));
 
   return {
-    st,
-    cfg,
-    usdFx,
-    ind,
-    btc,
-    eth,
-    santander,
-    liveRate,
-    totalDebtUsd,
-    totalGrossUsd,
-    totalNetUsd,
-    totalGrossEur,
-    totalNetEur,
-    annualIntUsd,
-    annualIntPreTaxUsd,
-    mode: isLive ? 'live' : 'prelaunch',
-    steps
+    st, cfg, usdFx, ind, btc, eth,
+    byAsset: detected.byAsset,
+    allLiveAssets: detected.list,
+    santander, liveRate,
+    totalDebtUsd, totalGrossUsd, totalNetUsd, totalGrossEur, totalNetEur,
+    annualIntUsd, annualIntPreTaxUsd,
+    mode: anyLive ? 'live' : 'prelaunch',
+    steps: st.steps
   };
 }
 
-// ===== Asistente Mensual (450 €/mes · Máximo ROI ajustado a riesgo y fiscalidad) =====
-function computeMonthlyDecision(s) {
-  const { cfg, usdFx, ind, btc, liveRate } = s;
-  const addEur = cfg.monthlyEur;
-  const addUsd = addEur * usdFx;
-  const px = ind.btcPrice || 60000;
-  const euphoria = (ind.mult200w && ind.mult200w >= cfg.euphoria200wMult) || (ind.rsi14w != null && ind.rsi14w >= cfg.euphoriaRsiW);
+// ===== Motor de simulación interactiva del Plan =====
+function computePlanSimulation(s) {
+  const { cfg, usdFx, ind, byAsset, allLiveAssets, liveRate } = s;
+  const syms = [...new Set([...allLiveAssets.map(x => x.sym), 'BTC', 'ETH', 'SOL'])];
+  const sym = syms.includes(cfg.activeAsset) ? cfg.activeAsset : (allLiveAssets[0]?.sym || 'BTC');
+  const live = byAsset[sym] || null;
+  const usingLive = !!(cfg.useLivePosition && live && live.live && live.equityUsd > 0);
 
-  let code = 'DRY_POWDER', tag = 'Reserva táctica', badge = 'info', title = 'Aparcar en USDC dentro de BTC_CORE';
-  let why = 'BTC está extendido respecto a las medias semanales o sin pullback claro. Ingresa USDC sin deuda para reducir intereses horarios y espera retroceso.';
-  let targetLev = btc.effLev || cfg.cruiseLev;
-  let borrowUsd = 0, buyUsd = 0, coin = 'BTC', coinQty = 0, newLiq = btc.estLiqUsd;
-  let orderText = '';
+  const priceUsd = live?.priceUsd || state.prices?.[sym]?.usd || (priceEUR(sym) ? priceEUR(sym) * usdFx : 0) || (sym === 'BTC' ? (ind.btcPrice || 60000) : sym === 'ETH' ? (ind.ethPrice || 2400) : 100);
+  const equityEur = usingLive ? (live.equityUsd / usdFx) : Math.max(50, +cfg.capitalEur || 1000);
+  const equityUsd = equityEur * usdFx;
+  const lev = Math.max(1, Math.min(5, usingLive && !cfg._levTouched ? Math.max(1, live.effLev || cfg.targetLev) : (+cfg.targetLev || 1)));
+  const notionalUsd = equityUsd * lev;
+  const debtUsd = Math.max(0, notionalUsd - equityUsd);
+  const qty = priceUsd > 0 ? notionalUsd / priceUsd : 0;
+  const buffer = Math.min(0.4, ((cfg.haircutPct || 2) + (cfg.mmrPct || 4)) / 100);
 
-  if (s.mode === 'live' && ind.closedBelow50w >= 2) {
-    code = 'EXIT_AUTO_REPAY';
-    tag = 'Salida estructural';
-    badge = 'err';
-    title = '2 cierres semanales bajo 50W SMA → Desapalancar con Auto-Repay';
-    why = 'Se ha roto la estructura de ciclo alcista. Prioriza cancelar deuda USDC antes de aportar capital nuevo.';
-    orderText = 'Acción: Vender solo ' + nf(btc.usdcLiab / Math.max(1, px) * 1.01, 5) + ' BTC en Limit Post-Only para liquidar ' + nf(btc.usdcLiab, 0) + ' USDC de deuda (mínimo FIFO).';
-  } else if (
-    (btc.mgnRatio != null && btc.mgnRatio < cfg.mgnRatioWarn) ||
-    btc.effLev > cfg.maxSafeLev ||
-    liveRate >= cfg.usdcAprAlert ||
-    (euphoria && btc.usdcLiab > 0)
-  ) {
-    code = 'REPAY_DEBT';
-    tag = 'Escudo defensivo';
-    badge = 'warn';
-    title = 'Amortizar deuda USDC en BTC_CORE (0 € IRPF)';
-    why = liveRate >= cfg.usdcAprAlert
-      ? 'La tasa de préstamo USDC (' + nf(liveRate, 2) + ' % TAE) supera tu umbral (' + cfg.usdcAprAlert + ' %). Como los intereses no son deducibles en IRPF, amortizar deuda da rentabilidad segura libre de impuestos.'
-      : euphoria
-        ? 'Mercado en zona de euforia (>2,2x 200W SMA o RSI semanal ≥80). Reduce apalancamiento con euros nuevos sin generar hecho imponible.'
-        : 'El apalancamiento efectivo (' + nf(btc.effLev, 2) + 'x) o mgnRatio (' + nf(btc.mgnRatio, 2) + ') exige reforzar colateral.';
-    const newDebt = Math.max(0, btc.usdcLiab - addUsd);
-    const buf = (cfg.btcHaircutPct + cfg.mmrPct) / 100;
-    newLiq = (btc.qty > 0 && newDebt > 0) ? newDebt / (btc.qty * (1 - buf)) : null;
-    orderText = '1) SEPA Santander ' + addEur + ' € → OKX (0 €)\n2) USDC/EUR Limit Post-Only → ' + nf(addUsd, 0) + ' USDC (0 %)\n3) Transferir a BTC_CORE y pulsar Repay USDC (0 € IRPF)';
-  } else if (ind.ethSignalActive && ind.ethPrice > 0) {
-    code = 'DEPLOY_ETH_ALPHA';
-    tag = 'Rotación ETH_ALPHA';
-    badge = 'ok';
-    title = 'Rotar aporte mensual a ETH_ALPHA (Spot Margin ' + cfg.ethMarginLev + 'x)';
-    why = 'ETH/BTC (' + nf(ind.ethBtc, 4) + ') en zona de valor ≤ ' + cfg.ethBtcMax + ' con giro semanal confirmado y BTC estable. Nunca permutes BTC→ETH; usa los ' + addEur + ' € nuevos.';
-    coin = 'ETH';
-    targetLev = cfg.ethMarginLev;
-    buyUsd = addUsd * targetLev;
-    borrowUsd = Math.max(0, buyUsd - addUsd);
-    coinQty = buyUsd / ind.ethPrice;
-    const buf = (cfg.ethHaircutPct + cfg.mmrPct) / 100;
-    newLiq = coinQty > 0 && borrowUsd > 0 ? borrowUsd / (coinQty * (1 - buf)) : null;
-    orderText = '1) SEPA ' + addEur + ' € → USDC/EUR Post-Only (' + nf(addUsd, 0) + ' USDC)\n2) Mover a Subcuenta ETH_ALPHA\n3) Spot Margin ETH/USDC Limit Post-Only: comprar ' + nf(coinQty, 4) + ' ETH (~' + nf(buyUsd, 0) + ' USDC, préstamo ' + nf(borrowUsd, 0) + ' USDC a ' + targetLev + 'x)';
-  } else {
-    const inDeepCap = px > 0 && px <= cfg.deepCapUsd;
-    const inEntryZone = px > 0 && px <= cfg.entryHighUsd;
-    const inPullbackB = ind.drawdownPct <= -cfg.pullbackBMin || (ind.sma50w && px <= ind.sma50w * 1.03);
-    const inPullbackA = ind.drawdownPct <= -cfg.pullbackAMin || (ind.ema21w && px <= ind.ema21w * 1.03 && ind.aboveBmsb);
+  let liqUsd = (debtUsd > 0 && qty > 0) ? (debtUsd / (qty * (1 - buffer))) : 0;
+  if (usingLive && live.liqUsd && Math.abs(lev - (live.effLev || lev)) < 0.05) liqUsd = live.liqUsd;
+  const liqDistPct = (liqUsd > 0 && priceUsd > 0) ? Math.max(0, ((priceUsd - liqUsd) / priceUsd) * 100) : 100;
+  const stopUsd = liqUsd > 0 ? liqUsd * (1 + Math.max(2, +cfg.minMarginBufPct || 15) / 100) : 0;
+  const stopDistPct = (stopUsd > 0 && priceUsd > 0) ? ((priceUsd - stopUsd) / priceUsd) * 100 : 100;
+  const mgnRatioEst = (debtUsd > 0 && cfg.mmrPct > 0) ? (notionalUsd / (debtUsd * (1 + cfg.mmrPct / 100) + notionalUsd * 0.02)) : 9.9;
+  const annualCostEur = (debtUsd * (liveRate / 100)) / usdFx;
 
-    if (inDeepCap || inEntryZone || inPullbackB || inPullbackA) {
-      code = 'BUY_BTC_PULLBACK';
-      badge = 'ok';
-      targetLev = (inDeepCap || inPullbackB) ? cfg.deepPullbackLev : (s.mode === 'prelaunch' ? cfg.initialLev : cfg.cruiseLev);
-      tag = inDeepCap ? 'Capitulación profunda' : inEntryZone ? 'Zona entrada base' : inPullbackB ? 'Pullback Nivel B (50W)' : 'Pullback Nivel A (21W)';
-      title = 'Comprar BTC en BTC_CORE hasta ' + targetLev + 'x';
-      why = inEntryZone
-        ? 'BTC (' + nf(px, 0) + ' $) está dentro de tu zona objetivo (≤ ' + nf(cfg.entryHighUsd, 0) + ' $). Ejecuta compra con orden Post-Only (0,08 %).'
-        : 'Retroceso confirmado (' + nf(ind.drawdownPct, 1) + ' % desde máximo 90d). Aprovecha el dip para acumular BTC con apalancamiento controlado.';
-      const baseEq = (btc.totalEqUsd || 0) + addUsd;
-      const targetGross = baseEq * targetLev;
-      buyUsd = Math.max(addUsd, targetGross - btc.grossUsd);
-      borrowUsd = Math.max(0, buyUsd - addUsd);
-      coinQty = px > 0 ? buyUsd / px : 0;
-      const newQty = btc.qty + coinQty, newDebt = btc.usdcLiab + borrowUsd;
-      const buf = (cfg.btcHaircutPct + cfg.mmrPct) / 100;
-      newLiq = newQty > 0 && newDebt > 0 ? newDebt / (newQty * (1 - buf)) : null;
-      orderText = '1) SEPA ' + addEur + ' € → USDC/EUR Post-Only (' + nf(addUsd, 0) + ' USDC)\n2) Mover a Subcuenta BTC_CORE\n3) Spot Margin BTC/USDC Limit Post-Only: comprar ' + nf(coinQty, 5) + ' BTC (~' + nf(buyUsd, 0) + ' USDC, préstamo adicional ' + nf(borrowUsd, 0) + ' USDC, objetivo ' + targetLev + 'x)';
-    } else {
-      buyUsd = 0;
-      orderText = '1) SEPA ' + addEur + ' € → USDC/EUR Post-Only (' + nf(addUsd, 0) + ' USDC)\n2) Dejar en BTC_CORE como USDC (reduce deuda/intereses hasta próximo pullback -15 % / 21W EMA).';
-    }
+  // Escalones de compra en caídas (Dip-Pyramiding)
+  const stepPct = Math.max(5, Math.min(35, +cfg.dipStepPct || 12));
+  const levelsCount = Math.max(1, Math.min(3, Math.round(+cfg.dipLevels || 2)));
+  const dipLev = Math.max(1, Math.min(4.5, +cfg.dipExtraLev || lev));
+  const monthlyEur = Math.max(0, +cfg.monthlyEur || 0);
+  const monthlyUsd = monthlyEur * usdFx;
+
+  const dips = [];
+  let runQty = qty, runDebt = debtUsd, runEq = equityUsd;
+  for (let i = 1; i <= levelsCount; i++) {
+    const dropPct = Math.min(70, stepPct * i);
+    const trigUsd = priceUsd * (1 - dropPct / 100);
+    const addBuyUsd = monthlyUsd * dipLev;
+    const addDebtUsd = Math.max(0, addBuyUsd - monthlyUsd);
+    const addQty = trigUsd > 0 ? addBuyUsd / trigUsd : 0;
+    runQty += addQty;
+    runDebt += addDebtUsd;
+    runEq = Math.max(1, runQty * trigUsd - runDebt);
+    const newLiq = (runDebt > 0 && runQty > 0) ? (runDebt / (runQty * (1 - buffer))) : 0;
+    const newLev = (runQty * trigUsd) / runEq;
+    const safe = newLiq === 0 || trigUsd > stopUsd;
+    dips.push({ idx: i, dropPct, trigUsd, addEur: monthlyEur, addBuyEur: addBuyUsd / usdFx, addQty, newLiq, newLev, safe });
   }
 
-  return { code, tag, badge, title, why, addEur, addUsd, targetLev, borrowUsd, buyUsd, coin, coinQty, newLiq, orderText };
+  // Simulador ¿Qué pasa si...? (horizonte + shock)
+  const horizonM = +cfg.simHorizonMonths || 12;
+  const shockPct = Math.max(-50, Math.min(150, +cfg.simShockPct || 0));
+  const targetPriceUsd = priceUsd * (1 + shockPct / 100);
+  const totalAddedEur = monthlyEur * horizonM;
+  const spotEndEur = (qty / lev) * (targetPriceUsd / usdFx) + totalAddedEur * (1 + (shockPct / 200));
+  const planInterestEur = annualCostEur * (horizonM / 12);
+  const planGrossEndUsd = qty * targetPriceUsd + (monthlyUsd * horizonM * lev) * (1 + (shockPct / 200));
+  const planDebtEndUsd = debtUsd + monthlyUsd * horizonM * Math.max(0, lev - 1);
+  const planEndEur = Math.max(0, (planGrossEndUsd - planDebtEndUsd) / usdFx - planInterestEur);
+  const hitLiq = liqUsd > 0 && targetPriceUsd <= liqUsd;
+  const hitStop = stopUsd > 0 && targetPriceUsd <= stopUsd && !hitLiq;
+
+  const health = liqUsd === 0 ? { label: 'Sin riesgo liq.', cls: 'up', pct: 100 }
+    : liqDistPct >= 30 ? { label: 'Holgado', cls: 'up', pct: Math.min(100, liqDistPct * 2) }
+      : liqDistPct >= 18 ? { label: 'Equilibrado', cls: 'brand', pct: liqDistPct * 2 }
+        : liqDistPct >= 10 ? { label: 'Ajustado', cls: 'warn', pct: liqDistPct * 2 }
+          : { label: 'Peligro', cls: 'down', pct: Math.max(6, liqDistPct * 2) };
+
+  return {
+    syms, sym, live, usingLive, priceUsd, equityEur, equityUsd, lev, notionalUsd, debtUsd, qty,
+    liqUsd, liqDistPct, stopUsd, stopDistPct, mgnRatioEst, annualCostEur,
+    dips, monthlyEur, horizonM, shockPct, targetPriceUsd, spotEndEur, planEndEur,
+    hitLiq, hitStop, health
+  };
 }
 
 // ===== Simulador Fiscal Auto-Repay (FIFO España + DGT V0648-24) =====
 function simulateAutoRepay(s, exitPriceUsd) {
-  const px = +exitPriceUsd > 0 ? +exitPriceUsd : Math.max(s.ind.btcPrice || 60000, 95000);
-  const isLive = s.mode === 'live' && s.btc.qty > 0;
-  const simQty = isLive ? s.btc.qty : ((s.cfg.initialCapitalEur * s.usdFx * s.cfg.initialLev) / Math.max(1, (s.cfg.entryHighUsd + s.cfg.entryLowUsd) / 2));
-  const simDebtUsd = isLive ? s.btc.usdcLiab : (s.cfg.initialCapitalEur * s.usdFx * (s.cfg.initialLev - 1));
-  const btcToSell = simDebtUsd > 0 ? Math.min(simQty, (simDebtUsd / px) * 1.01) : 0;
-  const proceedsEur = (btcToSell * px) / s.usdFx;
-
-  let costBasisEur = 0, usedRealFifo = false;
-  if (isLive) {
-    const tr = taxCompute();
-    const btcLots = (tr.lots && tr.lots.BTC) || [];
-    if (btcLots.length) {
-      usedRealFifo = true;
-      let need = btcToSell;
-      for (const l of btcLots) {
-        if (need <= 1e-12) break;
-        const tk = Math.min(need, l.qty);
-        costBasisEur += tk * l.cpu;
-        need -= tk;
-      }
-      if (need > 1e-8) costBasisEur += need * (((s.cfg.entryHighUsd + s.cfg.entryLowUsd) / 2) / s.usdFx);
-    }
-  }
-  if (!usedRealFifo) {
-    const avgEntryEur = ((s.cfg.entryHighUsd + s.cfg.entryLowUsd) / 2) / s.usdFx;
-    costBasisEur = btcToSell * avgEntryEur;
-  }
-
+  const sim = computePlanSimulation(s);
+  const sym = sim.sym || 'BTC';
+  const { usdFx, liveRate } = s;
+  const debtUsd = sim.debtUsd || s.btc.usdcLiab || 1500;
+  const totalQty = sim.qty || (exitPriceUsd > 0 ? debtUsd / (exitPriceUsd * 0.6) : 0);
+  const btcToSell = exitPriceUsd > 0 ? Math.min(totalQty, (debtUsd / exitPriceUsd) * 1.01) : 0;
+  const proceedsEur = (btcToSell * exitPriceUsd) / usdFx;
+  const cb = costBasis()[sym];
+  const avgCostEurPerUnit = (cb && cb.qty > 0) ? (cb.cost / cb.qty) : ((sim.priceUsd || 52000) / usdFx);
+  const costBasisEur = btcToSell * avgCostEurPerUnit;
   const gainEur = proceedsEur - costBasisEur;
   const irpfEur = gainEur > 0 ? cuotaAhorro(gainEur) : 0;
-  const keptBtc = Math.max(0, simQty - btcToSell);
-  const keptEur = (keptBtc * px) / s.usdFx;
-  const netAfterTaxEur = keptEur - irpfEur;
-
-  return {
-    exitPriceUsd: px,
-    isLive,
-    usedRealFifo,
-    simQty,
-    simDebtUsd,
-    btcToSell,
-    proceedsEur,
-    costBasisEur,
-    gainEur,
-    irpfEur,
-    keptBtc,
-    keptEur,
-    netAfterTaxEur
-  };
+  const keptBtc = Math.max(0, totalQty - btcToSell);
+  const netAfterTaxEur = Math.max(0, (keptBtc * exitPriceUsd) / usdFx - irpfEur);
+  return { sym, exitPriceUsd, btcToSell, proceedsEur, costBasisEur, gainEur, irpfEur, keptBtc, netAfterTaxEur, usedRealFifo: !!(cb && cb.qty > 0), liveRate };
 }
 
-// ===== Alertas automáticas para Inicio y Plan =====
 function strategyAlerts() {
-  if (!state.strategy && !state.accounts.some(a => a.api === 'okx' || a.api === 'okx_eth')) return [];
-  const s = computeStrategyState(), out = [], d = today();
-  if (s.btc.mgnRatio != null && s.btc.mgnRatio < s.cfg.mgnRatioWarn) {
-    out.push({ id: 'st|mgn|' + d, lvl: s.btc.mgnRatio < s.cfg.mgnRatioDanger ? 'err' : 'warn', txt: 'OKX BTC_CORE: mgnRatio en ' + nf(s.btc.mgnRatio, 2) + ' (umbral ' + s.cfg.mgnRatioWarn + '). Valora amortizar USDC.' });
+  const s = computeStrategyState(), { cfg, ind, btc } = s;
+  const out = [];
+  if (s.mode === 'live' && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioDanger) {
+    out.push({ id: 'strat_mgn_danger', lvl: 'err', txt: 'Plan: mgnRatio OKX en ' + nf(btc.mgnRatio, 2) + ' (peligro).' });
+  } else if (s.mode === 'live' && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioWarn) {
+    out.push({ id: 'strat_mgn_warn', lvl: 'warn', txt: 'Plan: mgnRatio OKX en ' + nf(btc.mgnRatio, 2) + ' · vigilar margen.' });
   }
-  if (s.liveRate >= s.cfg.usdcAprAlert) {
-    out.push({ id: 'st|apr|' + d, lvl: 'warn', txt: 'OKX préstamo USDC al ' + nf(s.liveRate, 2) + ' % TAE (≥ ' + s.cfg.usdcAprAlert + ' %, no deducible en IRPF).' });
+  if (s.mode === 'live' && s.liveRate >= cfg.usdcAprAlert) {
+    out.push({ id: 'strat_usdc_apr', lvl: 'warn', txt: 'Plan: préstamo USDC al ' + nf(s.liveRate, 1) + ' % TAE.' });
   }
-  if (s.totalGrossEur >= s.cfg.m721WarnEur) {
-    out.push({ id: 'st|721|' + d, lvl: s.totalGrossEur >= s.cfg.m721LimitEur ? 'err' : 'warn', txt: 'Modelo 721 OKX: saldo bruto estimado ' + nf(s.totalGrossEur, 0) + ' € (umbral 50.000 € sin restar deuda).' });
+  if (ind.closedBelow50w >= 2 && s.mode === 'live' && s.totalDebtUsd > 0) {
+    out.push({ id: 'strat_50w_exit', lvl: 'err', txt: 'Plan: ' + ind.closedBelow50w + ' cierres bajo 50W SMA · reducir deuda.' });
   }
-  if (s.mode === 'live' && s.ind.closedBelow50w >= 2) {
-    out.push({ id: 'st|50w|' + d, lvl: 'err', txt: 'BTC: 2 cierres semanales bajo la 50W SMA. Revisa salida Auto-Repay en Mercados → Plan.' });
-  } else if (s.ind.ethSignalActive) {
-    out.push({ id: 'st|eth|' + d, lvl: 'ok', txt: 'Señal ETH_ALPHA activa: ETH/BTC en ' + nf(s.ind.ethBtc, 4) + ' con giro semanal y BTC estable.' });
+  if (s.totalGrossEur >= cfg.m721WarnEur) {
+    out.push({ id: 'strat_721_warn', lvl: 'warn', txt: 'Modelo 721: saldo bruto en exchanges ' + money(s.totalGrossEur, { d: 0 }) + '.' });
   }
   return out;
 }
 
 function strategySummaryForAI() {
-  const s = computeStrategyState(), dec = computeMonthlyDecision(s);
+  const s = computeStrategyState(), sim = computePlanSimulation(s);
   return {
     mode: s.mode,
-    btcPriceUsd: round(s.ind.btcPrice, 0),
-    sma200w: s.ind.sma200w ? round(s.ind.sma200w, 0) : null,
-    sma50w: s.ind.sma50w ? round(s.ind.sma50w, 0) : null,
-    ema21w: s.ind.ema21w ? round(s.ind.ema21w, 0) : null,
-    ethBtc: round(s.ind.ethBtc, 5),
-    usdcBorrowAprPct: s.liveRate,
-    btcCore: { qty: round(s.btc.qty, 6), debtUsd: round(s.btc.usdcLiab, 0), eqUsd: round(s.btc.totalEqUsd, 0), lev: round(s.btc.effLev, 2), mgnRatio: s.btc.mgnRatio, estLiqUsd: s.btc.estLiqUsd ? round(s.btc.estLiqUsd, 0) : null },
-    monthlyDecision: { code: dec.code, title: dec.title, addEur: dec.addEur, targetLev: dec.targetLev },
-    santanderMonthEur: round(s.santander.monthEur, 0),
-    okxGrossEur721: round(s.totalGrossEur, 0)
+    activeAsset: sim.sym,
+    liveSources: s.allLiveAssets.map(x => ({ sym: x.sym, sources: x.sources, equityEur: round(x.equityUsd / s.usdFx, 0), debtUsd: round(x.debtUsd, 0), lev: round(x.effLev, 2) })),
+    simulation: { equityEur: round(sim.equityEur, 0), lev: round(sim.lev, 2), monthlyEur: sim.monthlyEur, liqUsd: round(sim.liqUsd, 0), liqDistPct: round(sim.liqDistPct, 1), stopUsd: round(sim.stopUsd, 0) },
+    usdcAprPct: round(s.liveRate, 2)
   };
 }
 
-// ===== Renderizado UI (PC y Móvil · Editorial Ledger) =====
-function renderStrategySummaryCard() {
-  const s = computeStrategyState(), dec = computeMonthlyDecision(s);
-  const doneCount = s.steps.filter(x => x.doneEffective).length;
-  return '<section class="panel span12 strat-summary"><div class="module-title"><b>Plan BTC/ETH · Apalancamiento Elástico</b><div class="row">'
-    + '<span class="tag ' + dec.badge + '">' + esc(dec.tag) + '</span>'
-    + btn('Abrir Plan completo →', 'data-go="inversiones" data-inv-plan="1"', 'primary small')
-    + '</div></div>'
-    + '<div class="stats">'
-    + '<div class="stat"><small>Estado OKX</small><b>' + (s.mode === 'live' ? 'En vivo' : 'Pre-lanzamiento') + '</b></div>'
-    + '<div class="stat"><small>BTC / 200W SMA</small><b>' + (s.ind.btcPrice ? nf(s.ind.btcPrice, 0) + ' $' : '—') + ' <span class="faint">(' + (s.ind.sma200w ? nf(s.ind.sma200w, 0) + ' $' : '—') + ')</span></b></div>'
-    + '<div class="stat"><small>Decisión ' + dec.addEur + ' €/mes</small><b>' + esc(dec.title) + '</b></div>'
-    + '<div class="stat"><small>Progreso checklist</small><b>' + doneCount + ' / ' + s.steps.length + ' hitos</b></div>'
-    + '</div></section>';
+// ===== Gráficos SVG del Plan =====
+function renderPlanPriceMapSVG(sim) {
+  const w = narrow() ? 340 : 620, h = 220, padT = 22, padB = 20, padL = 8, padR = 8;
+  const ohlcv = state.ohlcv?.[sim.sym + '|1d']?.candles || [];
+  const histPrices = ohlcv.slice(-60).map(c => +c[4] * (sUsdRateFallback())).filter(Number.isFinite);
+  const rawHist = ohlcv.slice(-60).map(c => +c[4]).filter(Number.isFinite);
+  const pricesRef = rawHist.length >= 10 ? rawHist : [sim.priceUsd * 0.92, sim.priceUsd * 1.04, sim.priceUsd * 0.96, sim.priceUsd];
+
+  const allY = [sim.priceUsd, ...pricesRef, ...sim.dips.map(d => d.trigUsd)];
+  if (sim.stopUsd > 0) allY.push(sim.stopUsd);
+  if (sim.liqUsd > 0) allY.push(sim.liqUsd);
+  const minY = Math.min(...allY) * 0.94, maxY = Math.max(...allY) * 1.05;
+  const spanY = Math.max(1, maxY - minY);
+  const Y = v => padT + (maxY - v) / spanY * (h - padT - padB);
+
+  const splitX = Math.round(w * 0.44);
+  const sparkPts = pricesRef.map((v, i) => {
+    const x = padL + (i / Math.max(1, pricesRef.length - 1)) * (splitX - padL - 10);
+    return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + Y(v).toFixed(1);
+  }).join(' ');
+
+  const yNow = Y(sim.priceUsd);
+  const yLiq = sim.liqUsd > 0 ? Y(sim.liqUsd) : null;
+  const yStop = sim.stopUsd > 0 ? Y(sim.stopUsd) : null;
+
+  const lines = [];
+  if (yLiq != null) {
+    lines.push('<rect x="' + splitX + '" y="' + yLiq.toFixed(1) + '" width="' + (w - splitX - padR) + '" height="' + Math.max(4, h - padB - yLiq).toFixed(1) + '" fill="var(--down)" opacity="0.12" rx="4"/>');
+    lines.push('<line x1="' + splitX + '" x2="' + (w - padR) + '" y1="' + yLiq.toFixed(1) + '" y2="' + yLiq.toFixed(1) + '" stroke="var(--down)" stroke-width="1.6"/>');
+    lines.push('<text x="' + (w - padR - 4) + '" y="' + (yLiq - 5).toFixed(1) + '" text-anchor="end" fill="var(--down)" font-size="11" font-weight="650">Liquidación ' + nf(sim.liqUsd, 0) + ' $ (−' + nf(sim.liqDistPct, 0) + '%)</text>');
+  }
+  if (yStop != null && (!yLiq || Math.abs(yStop - yLiq) > 16)) {
+    lines.push('<line x1="' + splitX + '" x2="' + (w - padR) + '" y1="' + yStop.toFixed(1) + '" y2="' + yStop.toFixed(1) + '" stroke="var(--warn)" stroke-width="1.4" stroke-dasharray="5 4"/>');
+    lines.push('<text x="' + (w - padR - 4) + '" y="' + (yStop - 5).toFixed(1) + '" text-anchor="end" fill="var(--warn)" font-size="10.5" font-weight="620">Margen mín. ' + nf(sim.stopUsd, 0) + ' $</text>');
+  }
+  sim.dips.forEach((d, idx) => {
+    const yd = Y(d.trigUsd);
+    if (yStop && Math.abs(yd - yStop) < 13) return;
+    lines.push('<line x1="' + splitX + '" x2="' + (w - padR) + '" y1="' + yd.toFixed(1) + '" y2="' + yd.toFixed(1) + '" stroke="var(--up)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.85"/>');
+    lines.push('<text x="' + (splitX + 6) + '" y="' + (yd - 4).toFixed(1) + '" fill="var(--up)" font-size="10.5" font-weight="600">Compra ' + (idx + 1) + ' (−' + d.dropPct + '%) · ' + nf(d.trigUsd, 0) + ' $</text>');
+  });
+  lines.push('<line x1="' + (splitX - 6) + '" x2="' + (w - padR) + '" y1="' + yNow.toFixed(1) + '" y2="' + yNow.toFixed(1) + '" stroke="var(--brand)" stroke-width="2"/>');
+  lines.push('<circle cx="' + (splitX - 6) + '" cy="' + yNow.toFixed(1) + '" r="4" fill="var(--brand)"/>');
+  lines.push('<text x="' + (w - padR - 4) + '" y="' + (yNow - 6).toFixed(1) + '" text-anchor="end" fill="var(--ink)" font-size="11.5" font-weight="700">' + esc(sim.sym) + ' hoy · ' + nf(sim.priceUsd, 0) + ' $</text>');
+
+  return '<svg class="plan-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Mapa de precio, compras y liquidación">'
+    + '<path d="' + sparkPts + '" fill="none" stroke="var(--ink3)" stroke-width="1.6" opacity="0.7"/>'
+    + '<line x1="' + splitX + '" x2="' + splitX + '" y1="' + padT + '" y2="' + (h - padB) + '" stroke="var(--line)" stroke-dasharray="2 3"/>'
+    + lines.join('') + '</svg>';
+}
+function sUsdRateFallback() { return 1; }
+
+function renderPlanScenarioSVG(sim) {
+  const maxV = Math.max(100, sim.spotEndEur, sim.planEndEur);
+  const spotW = Math.max(4, Math.min(100, (sim.spotEndEur / maxV) * 100));
+  const planW = Math.max(4, Math.min(100, (sim.planEndEur / maxV) * 100));
+  const diff = sim.planEndEur - sim.spotEndEur;
+  return '<div class="plan-whatif-bars">'
+    + '<div class="plan-cmp-row"><span>Solo Spot (1,0x)</span><b>' + money(sim.spotEndEur, { d: 0 }) + '</b></div>'
+    + '<div class="bar"><i style="width:' + spotW.toFixed(1) + '%;background:var(--ink3)"></i></div>'
+    + '<div class="plan-cmp-row mt-10"><span>Tu Plan (' + nf(sim.lev, 1) + 'x + ' + money(sim.monthlyEur, { d: 0 }) + '/m)</span><b class="' + (sim.hitLiq ? 'down' : cls(diff)) + '">' + (sim.hitLiq ? 'Liquidado (0 €)' : money(sim.planEndEur, { d: 0 })) + '</b></div>'
+    + '<div class="bar"><i style="width:' + (sim.hitLiq ? 4 : planW).toFixed(1) + '%;background:' + (sim.hitLiq ? 'var(--down)' : diff >= 0 ? 'var(--up)' : 'var(--warn)') + '"></i></div>'
+    + '<p class="note mt-8">' + (sim.hitLiq
+      ? '<b class="down">En este escenario (' + sim.shockPct + ' %) toca liquidación (' + nf(sim.liqUsd, 0) + ' $).</b> Reduce apalancamiento o sube tu margen.'
+      : sim.hitStop
+        ? '<b class="warn">Aviso:</b> a ' + nf(sim.targetPriceUsd, 0) + ' $ entra por debajo de tu margen mínimo (' + nf(sim.stopUsd, 0) + ' $).'
+        : 'Con el ' + esc(sim.sym) + ' a <b>' + nf(sim.targetPriceUsd, 0) + ' $</b> (' + (sim.shockPct >= 0 ? '+' : '') + sim.shockPct + ' %) a ' + sim.horizonM + ' meses, la diferencia frente a Spot es <b class="' + cls(diff) + '">' + money(diff, { sign: true, d: 0 }) + '</b>.') + '</p>'
+    + '</div>';
 }
 
-function stratSimOutputHTML(sim, s) {
-  return '<div class="stats strat-sim-stats mt-12">'
-    + '<div class="stat"><small>BTC a vender (Auto-Repay)</small><b>' + nf(sim.btcToSell, 5) + ' BTC</b><span>' + money(sim.proceedsEur, { d: 0 }) + ' · ' + (sim.usedRealFifo ? 'FIFO real' : 'FIFO estimado') + '</span></div>'
-    + '<div class="stat"><small>Plusvalía FIFO</small><b class="' + cls(sim.gainEur) + '">' + money(sim.gainEur, { sign: true, d: 0 }) + '</b><span>Coste ' + money(sim.costBasisEur, { d: 0 }) + '</span></div>'
-    + '<div class="stat"><small>IRPF ahorro estimado</small><b class="down">' + money(sim.irpfEur, { d: 0 }) + '</b><span>Tramos 19–30 %</span></div>'
-    + '<div class="stat"><small>BTC libre conservado</small><b class="up">' + nf(sim.keptBtc, 5) + ' BTC</b><span>Neto tras IRPF ' + money(sim.netAfterTaxEur, { d: 0 }) + '</span></div>'
+function renderPlanLiveStageHTML(s, sim) {
+  const { ind } = s;
+  const kpis = '<div class="kpi-strip mb-12">'
+    + '<div class="kpi-card"><small>' + esc(sim.sym) + ' · Capital propio</small><b>' + money(sim.equityEur, { d: 0 }) + (sim.usingLive ? ' <span class="tag ok">En vivo</span>' : ' <span class="tag">Sim.</span>') + '</b><span>' + nf(sim.qty, sim.qty < 1 ? 4 : 2) + ' ' + esc(sim.sym) + ' · deuda ' + nf(sim.debtUsd, 0) + ' $</span></div>'
+    + '<div class="kpi-card"><small>Apalancamiento</small><b class="' + (sim.lev > 3.2 ? 'warn' : '') + '">' + nf(sim.lev, 2) + 'x</b><span>Exposición ' + money(sim.notionalUsd / s.usdFx, { d: 0 }) + '</span></div>'
+    + '<div class="kpi-card"><small>Liquidación real</small><b class="' + sim.health.cls + '">' + (sim.liqUsd > 0 ? nf(sim.liqUsd, 0) + ' $' : 'Sin liq.') + '</b><span>' + (sim.liqUsd > 0 ? 'Aguanta caída −' + nf(sim.liqDistPct, 1) + ' %' : 'Spot 1x sin deuda') + '</span></div>'
+    + '<div class="kpi-card"><small>Coste margen</small><b>' + nf(s.liveRate, 1) + ' % TAE</b><span>~' + money(sim.annualCostEur, { d: 0 }) + '/año</span></div>'
+    + '</div>';
+
+  const chartPanel = '<div class="panel">'
+    + '<div class="module-title"><b>' + (planChartTab === 'map' ? 'Mapa de precio, compras y riesgo' : 'Simulador ¿Qué pasa si...?') + '</b>'
+    + '<div class="seg"><button type="button" data-planchart="map" aria-pressed="' + (planChartTab === 'map') + '">Mapa</button><button type="button" data-planchart="whatif" aria-pressed="' + (planChartTab === 'whatif') + '">Escenarios</button></div></div>'
+    + (planChartTab === 'map'
+      ? renderPlanPriceMapSVG(sim)
+        + '<div class="plan-health mt-8"><div class="plan-health-head"><small>Salud del margen</small><b class="' + sim.health.cls + '">' + sim.health.label + (sim.liqUsd > 0 ? ' (' + nf(sim.liqDistPct, 1) + ' % colchón)' : '') + '</b></div>'
+        + '<div class="bar"><i style="width:' + sim.health.pct.toFixed(0) + '%;background:var(--' + (sim.health.cls === 'brand' ? 'brand' : sim.health.cls) + ')"></i></div></div>'
+      : '<div class="plan-whatif-ctrl">'
+        + '<div class="plan-ctrl-head"><span>Si ' + esc(sim.sym) + ' cambia</span><b id="pv-simShockPct">' + (sim.shockPct >= 0 ? '+' : '') + sim.shockPct + ' % · ' + nf(sim.targetPriceUsd, 0) + ' $</b></div>'
+        + '<input type="range" min="-50" max="150" step="5" value="' + sim.shockPct + '" data-plan-ctrl="simShockPct">'
+        + '<div class="row mt-8">' + [-30, -15, 0, 50, 100].map(v => '<button type="button" class="chip" aria-pressed="' + (sim.shockPct === v) + '" data-plan-set="simShockPct" data-val="' + v + '">' + (v > 0 ? '+' : '') + v + '%</button>').join('') + '</div>'
+        + '</div><div id="plan-whatif-out">' + renderPlanScenarioSVG(sim) + '</div>')
+    + '</div>';
+
+  const dipsHTML = '<div class="panel mt-12"><div class="module-title"><b>Compras automáticas en caídas</b><span class="faint">' + sim.dips.length + ' escalones · ' + money(sim.monthlyEur, { d: 0 }) + '/mes</span></div>'
+    + '<div class="plan-dips">' + sim.dips.map(d =>
+      '<div class="plan-dip-row"><div><b>Escalón ' + d.idx + ' (−' + d.dropPct + ' %)</b><small>' + nf(d.trigUsd, 0) + ' $ · aporta ' + money(d.addEur, { d: 0 }) + ' → compra ' + nf(d.addBuyEur, 0) + ' €</small></div>'
+      + '<div class="r"><span class="tag ' + (d.safe ? 'ok' : 'warn') + '">' + (d.safe ? 'Seguro' : 'Cerca stop') + '</span><small class="faint" style="display:block">Liq. ' + (d.newLiq ? nf(d.newLiq, 0) + ' $' : '—') + '</small></div></div>'
+    ).join('') + '</div></div>';
+
+  const nextAction = sim.hitLiq || (sim.liqUsd > 0 && sim.liqDistPct < 12)
+    ? 'Tu margen está muy ajustado: baja el apalancamiento hacia ' + nf(Math.max(1.5, sim.lev - 0.5), 1) + 'x o añade colateral.'
+    : (ind.drawdownPct <= -15 ? 'Retroceso del ' + nf(Math.abs(ind.drawdownPct), 0) + ' %: buen tramo para ejecutar tu escalón 1 con ' + nf(sim.monthlyEur, 0) + ' €.' : 'Mantén ' + nf(sim.lev, 1) + 'x y reserva tus ' + nf(sim.monthlyEur, 0) + ' €/mes para comprar si cae un −' + s.cfg.dipStepPct + ' %.');
+
+  const summaryCard = '<div class="panel mt-12"><div class="module-title"><b>Siguiente paso sugerido</b>' + btn('Copiar resumen', 'data-act="strat-copy-order"', 'ghost small') + '</div>'
+    + '<p class="m-0">' + esc(nextAction) + '</p></div>';
+
+  return kpis + chartPanel + dipsHTML + summaryCard;
+}
+
+function stratSimOutputHTML(simTax, s) {
+  const sym = simTax.sym || 'BTC';
+  return '<div class="stats strat-sim-stats mt-10">'
+    + '<div class="stat"><small>Vender (Auto-Repay)</small><b>' + nf(simTax.btcToSell, sym === 'BTC' ? 5 : 3) + ' ' + esc(sym) + '</b><span>' + money(simTax.proceedsEur, { d: 0 }) + '</span></div>'
+    + '<div class="stat"><small>Plusvalía FIFO</small><b class="' + cls(simTax.gainEur) + '">' + money(simTax.gainEur, { sign: true, d: 0 }) + '</b><span>IRPF est. ' + money(simTax.irpfEur, { d: 0 }) + '</span></div>'
+    + '</div>';
+}
+
+function renderPlanDetailsHTML(s, sim) {
+  const { ind, cfg, santander } = s;
+  const simExit = stratSimExitUsd || Math.max(Math.round((sim.priceUsd || ind.btcPrice || 60000) * 1.6 / 100) * 100, 100);
+  const simTax = simulateAutoRepay(s, simExit);
+  const m721Pct = Math.min(100, (s.totalGrossEur / cfg.m721LimitEur) * 100);
+  return '<div class="strat-ind-grid">'
+    + '<div class="strat-ind"><small>200W SMA</small><b>' + (ind.sma200w ? nf(ind.sma200w, 0) + ' $' : '—') + '</b><span>' + (ind.mult200w ? nf(ind.mult200w, 2) + 'x' : '—') + '</span></div>'
+    + '<div class="strat-ind"><small>50W SMA</small><b>' + (ind.sma50w ? nf(ind.sma50w, 0) + ' $' : '—') + '</b><span>' + ind.closedBelow50w + ' cierres debajo</span></div>'
+    + '<div class="strat-ind"><small>RSI 14 sem.</small><b>' + (ind.rsi14w != null ? nf(ind.rsi14w, 1) : '—') + '</b><span>Euforia ≥ ' + cfg.euphoriaRsiW + '</span></div>'
+    + '<div class="strat-ind"><small>ETH / BTC</small><b>' + (ind.ethBtc ? nf(ind.ethBtc, 4) : '—') + '</b><span>Objetivo ≤ ' + cfg.ethBtcMax + '</span></div>'
+    + '<div class="strat-ind"><small>Aportes mes</small><b>' + money(santander.monthEur, { d: 0 }) + '</b><span>de ' + money(cfg.monthlyEur, { d: 0 }) + '</span></div>'
+    + '<div class="strat-ind"><small>Modelo 721</small><b>' + money(s.totalGrossEur, { d: 0 }) + '</b><span>límite ' + money(cfg.m721LimitEur, { d: 0 }) + '</span></div>'
     + '</div>'
-    + '<p class="note mt-10"><b>Fiscalidad España (DGT V0648-24):</b> los intereses de margen (' + nf(s.liveRate, 2) + ' % TAE ≈ ' + money(s.annualIntUsd / s.usdFx, { d: 0 }) + '/año) <b>no son deducibles</b>. Amortizar deuda con tus ' + s.cfg.monthlyEur + ' €/mes desde Santander evita vender lotes FIFO baratos (0 € IRPF).</p>';
+    + '<div class="bar mt-10"><i style="width:' + m721Pct.toFixed(0) + '%;background:' + (s.totalGrossEur >= cfg.m721LimitEur ? 'var(--down)' : s.totalGrossEur >= cfg.m721WarnEur ? 'var(--warn)' : 'var(--up)') + '"></i></div>'
+    + '<label class="f mt-12"><span>Simular venta Auto-Repay a precio ' + esc(sim.sym) + ' ($)</span><input type="number" id="strat-sim-price" min="1" step="100" value="' + simExit + '"></label>'
+    + '<div id="strat-sim-out">' + stratSimOutputHTML(simTax, s) + '</div>';
 }
 
 function renderStrategyView(isMobile = false) {
-  const s = computeStrategyState(), dec = computeMonthlyDecision(s), { ind, cfg, btc, eth, santander } = s;
-  const simExit = stratSimExitUsd || Math.max(Math.round((ind.btcPrice || 60000) * 1.6 / 1000) * 1000, 95000);
-  const sim = simulateAutoRepay(s, simExit);
-  const stopCatUsd = btc.estLiqUsd ? btc.estLiqUsd * (1 + cfg.stopBufferPct / 100) : null;
-  const m721Pct = Math.min(100, (s.totalGrossEur / cfg.m721LimitEur) * 100);
-  const sanPct = cfg.monthlyEur > 0 ? Math.min(100, (santander.monthEur / cfg.monthlyEur) * 100) : 0;
+  const s = computeStrategyState(), sim = computePlanSimulation(s), { cfg } = s;
 
-  const topActions = '<div class="row">'
-    + btn(ico('sync') + 'Actualizar OKX y velas', 'data-act="strat-refresh"', 'ghost small')
-    + btn('Conectar OKX', 'data-act="connect-hub" data-id="okx"', 'small')
-    + btn('Editar parámetros', 'data-act="strat-config"', 'primary small')
-    + '</div>';
-
-  const kpiStrip = '<div class="kpi-strip mb-16">'
-    + '<div class="kpi-card"><small>BTC_CORE · Equity neto</small><b>' + (s.mode === 'live' ? money(btc.totalEqUsd / s.usdFx, { d: 0 }) : money(cfg.initialCapitalEur, { d: 0 }) + ' <span class="tag">Sim.</span>') + '</b><span>' + (s.mode === 'live' ? nf(btc.qty, 5) + ' BTC · deuda ' + nf(btc.usdcLiab, 0) + ' USDC' : 'Entrada objetivo ' + nf(cfg.entryLowUsd, 0) + '–' + nf(cfg.entryHighUsd, 0) + ' $') + '</span></div>'
-    + '<div class="kpi-card"><small>Apalancamiento efectivo</small><b class="' + (btc.effLev > cfg.maxSafeLev ? 'down' : '') + '">' + nf(s.mode === 'live' ? btc.effLev : cfg.initialLev, 2) + 'x</b><span>mgnRatio: ' + (btc.mgnRatio != null ? nf(btc.mgnRatio, 2) : '—') + ' · mín ' + cfg.mgnRatioWarn + '</span></div>'
-    + '<div class="kpi-card"><small>Liquidación real (haircut)</small><b class="' + (btc.liqDistPct != null && btc.liqDistPct < 20 ? 'down' : '') + '">' + (btc.estLiqUsd ? nf(btc.estLiqUsd, 0) + '\u00A0$' : nf(cfg.entryHighUsd * (1 - 1 / cfg.initialLev) * 1.06, 0) + '\u00A0$ est.') + '</b><span>' + (btc.liqDistPct != null ? 'A ' + nf(btc.liqDistPct, 1) + '\u00A0%' : 'Stop catástrofe +' + cfg.stopBufferPct + '\u00A0%') + (stopCatUsd ? ' · Stop ' + nf(stopCatUsd, 0) + '\u00A0$' : '') + '</span></div>'
-    + '<div class="kpi-card"><small>Préstamo USDC OKX</small><b class="' + (s.liveRate >= cfg.usdcAprAlert ? 'down' : 'up') + '">' + nf(s.liveRate, 2) + '\u00A0% TAE</b><span>Coste real pre-IRPF ~' + nf(s.liveRate / 0.81, 1) + '\u00A0% · acum. ' + nf(btc.accruedInterestUsdc, 2) + '\u00A0$</span></div>'
-    + '</div>';
-
-  const signalsHTML = '<section class="panel ' + (isMobile ? '' : 'span6') + '"><div class="module-title"><b>Semáforo semanal (velas cerradas)</b><span class="faint">' + (ind.hasWeekly ? ind.wCount + ' sem.' : 'Cargando velas…') + '</span></div>'
-    + '<div class="strat-ind-grid">'
-    + '<div class="strat-ind"><small>BTC ahora / Pico 90d</small><b>' + (ind.btcPrice ? nf(ind.btcPrice, 0) + ' $' : '—') + '</b><span class="' + cls(ind.drawdownPct) + '">' + nf(ind.drawdownPct, 1) + ' % dd</span></div>'
-    + '<div class="strat-ind"><small>200W SMA (Ciclo)</small><b>' + (ind.sma200w ? nf(ind.sma200w, 0) + ' $' : '—') + '</b><span>' + (ind.mult200w ? nf(ind.mult200w, 2) + 'x' : '—') + '</span></div>'
-    + '<div class="strat-ind"><small>21W EMA / 20W SMA</small><b>' + (ind.ema21w ? nf(ind.ema21w, 0) + ' $' : '—') + '</b><span>' + (ind.aboveBmsb ? 'Sobre banda' : 'Bajo banda') + '</span></div>'
-    + '<div class="strat-ind"><small>50W SMA (Salida)</small><b>' + (ind.sma50w ? nf(ind.sma50w, 0) + ' $' : '—') + '</b><span class="' + (ind.closedBelow50w >= 2 ? 'down' : '') + '">' + ind.closedBelow50w + ' cierres debajo</span></div>'
-    + '<div class="strat-ind"><small>ETH / BTC</small><b>' + (ind.ethBtc ? nf(ind.ethBtc, 4) : '—') + '</b><span class="' + (ind.ethSignalActive ? 'up' : '') + '">' + (ind.ethSignalActive ? 'Giro + ≤' + cfg.ethBtcMax : 'En espera (≤' + cfg.ethBtcMax + ')') + '</span></div>'
-    + '<div class="strat-ind"><small>RSI 14 semanal</small><b>' + (ind.rsi14w != null ? nf(ind.rsi14w, 1) : '—') + '</b><span>Euforia ≥ ' + cfg.euphoriaRsiW + '</span></div>'
-    + '</div>'
-    + '<div class="mt-12"><div class="module-title"><b>Aporte Santander (' + monthKey(today()) + ')</b><span class="num">' + money(santander.monthEur, { d: 0 }) + ' / ' + money(cfg.monthlyEur, { d: 0 }) + '</span></div>'
-    + '<div class="bar"><i style="width:' + sanPct.toFixed(0) + '%;background:' + (sanPct >= 100 ? 'var(--up)' : 'var(--c1)') + '"></i></div>'
-    + '<p class="note mt-8">' + (santander.hasBank ? (santander.count ? 'Detectados ' + santander.count + ' envíos hacia OKX/plan (' + money(santander.totalEur, { d: 0 }) + ' acumulados).' : 'Sin transferencias detectadas este mes hacia OKX (patrón: <code>' + esc(cfg.santanderPattern) + '</code>).') : 'Conecta Santander (PSD2 o Excel) para cruzar automáticamente tus aportes mensuales.') + '</p>'
-    + '</div></section>';
-
-  const assistantHTML = '<section class="panel ' + (isMobile ? '' : 'span6') + '"><div class="module-title"><b>Asistente del mes (' + dec.addEur + ' €)</b><span class="tag ' + dec.badge + '">' + esc(dec.tag) + '</span></div>'
-    + '<h3 class="m-0">' + esc(dec.title) + '</h3>'
-    + '<p class="muted mt-8">' + esc(dec.why) + '</p>'
-    + '<div class="stats mt-12">'
-    + '<div class="stat"><small>Aporte EUR / USDC</small><b>' + money(dec.addEur, { d: 0 }) + '</b><span>~' + nf(dec.addUsd, 0) + ' USDC</span></div>'
-    + '<div class="stat"><small>Objetivo apalancamiento</small><b>' + nf(dec.targetLev, 2) + 'x</b><span>Préstamo +' + nf(dec.borrowUsd, 0) + ' $</span></div>'
-    + '<div class="stat"><small>Orden Post-Only (0,08\u00A0%)</small><b>' + (dec.coinQty > 0 ? nf(dec.coinQty, dec.coin === 'BTC' ? 5 : 4) + ' ' + dec.coin : 'Solo USDC') + '</b><span>Liq. tras orden ' + (dec.newLiq ? nf(dec.newLiq, 0) + '\u00A0$' : '—') + '</span></div>'
-    + '</div>'
-    + '<pre class="strat-order mt-12">' + esc(dec.orderText) + '</pre>'
-    + '<div class="row mt-10">' + btn('Copiar orden para OKX', 'data-act="strat-copy-order"', 'primary small') + btn('Registrar ejecución', 'data-act="strat-log-new"', 'small') + '</div>'
-    + '</section>';
-
-  const checklistHTML = '<section class="panel ' + (isMobile ? '' : 'span7') + '"><div class="module-title"><b>Hoja de ruta editable (' + s.steps.filter(x => x.doneEffective).length + '/' + s.steps.length + ')</b>' + btn('+ Hito', 'data-act="strat-step-new"', 'ghost small') + '</div>'
-    + '<div class="list">' + s.steps.map(st =>
-      '<div class="strat-step' + (st.doneEffective ? ' is-done' : '') + '">'
-      + '<button type="button" class="strat-chk" data-act="strat-step-toggle" data-id="' + esc(st.id) + '" aria-pressed="' + st.doneEffective + '" title="Marcar / desmarcar">' + (st.doneEffective ? '✓' : '') + '</button>'
-      + '<div class="strat-step-body"><b>' + esc(st.phase) + ' · ' + esc(st.title) + (st.autoDone ? ' <span class="tag ok">Auto OKX</span>' : '') + '</b><small>' + esc(st.target) + (st.note ? ' · <i>' + esc(st.note) + '</i>' : '') + '</small></div>'
-      + '<button type="button" class="btn ghost small" data-act="strat-step-edit" data-id="' + esc(st.id) + '">Editar</button>'
+  const detectedStrip = s.allLiveAssets.length
+    ? '<div class="plan-live-strip">'
+      + '<span class="tag ok">Detectado en vivo</span>'
+      + s.allLiveAssets.map(a => '<button type="button" class="chip" aria-pressed="' + (sim.sym === a.sym) + '" data-plan-asset="' + esc(a.sym) + '">' + esc(a.sym) + ' · ' + esc(a.sources.join(' + ')) + ' (' + money(a.equityUsd / s.usdFx, { d: 0 }) + ')</button>').join('')
+      + (!cfg.useLivePosition ? '<button type="button" class="chip" data-plan-sync-live="1">Usar saldo real</button>' : '')
       + '</div>'
-    ).join('') + '</div>'
-    + '<div class="module-title mt-16"><b>Diario de ejecuciones (' + s.st.logs.length + ')</b>' + btn('+ Añadir', 'data-act="strat-log-new"', 'ghost small') + '</div>'
-    + (s.st.logs.length ? '<div class="list">' + s.st.logs.slice(0, 8).map(l =>
-      '<div class="decision-line"><span><b>' + esc(l.date) + ' · ' + esc(l.action) + '</b><small class="faint"> · ' + money(l.eur, { d: 0 }) + (l.note ? ' · ' + esc(l.note) : '') + '</small></span>'
-      + '<button type="button" class="pa-x" data-act="strat-log-del" data-id="' + esc(l.id) + '" aria-label="Eliminar registro">×</button></div>'
-    ).join('') + '</div>' : '<p class="muted m-0">Aún no has registrado ejecuciones manuales; pulsa «Registrar ejecución» tras operar en OKX.</p>')
-    + '</section>';
+    : '<div class="plan-live-strip">'
+      + '<span class="tag">Modo simulador</span>'
+      + '<span class="faint">Conecta OKX o Kraken (spot, margen o futuros) para que el plan lea tus posiciones automáticamente.</span>'
+      + btn('Conectar', 'data-act="connect-hub" data-id="okx"', 'ghost small')
+      + '</div>';
 
-  const taxSimHTML = '<section class="panel ' + (isMobile ? '' : 'span5') + '"><div class="module-title"><b>Simulador fiscal Auto-Repay &amp; 721</b></div>'
-    + '<label class="f"><span>Precio de salida simulado BTC (USD)</span><input type="number" id="strat-sim-price" min="1000" step="500" value="' + simExit + '"></label>'
-    + '<div id="strat-sim-out">' + stratSimOutputHTML(sim, s) + '</div>'
-    + '<div class="mt-16"><div class="module-title"><b>Modelo 721 · Saldo bruto OKX</b><span class="num">' + money(s.totalGrossEur, { d: 0 }) + ' / ' + money(cfg.m721LimitEur, { d: 0 }) + '</span></div>'
-    + '<div class="bar"><i style="width:' + m721Pct.toFixed(0) + '%;background:' + (s.totalGrossEur >= cfg.m721LimitEur ? 'var(--down)' : s.totalGrossEur >= cfg.m721WarnEur ? 'var(--warn)' : 'var(--up)') + '"></i></div>'
-    + '<p class="note mt-8">En OKX Europe (Malta), Hacienda computa el saldo bruto a 31/12 sin restar deuda de margen. ETH_ALPHA: ' + (eth.connected ? nf(eth.qty, 4) + ' ETH · deuda ' + nf(eth.usdcLiab, 0) + ' USDC' : 'subcuenta opcional aún sin conectar') + '.</p>'
-    + '</div></section>';
+  const headerBar = '<div class="module-title mb-10">'
+    + '<div><b>Plan interactivo · OKX y Kraken</b><div class="faint">Ajusta el apalancamiento, aportes y caídas en tiempo real</div></div>'
+    + '<div class="row">'
+    + btn(ico('sync') + 'Actualizar', 'data-act="strat-refresh"', 'ghost small')
+    + btn('Restaurar', 'data-act="strat-config-reset"', 'ghost small')
+    + '</div></div>' + detectedStrip;
 
-  return '<div class="strat-wrap">'
-    + '<div class="module-title mb-12"><div><b>Motor Cuantitativo BTC/ETH · Solo lectura</b><div class="faint">Apalancamiento elástico + Dip-Pyramiding + FIFO España</div></div>' + topActions + '</div>'
-    + kpiStrip
-    + '<div class="grid">' + signalsHTML + assistantHTML + checklistHTML + taxSimHTML + '</div>'
-    + '</div>';
+  const controlsPanel = '<aside class="panel plan-controls">'
+    + '<div class="module-title"><b>Diseña tu plan</b><span class="faint" id="plan-mode-lbl">' + (sim.usingLive ? 'Sobre saldo real' : 'Simulación libre') + '</span></div>'
+    + '<div class="plan-ctrl">'
+    + '<div class="plan-ctrl-head"><span>Apalancamiento</span><b id="pv-targetLev">' + nf(sim.lev, 1) + 'x</b></div>'
+    + '<input type="range" min="1" max="5" step="0.1" value="' + sim.lev.toFixed(1) + '" data-plan-ctrl="targetLev">'
+    + '<div class="row mt-6">' + [1, 2, 2.5, 3].map(v => '<button type="button" class="chip" data-plan-set="targetLev" data-val="' + v + '">' + v + 'x</button>').join('') + '</div>'
+    + '</div>'
+    + '<div class="plan-ctrl">'
+    + '<div class="plan-ctrl-head"><span>Capital propio (€)</span><b id="pv-capitalEur">' + money(sim.equityEur, { d: 0 }) + '</b></div>'
+    + '<input type="range" min="100" max="25000" step="100" value="' + Math.round(sim.equityEur) + '" data-plan-ctrl="capitalEur">'
+    + '</div>'
+    + '<div class="plan-ctrl">'
+    + '<div class="plan-ctrl-head"><span>Aporte mensual</span><b id="pv-monthlyEur">' + money(cfg.monthlyEur, { d: 0 }) + '/mes</b></div>'
+    + '<input type="range" min="0" max="2000" step="25" value="' + Math.round(cfg.monthlyEur) + '" data-plan-ctrl="monthlyEur">'
+    + '</div>'
+    + '<div class="plan-ctrl">'
+    + '<div class="plan-ctrl-head"><span>Comprar más cada caída de</span><b id="pv-dipStepPct">−' + cfg.dipStepPct + ' %</b></div>'
+    + '<input type="range" min="5" max="35" step="1" value="' + cfg.dipStepPct + '" data-plan-ctrl="dipStepPct">'
+    + '<div class="row mt-6"><span class="faint">Escalones:</span>' + [1, 2, 3].map(n => '<button type="button" class="chip" aria-pressed="' + (cfg.dipLevels === n) + '" data-plan-set="dipLevels" data-val="' + n + '">' + n + '</button>').join('') + '</div>'
+    + '</div>'
+    + '<div class="plan-ctrl">'
+    + '<div class="plan-ctrl-head"><span>Margen mínimo / Stop sobre liq.</span><b id="pv-minMarginBufPct">+' + cfg.minMarginBufPct + ' %</b></div>'
+    + '<input type="range" min="5" max="40" step="1" value="' + cfg.minMarginBufPct + '" data-plan-ctrl="minMarginBufPct">'
+    + '</div>'
+    + '</aside>';
+
+  const detailsBlock = '<details class="panel strat-details mt-12"><summary><b>Medias clave, IRPF Auto-Repay y Modelo 721</b></summary>'
+    + '<div id="strat-details-body" class="mt-12">' + renderPlanDetailsHTML(s, sim) + '</div></details>';
+
+  const layout = isMobile
+    ? '<div id="strat-live-stage">' + renderPlanLiveStageHTML(s, sim) + '</div>' + controlsPanel + detailsBlock
+    : '<div class="grid"><div class="span7" id="strat-live-stage">' + renderPlanLiveStageHTML(s, sim) + '</div><div class="span5">' + controlsPanel + detailsBlock + '</div></div>';
+
+  return '<div class="strat-wrap">' + headerBar + layout + '</div>';
 }
 
-// ===== Modales de edición del Plan =====
-function openStrategyConfigModal() {
-  const c = getStrategy().cfg;
-  const f = (id, lbl, v, step = 'any') => '<label class="f"><span>' + lbl + '</span><input id="' + id + '" type="number" step="' + step + '" value="' + esc(v) + '"></label>';
-  modal('Parámetros del Plan BTC/ETH', '<div class="form">'
-    + f('sc-init-eur', 'Capital inicial (€)', c.initialCapitalEur, '50')
-    + f('sc-mon-eur', 'Aporte mensual (€)', c.monthlyEur, '25')
-    + f('sc-ent-hi', 'Entrada alta BTC ($)', c.entryHighUsd, '500')
-    + f('sc-ent-lo', 'Entrada baja BTC ($)', c.entryLowUsd, '500')
-    + f('sc-lev-init', 'Apalancamiento inicial (x)', c.initialLev, '0.1')
-    + f('sc-lev-cruise', 'Crucero 21W EMA (x)', c.cruiseLev, '0.1')
-    + f('sc-lev-deep', 'Pullback 50W SMA (x)', c.deepPullbackLev, '0.1')
-    + f('sc-lev-max', 'Techo alerta (x)', c.maxSafeLev, '0.1')
-    + f('sc-haircut', 'Haircut BTC OKX (%)', c.btcHaircutPct, '0.5')
-    + f('sc-stop-buf', 'Buffer Stop sobre liq. (%)', c.stopBufferPct, '1')
-    + f('sc-apr-alert', 'Alerta tasa USDC (% TAE)', c.usdcAprAlert, '0.5')
-    + f('sc-mgn-warn', 'Alerta mgnRatio OKX', c.mgnRatioWarn, '0.1')
-    + f('sc-eth-max', 'ETH/BTC máximo rotación', c.ethBtcMax, '0.0005')
-    + f('sc-eth-lev', 'Apalancamiento ETH Margin (x)', c.ethMarginLev, '0.1')
-    + '<label class="f" style="grid-column:1/-1"><span>Patrón transferencias Santander (regex)</span><input id="sc-san-pat" value="' + esc(c.santanderPattern) + '"></label>'
-    + '</div>'
-    + '<div class="row mt-16">'
-    + btn('Guardar cambios', 'data-act="strat-config-save"', 'primary')
-    + btn('Restaurar perfil prudente', 'data-act="strat-config-reset"', 'ghost')
-    + '</div>');
+function updatePlanLiveUI(changedKey = '') {
+  const s = computeStrategyState(), sim = computePlanSimulation(s);
+  if (changedKey === 'simShockPct') {
+    const out = $('plan-whatif-out');
+    if (out) out.innerHTML = renderPlanScenarioSVG(sim);
+    const lbl = $('pv-simShockPct');
+    if (lbl) lbl.textContent = (sim.shockPct >= 0 ? '+' : '') + sim.shockPct + ' % · ' + nf(sim.targetPriceUsd, 0) + ' $';
+    return;
+  }
+  const stage = $('strat-live-stage');
+  if (stage) stage.innerHTML = renderPlanLiveStageHTML(s, sim);
+  const det = $('strat-details-body');
+  if (det) det.innerHTML = renderPlanDetailsHTML(s, sim);
+  const modeLbl = $('plan-mode-lbl');
+  if (modeLbl) modeLbl.textContent = sim.usingLive ? 'Sobre saldo real' : 'Simulación libre';
+  const pv = (id, txt) => { const el = $(id); if (el) el.innerHTML = txt; };
+  pv('pv-targetLev', nf(sim.lev, 1) + 'x');
+  pv('pv-capitalEur', money(sim.equityEur, { d: 0 }));
+  pv('pv-monthlyEur', money(s.cfg.monthlyEur, { d: 0 }) + '/mes');
+  pv('pv-dipStepPct', '−' + s.cfg.dipStepPct + ' %');
+  pv('pv-minMarginBufPct', '+' + s.cfg.minMarginBufPct + ' %');
 }
 
-function openStrategyStepModal(id) {
-  const st = getStrategy(), x = st.steps.find(s => s.id === id) || { id: '', phase: 'Fase personalizada', title: '', target: '', note: '', done: false };
-  modal(x.id ? 'Editar hito del plan' : 'Nuevo hito del plan', '<div class="form">'
-    + '<label class="f"><span>Fase</span><input id="ss-phase" value="' + esc(x.phase) + '"></label>'
-    + '<label class="f"><span>Título</span><input id="ss-title" value="' + esc(x.title) + '"></label>'
-    + '<label class="f" style="grid-column:1/-1"><span>Objetivo / Criterio</span><input id="ss-target" value="' + esc(x.target) + '"></label>'
-    + '<label class="f" style="grid-column:1/-1"><span>Nota personal</span><input id="ss-note" value="' + esc(x.note || '') + '" placeholder="Precio ejecutado, subcuenta, observaciones…"></label>'
-    + '</div>'
-    + '<div class="row mt-16">'
-    + btn('Guardar hito', 'data-act="strat-step-save" data-id="' + esc(x.id) + '"', 'primary')
-    + (x.id && !x.autoKey ? btn('Eliminar', 'data-act="strat-step-del" data-id="' + esc(x.id) + '"', 'danger') : '')
-    + '</div>');
-}
-
-function openStrategyLogModal() {
-  const s = computeStrategyState(), dec = computeMonthlyDecision(s);
-  modal('Registrar ejecución del plan', '<div class="form">'
-    + '<label class="f"><span>Fecha</span><input id="sl-date" type="date" value="' + today() + '"></label>'
-    + '<label class="f"><span>Importe (€)</span><input id="sl-eur" type="number" step="1" value="' + dec.addEur + '"></label>'
-    + '<label class="f" style="grid-column:1/-1"><span>Acción</span><input id="sl-act" value="' + esc(dec.title) + '"></label>'
-    + '<label class="f" style="grid-column:1/-1"><span>Nota (precio, BTC/ETH, deuda)</span><input id="sl-note" placeholder="Ej. 0,0085 BTC a 53.200 $ · Post-Only"></label>'
-    + '</div>'
-    + '<div class="row mt-16">' + btn('Guardar en diario', 'data-act="strat-log-save"', 'primary') + '</div>');
+function schedulePlanSave() {
+  clearTimeout(planSaveTimer);
+  planSaveTimer = setTimeout(() => {
+    const st = getStrategy();
+    st._m = Date.now();
+    state.dirty = (state.dirty || 0) + 1;
+    save(true);
+  }, 320);
 }

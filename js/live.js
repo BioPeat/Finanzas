@@ -92,7 +92,7 @@ async function refreshPrices(force = false) {
     for (const [k, v] of Object.entries(res.crypto || {})) if (v && v.usd) state.prices[k] = { usd: v.usd, eur: v.usd / (res.eurusd || fx('USD')), chg: v.chg ?? null, ts: now };
     for (const s of syms.filter(s => !isCryptoish(s) && !FIAT.includes(s))) {
       const y = res.yahoo?.[state.assets[s]?.yahoo || s];
-      if (y && y.price) { const eur = y.cur === 'EUR' ? y.price : y.cur === 'GBp' ? y.price / 100 / fx('GBP') : y.price / (fx(y.cur) || fx('USD')); state.prices[s] = { eur, chg: y.chg ?? null, ts: now, cur: y.cur }; }
+      if (y && y.price) { const eur = y.cur === 'EUR' ? y.price : y.cur === 'GBp' ? y.price / 100 / fx('GBP') : y.price / (fx(y.cur) || fx('USD')); state.prices[s] = { eur, raw: y.price, isIndex: isIndexSym(s), chg: y.chg ?? null, ts: now, cur: y.cur }; }
     }
     save(false); if (ready) render();
     if (Date.now() - lastWSRestart > 60000) { lastWSRestart = Date.now(); startLiveStream(); }
@@ -184,44 +184,132 @@ async function loadAssetIntel(sym) {
   if ($('modal')?.open) assetDetail(sym);
   else if (ready) render();
 }
-async function loadRadar() {
-  let rows = [];
-  if (state.settings.worker) {
-    const r = await api('/market?trending=1');
-    rows = r.trending || [];
-  } else {
-    const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr');
-    if (r.ok) {
-      const all = await r.json();
-      rows = (all || []).filter(x => /USDT$/.test(x.symbol) && !/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol) && +x.quoteVolume > 5e6)
-        .sort((a, b) => Math.abs(+b.priceChangePercent) * Math.log10(+b.quoteVolume) - Math.abs(+a.priceChangePercent) * Math.log10(+a.quoteVolume))
-        .slice(0, 12).map(x => ({ symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice, change: +x.priceChangePercent, volume: +x.quoteVolume }));
+let radarBusy = false;
+async function loadRadar(silent = false) {
+  if (radarBusy) return;
+  radarBusy = true;
+  try {
+    let rows = [], volume = [], macro = [], source = '';
+    if (state.settings.worker) {
+      const r = await api('/market?trending=1');
+      rows = r.trending || [];
+      volume = r.volume || [];
+      macro = r.macro || [];
+      source = r.source || '';
+    } else {
+      const stables = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'BUSD', 'USDP', 'PYUSD', 'USDE', 'EUR', 'EURC', 'EURI', 'USTC']);
+      let raw = [];
+      try {
+        const r = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
+        if (r.ok) {
+          const j = await r.json();
+          raw = (j?.data || []).filter(x => /-USDT$/.test(x.instId)).map(x => ({
+            symbol: x.instId.replace(/-USDT$/, ''), price: +x.last || 0, change: +x.open24h > 0 ? ((+x.last - +x.open24h) / +x.open24h) * 100 : 0, volume: +x.volCcy24h || 0
+          }));
+          if (raw.length) source = 'OKX';
+        }
+      } catch (e) { }
+      if (!raw.length) {
+        try {
+          const r = await fetch('https://api.kucoin.com/api/v1/market/allTickers');
+          if (r.ok) {
+            const j = await r.json();
+            raw = (j?.data?.ticker || []).filter(x => /-USDT$/.test(x.symbol)).map(x => ({
+              symbol: x.symbol.replace(/-USDT$/, ''), price: +x.last || 0, change: (+x.changeRate || 0) * 100, volume: +x.volValue || 0
+            }));
+            if (raw.length) source = 'KuCoin';
+          }
+        } catch (e) { }
+      }
+      if (!raw.length) {
+        try {
+          const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr');
+          if (r.ok) {
+            const j = await r.json();
+            raw = (j || []).filter(x => /USDT$/.test(x.symbol)).map(x => ({
+              symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice || 0, change: +x.priceChangePercent || 0, volume: +x.quoteVolume || 0
+            }));
+            if (raw.length) source = 'Binance';
+          }
+        } catch (e) { }
+      }
+      const clean = raw.filter(x => x.symbol && !stables.has(x.symbol) && !/(UP|DOWN|BULL|BEAR|3L|3S|5L|5S)$/i.test(x.symbol) && x.price > 0 && x.volume > 3e6);
+      rows = clean.slice().sort((a, b) => Math.abs(b.change) * Math.log10(Math.max(10, b.volume)) - Math.abs(a.change) * Math.log10(Math.max(10, a.volume))).slice(0, 15);
+      volume = clean.slice().sort((a, b) => b.volume - a.volume).slice(0, 15);
     }
+    state.market._trends = { ts: Date.now(), rows, volume, macro, source };
+    save(false);
+    if (ready) render();
+  } catch (e) {
+    if (!silent) toast('Radar: ' + e.message);
+  } finally {
+    radarBusy = false;
   }
-  state.market._trends = { ts: Date.now(), rows };
-  save(false); render();
+}
+function ensureRadarFresh() {
+  const ts = state.market?._trends?.ts || 0;
+  if (!ts || Date.now() - ts > 5 * 60e3) loadRadar(true);
 }
 async function searchTickers(q) {
   q = String(q || '').trim(); if (!q) return [];
   const defaults = [
     { symbol: 'BTC', name: 'Bitcoin', cls: 'crypto' }, { symbol: 'ETH', name: 'Ethereum', cls: 'crypto' }, { symbol: 'SOL', name: 'Solana', cls: 'crypto' },
     { symbol: 'XRP', name: 'Ripple', cls: 'crypto' }, { symbol: 'KCS', name: 'KuCoin Token', cls: 'crypto' }, { symbol: 'ADA', name: 'Cardano', cls: 'crypto' },
-    { symbol: 'VWCE.DE', name: 'Vanguard FTSE All-World ETF', cls: 'etf' }, { symbol: 'AAPL', name: 'Apple Inc.', cls: 'stock' }, { symbol: 'NVDA', name: 'NVIDIA Corp.', cls: 'stock' }, { symbol: 'SAN.MC', name: 'Banco Santander', cls: 'stock' }
+    { symbol: '^GSPC', name: 'S&P 500 Index', cls: 'index', yahoo: '^GSPC' }, { symbol: '^NDX', name: 'Nasdaq 100', cls: 'index', yahoo: '^NDX' },
+    { symbol: '^IBEX', name: 'IBEX 35', cls: 'index', yahoo: '^IBEX' }, { symbol: 'GC=F', name: 'Oro (Gold)', cls: 'index', yahoo: 'GC=F' },
+    { symbol: 'VWCE.DE', name: 'Vanguard FTSE All-World ETF', cls: 'etf', yahoo: 'VWCE.DE' }, { symbol: 'AAPL', name: 'Apple Inc.', cls: 'stock' }, { symbol: 'NVDA', name: 'NVIDIA Corp.', cls: 'stock' }, { symbol: 'SAN.MC', name: 'Banco Santander', cls: 'stock', yahoo: 'SAN.MC' }
   ];
-  const localMatches = defaults.filter(x => x.symbol.toLowerCase().includes(q.toLowerCase()) || x.name.toLowerCase().includes(q.toLowerCase()));
+  const ql = q.toLowerCase();
+  const localMatches = defaults.filter(x => x.symbol.toLowerCase().includes(ql) || x.name.toLowerCase().includes(ql));
   if (!state.settings.worker) return localMatches;
   try {
     const r = await api('/market?q=' + encodeURIComponent(q));
-    return [...localMatches, ...(r.quotes || []).map(x => ({ symbol: x.symbol, name: x.name, cls: x.type === 'ETF' ? 'etf' : x.type === 'CRYPTOCURRENCY' ? 'crypto' : 'stock', yahoo: x.symbol }))].slice(0, 10);
+    return [...localMatches, ...(r.quotes || []).map(x => ({
+      symbol: x.symbol,
+      name: x.name,
+      cls: x.type === 'ETF' ? 'etf' : x.type === 'CRYPTOCURRENCY' ? 'crypto' : (x.type === 'INDEX' || /^\^/.test(x.symbol) || /=F$|=X$/i.test(x.symbol)) ? 'index' : 'stock',
+      yahoo: x.symbol,
+      exchange: x.exchange || ''
+    }))].slice(0, 12);
   } catch (e) { return localMatches; }
 }
 
+const TV_EMBED_MAP = {
+  '^SPX': 'FOREXCOM:SPXUSD', SPX: 'FOREXCOM:SPXUSD', '^GSPC': 'FOREXCOM:SPXUSD', GSPC: 'FOREXCOM:SPXUSD',
+  '^NDX': 'FOREXCOM:NSXUSD', NDX: 'FOREXCOM:NSXUSD', '^IXIC': 'FOREXCOM:NSXUSD', IXIC: 'FOREXCOM:NSXUSD',
+  '^DJI': 'FOREXCOM:DJI', DJI: 'FOREXCOM:DJI',
+  '^RUT': 'AMEX:IWM', RUT: 'AMEX:IWM',
+  '^VIX': 'CAPITALCOM:VIX', VIX: 'CAPITALCOM:VIX',
+  '^IBEX': 'CAPITALCOM:SPAIN35', IBEX: 'CAPITALCOM:SPAIN35', IBEX35: 'CAPITALCOM:SPAIN35',
+  '^GDAXI': 'FOREXCOM:GER40', GDAXI: 'FOREXCOM:GER40', DAX: 'FOREXCOM:GER40',
+  '^STOXX50E': 'FOREXCOM:EU50', SX5E: 'FOREXCOM:EU50',
+  '^FTSE': 'FOREXCOM:UK100', FTSE: 'FOREXCOM:UK100',
+  '^N225': 'FOREXCOM:JP225', N225: 'FOREXCOM:JP225',
+  'GC=F': 'OANDA:XAUUSD', XAU: 'OANDA:XAUUSD', XAUUSD: 'OANDA:XAUUSD',
+  'SI=F': 'OANDA:XAGUSD', XAG: 'OANDA:XAGUSD', XAGUSD: 'OANDA:XAGUSD',
+  'CL=F': 'TVC:USOIL', USOIL: 'TVC:USOIL',
+  'EURUSD=X': 'FX:EURUSD', EURUSD: 'FX:EURUSD', 'GBPUSD=X': 'FX:GBPUSD', 'USDJPY=X': 'FX:USDJPY',
+  SPY: 'AMEX:SPY', VOO: 'AMEX:VOO', IVV: 'AMEX:IVV', VTI: 'AMEX:VTI', QQQ: 'NASDAQ:QQQ', GLD: 'AMEX:GLD'
+};
+const TV_EXCHANGE_PREFIX = {
+  NYQ: 'NYSE:', NYSE: 'NYSE:', NMS: 'NASDAQ:', NGM: 'NASDAQ:', NCM: 'NASDAQ:', NAS: 'NASDAQ:', NASDAQ: 'NASDAQ:',
+  PCX: 'AMEX:', ASE: 'AMEX:', ARCA: 'AMEX:', MCE: 'BME:', BME: 'BME:', GER: 'XETR:', FRA: 'XETR:',
+  LSE: 'LSE:', AMS: 'EURONEXT:', PAR: 'EURONEXT:', MIL: 'MIL:'
+};
 function tvSymbol(sym) {
-  const a = state.assets[sym] || {}; if (a.tv) return a.tv;
-  if (isCryptoish(sym) && !FIAT.includes(sym)) return 'BINANCE:' + sym + 'USDT';
-  const y = (a.yahoo || sym).toUpperCase(), suffix = { '.MC': 'BME:', '.DE': 'XETR:', '.AS': 'EURONEXT:', '.L': 'LSE:', '.PA': 'EURONEXT:', '.MI': 'MIL:' };
+  const a = state.assets[sym] || {};
+  if (a.tv && !/\^|^SP:SPX$|^DJ:DJI$|^NASDAQ:\^/i.test(a.tv)) return a.tv;
+  const raw = String(sym || '').toUpperCase();
+  const y = String(a.yahoo || raw).toUpperCase();
+  if (TV_EMBED_MAP[raw]) return TV_EMBED_MAP[raw];
+  if (TV_EMBED_MAP[y]) return TV_EMBED_MAP[y];
+  if (TV_EMBED_MAP[y.replace(/^\^/, '')]) return TV_EMBED_MAP[y.replace(/^\^/, '')];
+  if (isCryptoish(sym) && !FIAT.includes(sym)) return 'BINANCE:' + raw + 'USDT';
+  const suffix = { '.MC': 'BME:', '.DE': 'XETR:', '.AS': 'EURONEXT:', '.L': 'LSE:', '.PA': 'EURONEXT:', '.MI': 'MIL:' };
   for (const [k, v] of Object.entries(suffix)) if (y.endsWith(k)) return v + y.slice(0, -k.length);
-  return y.includes(':') ? y : 'NASDAQ:' + y;
+  const exPrefix = TV_EXCHANGE_PREFIX[String(a.exchange || '').toUpperCase()];
+  if (exPrefix) return exPrefix + y.replace(/^\^/, '');
+  return y.includes(':') ? y : y.replace(/^\^/, '');
 }
 function tradingViewURL(sym) {
   const q = new URLSearchParams({ symbol: tvSymbol(sym), interval: 'D', theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', style: '1', locale: 'es', timezone: 'Europe/Madrid', withdateranges: '1', hide_side_toolbar: '0', allow_symbol_change: '1', save_image: '0' });

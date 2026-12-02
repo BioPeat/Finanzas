@@ -316,8 +316,8 @@ try {
   assert.equal(okxUrls.includes('https://eea.okx.com/api/v5/account/balance'), true);
   assert.equal(okxUrls.includes('https://eea.okx.com/api/v5/asset/balances'), true);
   assert.equal(j.exchanges.kraken.assets.ZEUR, 120);
-  assert.equal(krakenNonces.length, 2);
-  assert.equal(krakenNonces[1] > krakenNonces[0], true);
+  assert.equal(krakenNonces.length, 3);
+  assert.equal(krakenNonces[1] > krakenNonces[0] && krakenNonces[2] > krakenNonces[1], true);
   assert.equal(j.exchanges.kraken_futures.assets.USD, 250);
   assert.deepEqual(krFutSigned, ['/api/v3/accounts', '/api/v3/openpositions']);
 
@@ -458,6 +458,37 @@ try {
   assert.equal(ebTxUrls.length, 2);
   assert.equal(ebTxUrls[0].includes('strategy=longest'), true);
   assert.equal(ebTxUrls[1].includes('strategy=longest'), false);
+  assert.equal(j.accounts[0].tx[0].bookDate, '2026-11-27');
+
+  // Verify /market?trending=1 falls back to OKX/KuCoin when Binance returns 403 and returns macro + volume
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('binance.vision')) return new Response('Forbidden', { status: 403 });
+    if (u.includes('okx.com/api/v5/market/tickers')) {
+      return new Response(JSON.stringify({
+        code: '0',
+        data: [
+          { instId: 'BTC-USDT', last: '60000', open24h: '58000', volCcy24h: '900000000' },
+          { instId: 'SOL-USDT', last: '150', open24h: '140', volCcy24h: '120000000' },
+          { instId: 'USDC-USDT', last: '1', open24h: '1', volCcy24h: '50000000' }
+        ]
+      }), { status: 200 });
+    }
+    if (u.includes('query1.finance.yahoo.com/v8/finance/chart/')) {
+      return new Response(JSON.stringify({
+        chart: { result: [{ meta: { regularMarketPrice: 6817.24, chartPreviousClose: 6700, currency: 'USD', shortName: 'S&P 500' } }] }
+      }), { status: 200 });
+    }
+    throw new Error('Unexpected fetch in radar test: ' + u);
+  };
+  r = await call('/market?trending=1');
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.source, 'OKX');
+  assert.equal(j.trending.some(x => x.symbol === 'SOL'), true);
+  assert.equal(j.trending.some(x => x.symbol === 'USDC'), false);
+  assert.equal(j.volume[0].symbol, 'BTC');
+  assert.equal(j.macro.length >= 1, true);
 } finally {
   globalThis.fetch = origFetch;
 }

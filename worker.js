@@ -83,6 +83,7 @@ async function kraken(env) {
   const res = await krakenPrivate(env, '/0/private/Balance');
   const assets = {}, positions = [], warnings = [];
   for (const [k, v] of Object.entries(res)) add(assets, k, v);
+  let margin = null;
   try {
     const op = await krakenPrivate(env, '/0/private/OpenPositions', { docalcs: 'true' });
     for (const [id, p] of Object.entries(op || {})) {
@@ -90,11 +91,25 @@ async function kraken(env) {
       if (vol <= 0) continue;
       const cost = +p.cost || 0, value = +p.value || cost, entry = cost / vol, mark = value / vol;
       const side = p.type === 'sell' ? 'short' : 'long';
-      const margin = +p.margin || 0;
-      positions.push({ id, symbol: p.pair, amt: side === 'short' ? -vol : vol, side, entry, mark, pnl: +p.net || 0, lev: margin ? Math.round((cost / margin) * 10) / 10 : null, liq: null, margin, fees: +p.fee || 0, quote: /EUR$/i.test(String(p.pair || '')) ? 'EUR' : 'USD', exchange: 'kraken', type: 'margen' });
+      const mgn = +p.margin || 0;
+      positions.push({ id, symbol: p.pair, amt: side === 'short' ? -vol : vol, side, entry, mark, pnl: +p.net || 0, lev: mgn ? Math.round((cost / mgn) * 10) / 10 : null, liq: null, margin: mgn, fees: +p.fee || 0, quote: /EUR$/i.test(String(p.pair || '')) ? 'EUR' : 'USD', exchange: 'kraken', type: 'margen' });
     }
   } catch (e) { warnings.push('margen: ' + e.message); }
-  return { assets, positions, warnings };
+  try {
+    const tb = await krakenPrivate(env, '/0/private/TradeBalance', { asset: 'ZUSD' });
+    if (tb && (+tb.e > 0 || +tb.eb > 0 || +tb.m > 0)) {
+      margin = {
+        totalEq: +tb.e || +tb.eb || 0,
+        adjEq: +tb.e || 0,
+        mmr: +tb.m || 0,
+        mgnRatio: tb.ml != null && +tb.ml > 0 ? (+tb.ml / 100) : null,
+        freeMargin: +tb.mf || 0,
+        unrealizedPnl: +tb.n || 0,
+        source: 'kraken'
+      };
+    }
+  } catch (e) { }
+  return { assets, positions, warnings, ...(margin ? { margin } : {}) };
 }
 
 // ---------- Kraken Futures (claves propias de futures.kraken.com) ----------
@@ -132,7 +147,21 @@ async function krakenFutures(env) {
       positions.push({ symbol: p.symbol, amt: side === 'short' ? -sz : sz, side, entry, mark, pnl, lev: +p.leverage || null, liq: +p.liquidationThreshold || null, margin: +p.initialMargin || null, funding: +p.unrealizedFunding || 0, quote: 'USD', exchange: 'kraken_futures', type: 'futuro' });
     }
   } catch (e) { warnings.push('posiciones: ' + e.message); }
-  return { assets, positions, warnings };
+  let margin = null;
+  if (accounts.flex) {
+    const fx = accounts.flex;
+    const eq = +fx.marginEquity || +fx.portfolioValue || 0;
+    const mmr = +fx.maintenanceMargin || 0;
+    margin = {
+      totalEq: eq,
+      mmr,
+      imr: +fx.initialMargin || 0,
+      availMargin: +fx.availableMargin || 0,
+      mgnRatio: mmr > 0 && eq > 0 ? eq / mmr : null,
+      source: 'kraken_futures'
+    };
+  }
+  return { assets, positions, warnings, ...(margin ? { margin } : {}) };
 }
 
 // ---------- KuCoin Spot + Earn + Futuros ----------
@@ -517,20 +546,43 @@ async function ohlcv(url) {
       const r = await getJSON('https://data-api.binance.vision/api/v3/klines?symbol=' + bnPair + '&interval=' + bnInt + '&limit=' + limit);
       if (Array.isArray(r) && r.length) return { source: 'Binance', interval: bnInt, candles: r.map(x => [x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]) };
     } catch (e) { }
-    if (sym === 'ETHBTC') {
+    try {
+      const okxBar = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc' }[bnInt] || '1Dutc';
+      const okxPair = sym === 'ETHBTC' ? 'ETH-BTC' : sym + '-USDT';
+      let all = [], after = '';
+      for (let p = 0; p < 3 && all.length < limit; p++) {
+        const qs = 'instId=' + encodeURIComponent(okxPair) + '&bar=' + okxBar + '&limit=' + Math.min(100, limit - all.length) + (after ? '&after=' + after : '');
+        const r = await getJSON('https://www.okx.com/api/v5/market/candles?' + qs);
+        const rows = Array.isArray(r?.data) ? r.data : [];
+        if (!rows.length) break;
+        all.push(...rows);
+        after = rows[rows.length - 1][0];
+        if (rows.length < 100) break;
+      }
+      if (all.length) {
+        const candles = all.slice(0, limit).reverse().map(x => [+x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]);
+        return { source: 'OKX', interval: bnInt, candles };
+      }
+    } catch (e) { }
+    const krPairMap = { BTC: 'XBTUSD', ETH: 'ETHUSD', SOL: 'SOLUSD', ETHBTC: 'ETHXBT' };
+    if (krPairMap[sym]) {
       try {
-        const okxBar = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc' }[bnInt] || '1Wutc';
-        const r = await getJSON('https://www.okx.com/api/v5/market/candles?instId=ETH-BTC&bar=' + okxBar + '&limit=' + Math.min(300, limit));
-        if (r && Array.isArray(r.data) && r.data.length) {
-          const candles = r.data.slice().reverse().map(x => [+x[0], +x[1], +x[2], +x[3], +x[4], +x[5]]);
-          return { source: 'OKX', interval: bnInt, candles };
+        const krInt = { '15m': 15, '1h': 60, '4h': 240, '1d': 1440, '1w': 10080 }[bnInt] || 1440;
+        const r = await getJSON('https://api.kraken.com/0/public/OHLC?pair=' + krPairMap[sym] + '&interval=' + krInt);
+        const arr = Object.values(r?.result || {}).find(v => Array.isArray(v));
+        if (arr && arr.length) {
+          const candles = arr.slice(-limit).map(x => [+x[0] * 1000, +x[1], +x[2], +x[3], +x[4], +x[6]]);
+          return { source: 'Kraken', interval: bnInt, candles };
         }
       } catch (e) { }
     }
     try {
       const kcInt = { '15m': '15min', '1h': '1hour', '4h': '4hour', '1d': '1day', '1w': '1week' }[bnInt] || '1day';
+      const barSec = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400, '1w': 604800 }[bnInt] || 86400;
       const kcPair = sym === 'ETHBTC' ? 'ETH-BTC' : sym + '-USDT';
-      const r = await getJSON('https://api.kucoin.com/api/v1/market/candles?type=' + kcInt + '&symbol=' + kcPair);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const startAt = nowSec - limit * barSec;
+      const r = await getJSON('https://api.kucoin.com/api/v1/market/candles?type=' + kcInt + '&symbol=' + kcPair + '&startAt=' + startAt + '&endAt=' + nowSec);
       if (r && Array.isArray(r.data) && r.data.length) {
         const candles = r.data.slice(0, limit).reverse().map(x => [+x[0] * 1000, +x[1], +x[3], +x[4], +x[2], +x[5]]);
         return { source: 'KuCoin', interval: bnInt, candles };
@@ -548,12 +600,62 @@ async function ohlcv(url) {
   }
   return { source: 'Yahoo', interval: bnInt, candles: out.slice(-limit) };
 }
+const RADAR_STABLES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'BUSD', 'USDP', 'PYUSD', 'USDE', 'EUR', 'EURC', 'EURI', 'EURT', 'USD1', 'USTC']);
+const RADAR_MACRO = [
+  { symbol: '^GSPC', name: 'S&P 500', cls: 'index' },
+  { symbol: '^NDX', name: 'Nasdaq 100', cls: 'index' },
+  { symbol: '^IBEX', name: 'IBEX 35', cls: 'index' },
+  { symbol: 'GC=F', name: 'Oro', cls: 'index' },
+  { symbol: 'VWCE.DE', name: 'FTSE All-World', cls: 'etf' },
+  { symbol: 'EURUSD=X', name: 'EUR / USD', cls: 'index' }
+];
+async function fetchRadarCryptoRows() {
+  const rank = rows => {
+    const clean = rows.filter(x => x.symbol && !RADAR_STABLES.has(x.symbol) && !/(UP|DOWN|BULL|BEAR|3L|3S|5L|5S)$/i.test(x.symbol) && Number.isFinite(x.price) && x.price > 0 && x.volume >= 3e6);
+    const trending = clean.slice().sort((a, b) => Math.abs(b.change) * Math.log10(Math.max(10, b.volume)) - Math.abs(a.change) * Math.log10(Math.max(10, a.volume))).slice(0, 15);
+    const volume = clean.slice().sort((a, b) => b.volume - a.volume).slice(0, 15);
+    return { trending, volume };
+  };
+  try {
+    const r = await getJSON('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
+    const rows = (r?.data || []).filter(x => /-USDT$/.test(x.instId)).map(x => {
+      const last = +x.last || 0, open = +x.open24h || 0;
+      const change = open > 0 ? ((last - open) / open) * 100 : 0;
+      return { symbol: x.instId.replace(/-USDT$/, ''), price: last, change, volume: +x.volCcy24h || 0 };
+    });
+    if (rows.length) return { ...rank(rows), source: 'OKX' };
+  } catch (e) { }
+  try {
+    const r = await getJSON('https://api.kucoin.com/api/v1/market/allTickers');
+    const rows = (r?.data?.ticker || []).filter(x => /-USDT$/.test(x.symbol)).map(x => ({
+      symbol: x.symbol.replace(/-USDT$/, ''), price: +x.last || 0, change: (+x.changeRate || 0) * 100, volume: +x.volValue || 0
+    }));
+    if (rows.length) return { ...rank(rows), source: 'KuCoin' };
+  } catch (e) { }
+  try {
+    const all = await getJSON('https://data-api.binance.vision/api/v3/ticker/24hr');
+    const rows = (all || []).filter(x => /USDT$/.test(x.symbol)).map(x => ({
+      symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice || 0, change: +x.priceChangePercent || 0, volume: +x.quoteVolume || 0
+    }));
+    if (rows.length) return { ...rank(rows), source: 'Binance' };
+  } catch (e) { }
+  return { trending: [], volume: [], source: '' };
+}
 async function market(url) {
-  const out = { news: [], trending: [], quotes: [] };
+  const out = { news: [], trending: [], volume: [], macro: [], quotes: [], source: '' };
   const sym = (url.searchParams.get('symbol') || '').toUpperCase(), q = url.searchParams.get('q') || '';
   if (url.searchParams.get('trending')) {
-    const all = await getJSON('https://data-api.binance.vision/api/v3/ticker/24hr');
-    out.trending = (all || []).filter(x => /USDT$/.test(x.symbol) && !/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol) && +x.quoteVolume > 5e6).sort((a, b) => Math.abs(+b.priceChangePercent) * Math.log10(+b.quoteVolume) - Math.abs(+a.priceChangePercent) * Math.log10(+a.quoteVolume)).slice(0, 12).map(x => ({ symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice, change: +x.priceChangePercent, volume: +x.quoteVolume }));
+    const [cryptoRes, macroSettled] = await Promise.all([
+      fetchRadarCryptoRows(),
+      Promise.allSettled(RADAR_MACRO.map(async m => {
+        const y = await yahoo(m.symbol);
+        return { symbol: m.symbol, name: m.name, cls: m.cls, price: y.price, change: y.chg ?? 0, cur: y.cur || 'USD' };
+      }))
+    ]);
+    out.trending = cryptoRes.trending;
+    out.volume = cryptoRes.volume;
+    out.source = cryptoRes.source;
+    out.macro = macroSettled.filter(r => r.status === 'fulfilled' && r.value && Number.isFinite(r.value.price)).map(r => r.value);
   }
   if (q) {
     try {
@@ -1078,8 +1180,12 @@ export default {
             } else {
               warnings.push('Movimientos: ' + formatEbError(txSettled.reason));
             }
+            const seenBatch = new Set();
             const tx = rawTx
-              .filter(t => String(t?.status || '').toUpperCase() !== 'PDNG')
+              .filter(t => {
+                const st = String(t?.status || '').toUpperCase();
+                return !st || st === 'BOOK';
+              })
               .map(t => {
                 const amt = +(t.transaction_amount && t.transaction_amount.amount || 0);
                 const signed = t.credit_debit_indicator === 'DBIT' ? -Math.abs(amt) : t.credit_debit_indicator === 'CRDT' ? Math.abs(amt) : amt;
@@ -1087,8 +1193,16 @@ export default {
                 const desc = [...rem, t.creditor?.name, t.debtor?.name, t.additional_information].filter(Boolean).join(' · ') || 'Movimiento bancario';
                 const rawAfter = t.balance_after_transaction?.amount;
                 const balAfter = rawAfter != null && rawAfter !== '' && Number.isFinite(+rawAfter) ? +rawAfter : null;
-                return { id: t.entry_reference || t.transaction_id || '', date: (t.booking_date || t.value_date || t.transaction_date || '').slice(0, 10), desc, amount: signed, bal: balAfter, currency: (t.transaction_amount && t.transaction_amount.currency) || cur };
-              }).filter(x => x.date && Number.isFinite(x.amount));
+                const bookDate = (t.booking_date || '').slice(0, 10);
+                const txDate = (t.transaction_date || t.value_date || '').slice(0, 10);
+                return { id: t.entry_reference || t.transaction_id || '', date: (bookDate || txDate || '').slice(0, 10), bookDate, txDate, desc, amount: signed, bal: balAfter, currency: (t.transaction_amount && t.transaction_amount.currency) || cur };
+              }).filter(x => {
+                if (!x.date || !Number.isFinite(x.amount)) return false;
+                const key = x.id ? ('id:' + x.id) : ('k:' + x.date + '|' + x.amount + '|' + x.desc.slice(0, 60) + '|' + (x.bal ?? ''));
+                if (seenBatch.has(key)) return false;
+                seenBatch.add(key);
+                return true;
+              });
             accounts.push({ uid: acc.uid, bal, currency: cur, balanceType, referenceDate, tx, warnings });
           } catch (e) { errors.push(acc.uid + ': ' + formatEbError(e)); }
         }));

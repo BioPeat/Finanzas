@@ -55,12 +55,7 @@ function vResumenMobile() {
       : '')
     + '<section class="m-section"><div class="section-title"><h2>Tus cuentas</h2><button type="button" data-go="cuentas">Ver todas</button></div>'
     + '<div class="m-carousel">' + accs.slice(0, 8).map(a => accCard(a, nw.rows)).join('') + '</div></section>'
-    + '<section class="panel"><div class="section-title"><h2>Flujo de ' + monthCap + '</h2><button type="button" data-go="movimientos">Ver todo</button></div>'
-    + '<div class="flow-number"><span><small>Ingresos</small><b class="up">' + money(mt.inc, { d: 0 }) + '</b></span><span><small>Gastos</small><b>' + money(mt.exp, { d: 0 }) + '</b></span><span><small>Balance</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></span></div>'
-    + '<div class="bar mt-10" title="Gastos sobre ingresos (' + expRatio + '%)"><i style="width:' + Math.max(mt.exp > 0 ? 4 : 0, expRatio) + '%;background:' + (mt.inc > 0 && mt.exp > mt.inc ? 'var(--down)' : 'var(--ink2)') + '"></i></div>'
-    + '<div class="change-grid mt-10"><div class="change-cell"><small>Margen/día</small><b>' + money(s.per, { d: 0 }) + '/día</b><span>ritmo mes</span></div><div class="change-cell"><small>Colchón</small><b>' + (cush == null ? '—' : nf(cush, 1) + '\u00A0m') + '</b><span>media ' + money(avgExp, { d: 0 }) + '</span></div>' + thirdFlowCell + '</div>'
-    + (up.length ? '<div class="label">Próximos cargos</div>' + up.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + '</section>'
+    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, true)
     + (hasInv
       ? (assets.length ? '<section class="panel"><div class="section-title"><h2>Activos en vivo</h2><button type="button" data-go="inversiones">Mercados</button></div>' + assets.slice(0, 5).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '"><span class="cat-dot" style="background:' + assetColor(x.asset) + '"></span><span class="asset-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + '</b><small>' + nf(x.qty, x.qty < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('') + '</section>' : '')
       : '<section class="panel"><div class="section-title"><h2>Gastos de ' + monthWord + '</h2><button type="button" data-go="movimientos">Detalle</button></div>' + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver categorías.')) + '<div class="panel-foot">' + svgCompare(m) + '</div></section>')
@@ -74,7 +69,7 @@ function vInvMobile() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
   const wl = watchlistSymbols(list), trends = state.market._trends?.rows || [];
   const tabs = '<div class="market-tabs" role="tablist">'
-    + [['resumen', 'En directo'], ['activos', 'Cartera (' + list.length + ')'], ['derivs', 'Derivados (' + ders.length + ')'], ['plan', 'Plan']].map(([k, n]) => '<button type="button" data-invview="' + k + '" aria-pressed="' + (invView === k) + '">' + n + '</button>').join('')
+    + [['resumen', 'Directo'], ['activos', 'Cartera', list.length], ['derivs', 'Derivados', ders.length], ['plan', 'Plan']].map(([k, n, c]) => '<button type="button" data-invview="' + k + '" aria-pressed="' + (invView === k) + '"><span>' + n + '</span>' + (c ? '<span class="tab-n">' + c + '</span>' : '') + '</button>').join('')
     + '</div>';
   const refreshBtn = btn(ico('sync'), state.settings.worker ? 'data-act="refresh" aria-label="Actualizar"' : 'data-act="prices" aria-label="Actualizar precios"', 'ghost iconbtn');
   const primaryAct = invView === 'derivs'
@@ -113,8 +108,7 @@ function vInvMobile() {
   } else {
     body = '<div class="months wl-strip">' + wl.map(s => '<button type="button" data-select-sym="' + esc(s) + '" aria-pressed="' + (selectedSymbol === s) + '">' + esc(s) + (state.prices[s]?.chg != null ? ' <span class="' + cls(state.prices[s].chg) + '">' + pct(state.prices[s].chg, 1) + '</span>' : '') + '</button>').join('') + '<button type="button" data-act="add-watch">+ Ticker</button></div>'
       + marketChartDeck(selectedSymbol)
-      + '<section class="panel"><div class="module-title"><b>Radar 24 h</b>' + btn(trends.length ? 'Actualizar' : 'Cargar', 'data-act="market-radar"', 'ghost small') + '</div>'
-      + (trends.length ? trends.slice(0, 6).map(x => '<button type="button" class="account-line" data-select-sym="' + esc(x.symbol) + '"><span class="account-mark"><i class="cat-dot"></i></span><span><b>' + esc(x.symbol) + '</b><small>' + nf(x.price, x.price < 1 ? 5 : 2) + ' $</small></span><strong class="' + cls(x.change) + '">' + pct(x.change) + '</strong></button>').join('') : compactEmpty('Radar sin cargar', 'Pulsa Cargar para ver activos más movidos en 24 h.')) + '</section>';
+      + renderRadarPanel(true);
   }
 
   return head('Mercados', 'Precios en directo, velas y derivados.', acts) + tabs + '<div class="market-mobile">' + body + '</div>';
@@ -140,6 +134,8 @@ function vMovsMobile() {
   const bankAccs = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash');
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
     + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
+  const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
+  const dupBanner = dupCount ? '<div class="callout warn mb-10"><span><b>' + dupCount + (dupCount === 1 ? ' duplicado' : ' duplicados') + '</b> de banco.</span>' + btn('Limpiar', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 
   return head('Movimientos', filt.m ? monthLong(filt.m) : 'Historial',
     (otrosCount ? btn(ico('brain') + 'IA (' + otrosCount + ')', 'data-act="ai-cat"', 'ghost small') : '')
@@ -155,6 +151,7 @@ function vMovsMobile() {
     + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mb-10"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
     + '<div class="seg seg-full mb-10">' + [['out', 'Gastos'], ['in', 'Ingresos'], ['', 'Todo'], ['int', 'Internos']].map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
     + (activeBadges ? '<div class="row mb-10">' + activeBadges + '</div>' : '')
+    + dupBanner
     + (rows.length ? Object.entries(byDay).map(([d, ts]) => '<div class="day"><span>' + fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }) + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('')).join('') + (rows.length > 250 ? '<p class="note trunc-note">Mostrando 250 de ' + rows.length + ' movimientos. Filtra para acotar.</p>' : '') : '<div class="empty">Nada con estos filtros.' + btn('Limpiar', 'data-act="clear-filt"', 'small') + '</div>')
     + '</section></div>';
 }

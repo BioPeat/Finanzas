@@ -151,6 +151,99 @@ function parseLedger(rows, fmt, head, map) {
 const txKey = t => t.acc + '|' + t.date + '|' + t.amount + '|' + t.desc.slice(0, 60) + '|' + (isFinite(t.bal) ? t.bal : '');
 const lgKey = l => l.acc + '|' + l.t + '|' + l.asset + '|' + l.change + '|' + l.kind + '|' + (l.ref || '');
 
+function txNormDesc(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\.{2,}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function txDaysDiff(d1, d2) {
+  const t1 = Date.parse(String(d1 || '').slice(0, 10) + 'T12:00:00Z');
+  const t2 = Date.parse(String(d2 || '').slice(0, 10) + 'T12:00:00Z');
+  if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 999;
+  return Math.round(Math.abs(t1 - t2) / 864e5);
+}
+function txHasStampInDesc(desc) {
+  const s = String(desc || '');
+  return /\b\d{2}\/\d{2}\/\d{4}\b|\b\d{2}:\d{2}\b|\b\d{9,}\b/.test(s);
+}
+function txIsLikelySettlementDup(a, b) {
+  if (!a || !b || a.id === b.id || a.acc !== b.acc) return false;
+  if (Math.abs((+a.amount || 0) - (+b.amount || 0)) >= 0.005) return false;
+  const na = txNormDesc(a.desc), nb = txNormDesc(b.desc);
+  if (na.length < 4 || na !== nb) return false;
+  if (a.extId && b.extId && a.extId === b.extId) return true;
+  if (a.extId && b.extId && a.extId !== b.extId && a.bal != null && b.bal != null && Math.abs(a.bal - b.bal) >= 0.01) return false;
+  const diff = txDaysDiff(a.date, b.date);
+  if (diff === 0) {
+    if (a.bal != null && b.bal != null) return Math.abs(a.bal - b.bal) < 0.005;
+    return txHasStampInDesc(a.desc) || (a.src === 'enablebanking' || b.src === 'enablebanking');
+  }
+  if (diff <= 4 && (a.src === 'enablebanking' || b.src === 'enablebanking')) {
+    if (txHasStampInDesc(a.desc)) return true;
+    return diff <= 3;
+  }
+  return false;
+}
+function pickKeeperTx(a, b) {
+  const score = x => (x.bal != null ? 10 : 0) + (x.extId ? 4 : 0) + (x.src === 'enablebanking' ? 2 : 0) + (x.note ? 1 : 0);
+  const sa = score(a), sb = score(b);
+  if (sa !== sb) return sa > sb ? [a, b] : [b, a];
+  return String(b.date || '') >= String(a.date || '') ? [b, a] : [a, b];
+}
+function findBankDuplicatePairs(txList, onlyAccId = '') {
+  const list = (txList || []).filter(t => !onlyAccId || t.acc === onlyAccId);
+  const byGroup = new Map();
+  for (const t of list) {
+    const gk = t.acc + '|' + round(+t.amount || 0, 2) + '|' + txNormDesc(t.desc);
+    if (!byGroup.has(gk)) byGroup.set(gk, []);
+    byGroup.get(gk).push(t);
+  }
+  const pairs = [], used = new Set();
+  for (const group of byGroup.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    for (let i = 0; i < group.length; i++) {
+      const a = group[i];
+      if (used.has(a.id)) continue;
+      for (let j = i + 1; j < group.length; j++) {
+        const b = group[j];
+        if (used.has(b.id)) continue;
+        if (txIsLikelySettlementDup(a, b)) {
+          const [keep, drop] = pickKeeperTx(a, b);
+          used.add(drop.id);
+          pairs.push({ keep, drop });
+          if (keep === b) break;
+        }
+      }
+    }
+  }
+  return { pairs, dropIds: pairs.map(p => p.drop.id) };
+}
+function dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = '', onlyEb = false } = {}) {
+  const pool = onlyEb ? (stateObj.tx || []).filter(t => t.src === 'enablebanking') : (stateObj.tx || []);
+  const { pairs } = findBankDuplicatePairs(pool, onlyAccId);
+  if (!pairs.length) return 0;
+  const dropSet = new Set();
+  const now = Date.now();
+  for (const { keep, drop } of pairs) {
+    dropSet.add(drop.id);
+    if (drop.note && !keep.note) keep.note = drop.note;
+    if ((keep.cat === 'otros' || keep.cat === 'otros_in') && drop.cat && drop.cat !== 'otros' && drop.cat !== 'otros_in') keep.cat = drop.cat;
+    if (!keep.extId && drop.extId) keep.extId = drop.extId;
+    if (keep.bal == null && drop.bal != null) keep.bal = drop.bal;
+    keep._m = now;
+    if (markDeleted) {
+      stateObj.deleted = stateObj.deleted || {};
+      stateObj.deleted[drop.id] = now;
+    }
+  }
+  stateObj.tx = (stateObj.tx || []).filter(t => !dropSet.has(t.id));
+  return dropSet.size;
+}
+
 function parseOFX(text) {
   const clean = String(text).replace(/\r/g, ''), blocks = clean.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/gi) || clean.match(/<STMTTRN>[\s\S]*?(?=<STMTTRN>|<\/BANKTRANLIST>)/gi) || [];
   const get = (b, k) => { const m = b.match(new RegExp('<' + k + '>([^<\n\r]+)', 'i')); return m ? m[1].trim() : ''; };
