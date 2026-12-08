@@ -28,11 +28,11 @@ async function api(path, opts = {}) {
   let lastNetErr = null;
   for (let i = 0; i < bases.length; i++) {
     const base = bases[i], hasMore = i < bases.length - 1;
-    const ms = hasMore ? Math.min(opts.timeout || 20000, 7500) : (opts.timeout || 20000);
+    const ms = (hasMore && (!opts.timeout || opts.timeout <= 20000)) ? 7500 : (opts.timeout || 20000);
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
     try {
       const r = await fetch(base + path, { method: opts.method || 'GET', body: opts.body, headers: { 'X-Caudal-Token': state.settings.token || '', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, signal: ctl.signal });
-      if (r.status >= 520 && r.status <= 530 && hasMore) continue;
+      if (((r.status >= 520 && r.status <= 530) || (r.status === 504 && (!opts.method || opts.method === 'GET'))) && hasMore) continue;
       const j = await r.json().catch(() => null);
       if (r.status === 401) throw httpErr((j && j.error) || 'El código TOKEN no coincide. Revísalo en Ajustes.', r.status, j);
       if (r.status === 403) throw httpErr('Origen bloqueado. En Cloudflare, ALLOWED_ORIGIN debe ser exactamente ' + location.origin + ' (sin barra final). Guarda y vuelve a desplegar el Worker.', r.status, j);

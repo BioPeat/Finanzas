@@ -288,10 +288,16 @@ function invSeries(days) {
     if (!o || o.length < 2) continue;
     anySeries = true;
     const isC = isCryptoish(r.asset);
+    const cur = state.prices[r.asset]?.cur || (/\.(MC|DE|PA|AS|MI|BR|LS)$/i.test(state.assets[r.asset]?.yahoo || r.asset) ? 'EUR' : '');
     for (const c of o) {
       const d = new Date(c[0]).toISOString().slice(0, 10);
       if (d < from) continue;
-      const eur = r.asset === 'EUR' ? c[4] : isC ? c[4] / usdFx : c[4];
+      const eur = r.asset === 'EUR' ? c[4]
+        : isC ? c[4] / usdFx
+        : cur === 'EUR' ? c[4]
+        : cur === 'GBp' ? c[4] / 100 / (fx('GBP') || 0.85)
+        : cur ? c[4] / (fx(cur) || usdFx)
+        : c[4] / usdFx;
       byDate[d] = (byDate[d] || 0) + r.qty * eur;
     }
   }

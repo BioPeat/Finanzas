@@ -74,34 +74,34 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `netSeries(days)` · js/finance.js:246
 - `changeWindow(days)` · js/finance.js:259
 - `invSeries(days)` · js/finance.js:279
-### Flujo mensual, previsiones y alertas · línea 302
-- `monthTotals(m = monthKey(today()` · js/finance.js:303
-- `lastMonths(n)` · js/finance.js:310
-- `recurring()` · js/finance.js:312
-- `liquidity()` · js/finance.js:324
-- `avgMonthlyExpense()` · js/finance.js:325
-- `cushion()` · js/finance.js:330
-- `pace()` · js/finance.js:331
-- `upcoming(days = 31)` · js/finance.js:336
-- `forecast()` · js/finance.js:349
-- `safeToSpend()` · js/finance.js:361
-- `topMerchants(m, n = 5)` · js/finance.js:368
-- `dailySpend(m)` · js/finance.js:369
-- `goalSaved(g)` · js/finance.js:370
-- `alerts()` · js/finance.js:372
-### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 400
-- `cuotaAhorro(base)` · js/finance.js:402
-- `matchTransfers(L)` · js/finance.js:403
-- `taxGroups()` · js/finance.js:412
-- `taxPrefetch(onStep)` · js/finance.js:417
-- `taxCompute()` · js/finance.js:428
-- `costBasis()` · js/finance.js:475
-- `balancesAt(date)` · js/finance.js:476
-- `modelo721(year)` · js/finance.js:477
-- `taxSummary(year, extra = 0)` · js/finance.js:483
-- `byCoin(disp)` · js/finance.js:488
-- `taxCSV(year)` · js/finance.js:489
-- `taxAIText(year)` · js/finance.js:498
+### Flujo mensual, previsiones y alertas · línea 308
+- `monthTotals(m = monthKey(today()` · js/finance.js:309
+- `lastMonths(n)` · js/finance.js:316
+- `recurring()` · js/finance.js:318
+- `liquidity()` · js/finance.js:330
+- `avgMonthlyExpense()` · js/finance.js:331
+- `cushion()` · js/finance.js:336
+- `pace()` · js/finance.js:337
+- `upcoming(days = 31)` · js/finance.js:342
+- `forecast()` · js/finance.js:355
+- `safeToSpend()` · js/finance.js:367
+- `topMerchants(m, n = 5)` · js/finance.js:374
+- `dailySpend(m)` · js/finance.js:375
+- `goalSaved(g)` · js/finance.js:376
+- `alerts()` · js/finance.js:378
+### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 406
+- `cuotaAhorro(base)` · js/finance.js:408
+- `matchTransfers(L)` · js/finance.js:409
+- `taxGroups()` · js/finance.js:418
+- `taxPrefetch(onStep)` · js/finance.js:423
+- `taxCompute()` · js/finance.js:434
+- `costBasis()` · js/finance.js:481
+- `balancesAt(date)` · js/finance.js:482
+- `modelo721(year)` · js/finance.js:483
+- `taxSummary(year, extra = 0)` · js/finance.js:489
+- `byCoin(disp)` · js/finance.js:494
+- `taxCSV(year)` · js/finance.js:495
+- `taxAIText(year)` · js/finance.js:504
 
 ## js/charts.js
 ### Estado de interfaz y gráficos interactivos SVG (propios, sin librerías) · línea 1

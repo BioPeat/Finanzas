@@ -12,8 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Actualizar CONTEXTO y MAPA automáticamente
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: node .agents/skills/verificar-cambios/scripts/check-static.mjs
+      - run: node tests/worker_smoke.mjs
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python tests/smoke.py
+      - name: Actualizar CONTEXTO y MAPA automáticamente (solo si pasan las pruebas)
+        if: github.event_name != 'pull_request'
         run: |
           python3 tools/sincronizar_version.py
           python3 tools/mapa.py
@@ -23,12 +34,3 @@ jobs:
             git commit -am "CONTEXTO y MAPA actualizados solos"
             git push
           fi
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - run: node tests/worker_smoke.mjs
-      - run: pip install playwright && python -m playwright install --with-deps chromium
-      - run: python tests/smoke.py

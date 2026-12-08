@@ -25,7 +25,7 @@ PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binan
 ## Archivos
 - `index.html` + `css/app.css` + `js/*.js`: aplicación modular completa.
 - `worker.js`: Worker `w6`.
-- `sw.js`: caché `finanzas-v12-19` (network-first con respaldo sin conexión).
+- `sw.js`: caché `finanzas-v12-22` (network-first con respaldo sin conexión).
 - `tests/smoke.py`: batería integral en navegador.
 - `tests/worker_smoke.mjs`: pruebas de rutas, CORS, TOKEN y KV del Worker `w6`.
 - `tools/`: generación de mapa y sincronización de versión.

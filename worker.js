@@ -202,8 +202,19 @@ async function kucoin(env) {
   const fk = env.KUCOIN_FUTURES_KEY || env.KUCOIN_KEY;
   const fs = env.KUCOIN_FUTURES_SECRET || env.KUCOIN_SECRET;
   const fp = env.KUCOIN_FUTURES_PASSPHRASE || env.KUCOIN_PASSPHRASE;
-  const futBase = String(env.KUCOIN_FUTURES_BASE || 'https://api-futures.kucoin.com').replace(/\/$/, '');
+  let futBase = String(env.KUCOIN_FUTURES_BASE || 'https://api-futures.kucoin.com').replace(/\/$/, '');
   const opt = async (name, fn) => { try { await fn(); } catch (e) { warnings.push(name + ': ' + e.message); } };
+  const kcFutReq = async path => {
+    try {
+      return await kucoinReq(fk, fs, fp, futBase, path);
+    } catch (e) {
+      if (!env.KUCOIN_FUTURES_BASE && isKucoinAuthErr(e) && futBase !== 'https://api-futures.kucoin.eu') {
+        futBase = 'https://api-futures.kucoin.eu';
+        return await kucoinReq(fk, fs, fp, futBase, path);
+      }
+      throw e;
+    }
+  };
 
   await opt('earn', async () => {
     const er = await kucoinReq(env.KUCOIN_KEY, env.KUCOIN_SECRET, env.KUCOIN_PASSPHRASE, kcBase, '/api/v1/earn/hold-assets');
@@ -212,13 +223,13 @@ async function kucoin(env) {
   await opt('futuros saldo', async () => {
     for (const ccy of ['USDT', 'BTC', 'USDC']) {
       try {
-        const ov = await kucoinReq(fk, fs, fp, futBase, '/api/v1/account-overview?currency=' + ccy);
+        const ov = await kcFutReq('/api/v1/account-overview?currency=' + ccy);
         if (ov.data && +ov.data.accountEquity) add(assets, ccy, ov.data.accountEquity);
       } catch (e) { }
     }
   });
   await opt('futuros posiciones', async () => {
-    const pos = await kucoinReq(fk, fs, fp, futBase, '/api/v1/positions');
+    const pos = await kcFutReq('/api/v1/positions');
     for (const p of pos.data || []) {
       const qty = +p.currentQty || 0; if (!qty) continue;
       const side = qty < 0 ? 'short' : 'long';
@@ -465,7 +476,7 @@ async function exchangeHistory(env, ex) {
           const t = fmtISO(+f.ts || Date.now()), sz = Math.abs(+f.fillSz || 0), px = +f.fillPx || 0;
           if (!sz || !px) continue;
           const dir = f.side === 'buy' ? 1 : -1;
-          const ref = ex + '|' + (f.ordId || f.billId || f.tradeId);
+          const ref = ex + '|' + (f.tradeId || f.billId || f.ordId);
           rows.push({ t, asset: base, change: dir * sz, kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
           rows.push({ t, asset: quote, change: -dir * (sz * px), kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
           const fee = Math.abs(+f.fee || 0);
@@ -859,7 +870,7 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
       const m = order[i];
       try {
         const r = await getJSON('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY), { method: 'POST', timeout: i < order.length - 1 ? fastMs : finalMs, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        text = r.candidates && r.candidates[0] && r.candidates[0].content && r.candidates[0].content.parts.map(x => x.text || '').join('');
+        text = (r.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
         GEMINI_COOLDOWN.delete(m);
         model = m;
         lastErr = null;
@@ -883,7 +894,12 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
     const base = provider === 'openai' ? 'https://api.openai.com/v1' : String(env.AI_BASE_URL).replace(/\/$/, '');
     const key = provider === 'openai' ? env.OPENAI_API_KEY : env.AI_API_KEY;
     model = model || (provider === 'openai' ? env.OPENAI_MODEL : env.AI_MODEL) || 'gpt-4o-mini';
-    const msgs = [...(system ? [{ role: 'system', content: system }] : []), ...contents.map(c => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts.map(p => p.text || '').join('\n') }))];
+    const msgs = [...(system ? [{ role: 'system', content: system }] : []), ...contents.map(c => ({
+      role: c.role === 'model' ? 'assistant' : 'user',
+      content: c.parts.some(p => p.inlineData)
+        ? c.parts.map(p => p.inlineData ? { type: 'image_url', image_url: { url: 'data:' + p.inlineData.mimeType + ';base64,' + p.inlineData.data } } : { type: 'text', text: p.text || '' })
+        : c.parts.map(p => p.text || '').join('\n')
+    }))];
     const r = await getJSON(base + '/chat/completions', { method: 'POST', timeout: 45000, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key }, body: JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: msgs }) });
     text = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
   }
@@ -977,8 +993,9 @@ async function checkToken(tok, env, origin, allowedOk, isSyncPath) {
   if (t.length < 20) return false;
   if (await safeEq(t, env.TOKEN)) {
     if (isSyncPath && env.CAUDAL) {
+      const th = await sha256Hex(t);
       const cur = await env.CAUDAL.get('auth:owner_sha256');
-      if (!cur) await env.CAUDAL.put('auth:owner_sha256', await sha256Hex(t));
+      if (!cur || cur !== th) await env.CAUDAL.put('auth:owner_sha256', th);
     }
     return true;
   }
@@ -1236,6 +1253,6 @@ export default {
         }
       }
       return respond({ error: 'Ruta desconocida' }, 404);
-    } catch (e) { return respond({ error: e.name === 'AbortError' ? 'El servicio externo tardó demasiado.' : e.message }, 500); }
+    } catch (e) { return respond({ error: e.name === 'AbortError' ? 'El servicio externo tardó demasiado.' : e.message }, e.name === 'AbortError' ? 504 : 500); }
   }
 };

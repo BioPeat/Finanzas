@@ -65,7 +65,7 @@ else ok('Ninguna función reasignada');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const missingInHtml = [...JS_MODULES, 'css/app.css'].filter((asset) => !html.includes(asset));
 if (missingInHtml.length) fail(`Faltan enlaces en index.html: ${missingInHtml.join(', ')}`);
-else ok('index.html enlaza css/app.css y los 10 módulos JS');
+else ok(`index.html enlaza css/app.css y los ${JS_MODULES.length} módulos JS`);
 
 // 4. manifest.json válido e id estable
 try {
