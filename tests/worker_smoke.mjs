@@ -36,7 +36,13 @@ const conflictBody = await r.json();
 assert.equal(conflictBody.currentUpdated, 100);
 assert.equal(conflictBody.current?.data, payload.data);
 
+r = await call('/sync/' + id, { method: 'PUT', body: JSON.stringify({ ...payload, updated: 102, baseUpdated: 100, data: 'CIFRADO_V2_SIN_DATOS' }) }); assert.equal(r.status, 200);
 r = await call('/backups/' + id); assert.equal(r.status, 200);
+const bkList = await r.json();
+assert.ok(Array.isArray(bkList.items) && bkList.items.length >= 1);
+r = await call('/backups/' + id + '/' + bkList.items[0].updated); assert.equal(r.status, 200);
+const bkData = await r.json();
+assert.equal(bkData.data, payload.data);
 
 // Unknown >= 24-char token from ALLOWED_ORIGIN MUST be rejected with 401 once owner is bound
 const unknownLongToken = 'TOKEN-DESCONOCIDO-LARGO-2026-XYZ-999';

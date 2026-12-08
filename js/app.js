@@ -546,6 +546,9 @@ async function act(a, el) {
     case 'install': await installApp(); break;
     case 'repair-pwa': await repairPWA(); break;
     case 'backup-restore': restoreAutomaticBackup(); break;
+    case 'cloud-backups': await openCloudBackups(); break;
+    case 'cloud-backup-restore': await restoreCloudBackup(id); break;
+    case 'vault-save-gemini': await saveVaultCredentials('gemini'); break;
     case 'ai-run': try { el.disabled = true; el.textContent = 'Analizando…'; await runAI(id); } catch (e) { toast('No se pudo analizar: ' + e.message); } finally { el.disabled = false; } break;
     case 'ai-new-chat': change(() => { const th = { id: 'ch_' + uid(), title: 'Nuevo chat', msgs: [] }; state.aiChats.unshift(th); activeChatId = th.id; }); break;
     case 'ai-cat': try { await aiCategorizeUnknowns(); } catch (e) { toast('IA categorías: ' + e.message); } break;

@@ -158,11 +158,18 @@ function migrate(o) {
   if (!s.settings.deviceId) s.settings.deviceId = 'dev_' + uid();
   return s;
 }
-function autoBackup() {
+function autoBackup(force = false) {
   try {
     if (!state.accounts.length && !state.tx.length && !state.ledger.length) return;
     const key = 'caudal_backup_' + today();
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ created: Date.now(), version: APP_VERSION, data: syncPayload() }));
+    let shouldWrite = force || !localStorage.getItem(key);
+    if (!shouldWrite) {
+      try {
+        const prev = JSON.parse(localStorage.getItem(key));
+        if (!prev?.created || Date.now() - prev.created > 6 * 3600e3) shouldWrite = true;
+      } catch (e) { shouldWrite = true; }
+    }
+    if (shouldWrite) localStorage.setItem(key, JSON.stringify({ created: Date.now(), version: APP_VERSION, data: syncPayload() }));
     Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse().slice(7).forEach(k => localStorage.removeItem(k));
   } catch (e) { }
 }
@@ -224,7 +231,7 @@ function b64u(b) { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < 
 const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 async function syncKey() { const raw = ub64(state.settings.sync); return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function syncId() { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('caudal:' + state.settings.sync)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40); }
-function syncPayload() { const o = clone(state); for (const k of LOCAL_ONLY) delete o.settings[k]; delete o.workerInfo; delete o.syncError; return o; }
+function syncPayload() { const o = clone(state); for (const k of LOCAL_ONLY) delete o.settings[k]; delete o.workerInfo; delete o.syncError; delete o.ohlcv; delete o.hist; delete o.market; delete o.prices; return o; }
 async function encrypt(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12)), data = new TextEncoder().encode(JSON.stringify(obj));
   let body = data; if (typeof CompressionStream === 'function') body = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());

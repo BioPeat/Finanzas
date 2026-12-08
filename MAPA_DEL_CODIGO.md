@@ -19,32 +19,32 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `defaults()` · js/state.js:117
 - `load()` · js/state.js:140
 - `migrate(o)` · js/state.js:145
-- `autoBackup()` · js/state.js:161
-- `backupInfo()` · js/state.js:169
-- `restoreAutomaticBackup()` · js/state.js:170
-- `save(sync = true)` · js/state.js:180
-- `stampChanges(before)` · js/state.js:185
-- `change(fn, msg)` · js/state.js:201
-- `undo()` · js/state.js:208
-- `toast(text, canUndo = false)` · js/state.js:217
-### Sincronización cifrada entre dispositivos · línea 222
-- `b64u(b)` · js/state.js:223
-- `syncKey()` · js/state.js:225
-- `syncId()` · js/state.js:226
-- `syncPayload()` · js/state.js:227
-- `encrypt(obj)` · js/state.js:228
-- `decrypt(s)` · js/state.js:234
-- `mergeStates(local, remote)` · js/state.js:239
-- `scheduleSync(ms = 1500)` · js/state.js:270
-- `syncNow(manual = false)` · js/state.js:271
-- `ago(t)` · js/state.js:326
-- `paintSync()` · js/state.js:327
-- `pairLink()` · js/state.js:340
-- `readPair()` · js/state.js:346
-- `instKey(a)` · js/state.js:377
-- `assetColor(sym)` · js/state.js:386
-- `catInitials(c)` · js/state.js:392
-- `initials(s)` · js/state.js:396
+- `autoBackup(force = false)` · js/state.js:161
+- `backupInfo()` · js/state.js:176
+- `restoreAutomaticBackup()` · js/state.js:177
+- `save(sync = true)` · js/state.js:187
+- `stampChanges(before)` · js/state.js:192
+- `change(fn, msg)` · js/state.js:208
+- `undo()` · js/state.js:215
+- `toast(text, canUndo = false)` · js/state.js:224
+### Sincronización cifrada entre dispositivos · línea 229
+- `b64u(b)` · js/state.js:230
+- `syncKey()` · js/state.js:232
+- `syncId()` · js/state.js:233
+- `syncPayload()` · js/state.js:234
+- `encrypt(obj)` · js/state.js:235
+- `decrypt(s)` · js/state.js:241
+- `mergeStates(local, remote)` · js/state.js:246
+- `scheduleSync(ms = 1500)` · js/state.js:277
+- `syncNow(manual = false)` · js/state.js:278
+- `ago(t)` · js/state.js:333
+- `paintSync()` · js/state.js:334
+- `pairLink()` · js/state.js:347
+- `readPair()` · js/state.js:353
+- `instKey(a)` · js/state.js:384
+- `assetColor(sym)` · js/state.js:393
+- `catInitials(c)` · js/state.js:399
+- `initials(s)` · js/state.js:403
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
@@ -181,13 +181,15 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `purgeBankExcelForAccount(acc, opts = { removeSiblingExcelAccounts: tru)` · js/connectors.js:148
 - `purgeBankExcelByAccId(accId)` · js/connectors.js:176
 - `reconcileEnableBankingAccounts()` · js/connectors.js:187
-- `openBankConnectModal(initialFilter = '')` · js/connectors.js:220
-- `startBankAuth(aspspName, country, maxValidSec = 0)` · js/connectors.js:260
-- `quickAuthorizeSantander()` · js/connectors.js:274
-- `handleBankCallback()` · js/connectors.js:290
-- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:347
-- `saveVaultCredentials(group, opts = {})` · js/connectors.js:550
-- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:613
+- `openBankConnectModal(initialFilter = '')` · js/connectors.js:221
+- `startBankAuth(aspspName, country, maxValidSec = 0)` · js/connectors.js:261
+- `quickAuthorizeSantander()` · js/connectors.js:275
+- `handleBankCallback()` · js/connectors.js:291
+- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:348
+- `saveVaultCredentials(group, opts = {})` · js/connectors.js:559
+- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:622
+- `openCloudBackups()` · js/connectors.js:846
+- `restoreCloudBackup(ts)` · js/connectors.js:861
 
 ## js/strategy.js
 ### Plan Interactivo Multi-Exchange (OKX + Kraken Spot/Margen/Futuros) · línea 1
@@ -335,6 +337,6 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 ### Acciones centralizadas · línea 533
 - `confirmTwice(el)` · js/app.js:534
 - `act(a, el)` · js/app.js:536
-- `afterRender()` · js/app.js:882
-- `refreshAll(force)` · js/app.js:914
-- `init()` · js/app.js:925
+- `afterRender()` · js/app.js:885
+- `refreshAll(force)` · js/app.js:917
+- `init()` · js/app.js:928

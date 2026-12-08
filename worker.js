@@ -969,7 +969,8 @@ const PROVIDER_KEYS = {
   okx: EXCHANGES.okx.keys,
   okx_eth: EXCHANGES.okx_eth.keys,
   binance: EXCHANGES.binance.keys,
-  bybit: EXCHANGES.bybit.keys
+  bybit: EXCHANGES.bybit.keys,
+  gemini: ['GEMINI_API_KEY']
 };
 
 async function safeEq(a, b) {
@@ -1229,6 +1230,12 @@ export default {
         const raw = await req.text();
         if (raw.length > 4500000) return respond({ error: 'Solicitud demasiado grande' }, 413);
         return respond(await askAI(await getEffEnv(), JSON.parse(raw)));
+      }
+      const bms = url.pathname.match(/^\/backups\/([a-f0-9]{20,64})\/(\d{1,20})$/);
+      if (bms) {
+        if (!env.CAUDAL) return respond({ error: 'Falta CAUDAL' }, 500);
+        const rawBk = await env.CAUDAL.get('backup:' + bms[1] + ':' + bms[2]);
+        return rawBk ? new Response(rawBk, { headers: { ...H, 'Content-Type': 'application/json' } }) : respond({ error: 'Copia no encontrada (404)' }, 404);
       }
       const bm = url.pathname.match(/^\/backups\/([a-f0-9]{20,64})$/);
       if (bm) {

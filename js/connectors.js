@@ -203,6 +203,7 @@ function reconcileEnableBankingAccounts() {
     const sanExcel = state.accounts.filter(a => a.kind === 'bank' && !a.ebUid && instKey(a) === 'santander' && state.tx.some(t => t.acc === a.id && isFileImportSrc(t.src)));
     const onlySampleFixture = sanExcel.length && sanExcel.every(a => state.tx.filter(t => t.acc === a.id && isFileImportSrc(t.src)).every(t => t.src === 'santander_ejemplo.xlsx'));
     if (sanExcel.length && !onlySampleFixture) {
+      if (typeof autoBackup === 'function') autoBackup(true);
       const before = clone(state);
       const keep = sanExcel[0];
       purgeBankExcelForAccount(keep, { removeSiblingExcelAccounts: true });
@@ -544,6 +545,14 @@ const VAULT_GROUPS = {
       ['vc-bb-sec', 'BYBIT_SECRET']
     ],
     required: ['BYBIT_KEY', 'BYBIT_SECRET']
+  },
+  gemini: {
+    label: 'Gemini IA',
+    tab: 'gemini',
+    fields: [
+      ['vc-gemini-key', 'GEMINI_API_KEY']
+    ],
+    required: ['GEMINI_API_KEY']
   }
 };
 
@@ -832,4 +841,40 @@ function openConnectHub(initialTab = 'bancos') {
   $$('[data-hub-act="sync-banks"]', mb).forEach(syncBtn => {
     syncBtn.onclick = () => syncConnectedBanks(true);
   });
+}
+
+async function openCloudBackups() {
+  if (!state.settings.worker || !state.settings.sync) return toast('Configura Worker y clave de sincronización en Ajustes.');
+  try {
+    const id = await syncId();
+    const res = await api('/backups/' + id);
+    const items = Array.isArray(res?.items) ? res.items : [];
+    const rows = items.length
+      ? items.map(x => '<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(new Date(x.updated).toLocaleString('es-ES')) + '</b><div class="tiny muted">' + esc(x.device || 'Dispositivo') + '</div></div>' + btn('Restaurar', 'data-act="cloud-backup-restore" data-id="' + esc(String(x.updated)) + '"', 'small') + '</div>').join('')
+      : '<p class="muted">Todavía no hay copias previas en la nube.</p>';
+    modal('Historial de copias en la nube (30 días)', '<p class="note mt-0">Se guardan automáticamente hasta 10 instantáneas cifradas antes de cada subida.</p>' + rows);
+  } catch (e) {
+    toast('No se pudo cargar el historial: ' + e.message);
+  }
+}
+
+async function restoreCloudBackup(ts) {
+  if (!ts || !confirm('Se mezclará la copia en la nube del ' + new Date(+ts).toLocaleString('es-ES') + ' con tus datos actuales. ¿Continuar?')) return;
+  try {
+    const id = await syncId();
+    const raw = await api('/backups/' + id + '/' + encodeURIComponent(ts));
+    if (!raw?.data) throw Error('Copia vacía o no disponible.');
+    const remote = await decrypt(raw.data);
+    const keep = {};
+    for (const k of LOCAL_ONLY) keep[k] = state.settings[k];
+    state = migrate(mergeStates(state, migrate(remote)));
+    Object.assign(state.settings, keep);
+    state.dirty = (state.dirty || 0) + 1;
+    save();
+    closeModal();
+    render();
+    toast('Copia en la nube restaurada y mezclada.');
+  } catch (e) {
+    toast('No se pudo restaurar: ' + e.message);
+  }
 }
