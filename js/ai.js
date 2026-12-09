@@ -229,8 +229,15 @@ function parseJSONSafe(text) {
 }
 
 async function aiCategorizeUnknowns() {
-  const unknownTxs = state.tx.filter(t => t.cat === 'otros');
+  let unknownTxs = state.tx.filter(t => t.cat === 'otros');
   if (!unknownTxs.length) return toast('No tienes movimientos pendientes en «Otros gastos».');
+  if (typeof reapplyRules === 'function' && unknownTxs.some(t => categorize(t) !== 'otros')) {
+    let localFixed = 0;
+    change(() => { localFixed = reapplyRules(); });
+    if (localFixed) toast(localFixed + ' movimientos clasificados con reglas locales');
+    unknownTxs = state.tx.filter(t => t.cat === 'otros');
+    if (!unknownTxs.length) return;
+  }
   const merchants = [...new Set(unknownTxs.map(t => merchantOf(t.desc)).filter(Boolean))].slice(0, 40);
   if (!state.settings.worker || state.settings.aiProvider === 'local') {
     return toast('Para auto-categorizar comercios desconocidos con IA, configura tu Worker + GEMINI_API_KEY en Ajustes.');
@@ -240,7 +247,7 @@ async function aiCategorizeUnknowns() {
     method: 'POST', timeout: 45000,
     body: JSON.stringify({
       mode: 'categorize', provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '',
-      categories: CATS.filter(c => c.kind === 'expense').map(c => ({ id: c.id, name: c.name })),
+      categories: CATS.filter(c => c.kind === 'expense' || c.kind === 'internal').map(c => ({ id: c.id, name: c.name })),
       items: merchants
     })
   });

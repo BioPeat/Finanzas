@@ -83,7 +83,8 @@ function vMovsMobile() {
   const otrosCount = state.tx.filter(t => t.cat === 'otros').length;
   const bankAccs = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash');
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
-    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
+    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '')
+    + (otrosCount && state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros') ? '<button type="button" class="chip" data-act="reapply-rules">Aplicar reglas</button>' : '');
   const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
   const dupBanner = dupCount ? '<div class="callout warn mb-10"><span><b>' + dupCount + (dupCount === 1 ? ' duplicado' : ' duplicados') + '</b> de banco.</span>' + btn('Limpiar', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 

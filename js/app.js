@@ -85,9 +85,12 @@ function sideAccountsHTML() {
 function drawerNav() { return sideNav(); }
 
 function renderNav() {
-  $('nav-side').innerHTML = sideNav() + sideAccountsHTML();
-  if ($('nav-drawer')) $('nav-drawer').innerHTML = drawerNav();
-  $('nav-tabs').innerHTML = TABS.map(([id, n, i]) => '<button type="button" data-go="' + id + '"' + (view === id ? ' aria-current="page"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>').join('');
+  if (!narrow()) {
+    $('nav-side').innerHTML = sideNav() + sideAccountsHTML();
+  } else {
+    if ($('nav-drawer')) $('nav-drawer').innerHTML = drawerNav();
+    $('nav-tabs').innerHTML = TABS.map(([id, n, i]) => '<button type="button" data-go="' + id + '"' + (view === id ? ' aria-current="page"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>').join('');
+  }
   const dark = document.documentElement.dataset.theme !== 'light', hid = !!state.settings.hide;
   const themeLbl = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
   const hideLbl = hid ? 'Mostrar importes' : 'Ocultar importes';
@@ -552,6 +555,18 @@ async function act(a, el) {
     case 'ai-run': try { el.disabled = true; el.textContent = 'Analizando…'; await runAI(id); } catch (e) { toast('No se pudo analizar: ' + e.message); } finally { el.disabled = false; } break;
     case 'ai-new-chat': change(() => { const th = { id: 'ch_' + uid(), title: 'Nuevo chat', msgs: [] }; state.aiChats.unshift(th); activeChatId = th.id; }); break;
     case 'ai-cat': try { await aiCategorizeUnknowns(); } catch (e) { toast('IA categorías: ' + e.message); } break;
+    case 'reapply-rules': {
+      let fixed = 0;
+      const hasAny = state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros');
+      if (!hasAny) { toast('Todas las reglas locales ya están aplicadas.'); break; }
+      change(() => { fixed = reapplyRules(); });
+      toast(fixed + (fixed === 1 ? ' movimiento reclasificado' : ' movimientos reclasificados'));
+      break;
+    }
+    case 'ai-model-reset': {
+      change(() => { state.settings.aiModel = ''; }, 'Modelo automático activado');
+      break;
+    }
     case 'ai-import': openAIImportModal({}); break;
     case 'ai-copy': if (state.aiNotes[0]) copyText(state.aiNotes[0].text, 'Análisis copiado'); break;
     case 'ai-delete': change(() => { state.aiNotes = state.aiNotes.filter(x => x.id !== id); }, 'Análisis eliminado'); break;

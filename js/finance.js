@@ -16,7 +16,7 @@ const catColor = id => 'var(' + catById(id).color + ')';
 
 const RULES_BASE = [
   [/N[OÓ]MINA|TR NOMINA|PAGO DE N[OÓ]MINA/, 'nomina'],
-  [/BINANCE|KRAKEN|KUCOIN|COINBASE|BITPANDA|BIT2ME|MYINVESTOR|TRADE REPUBLIC|INDEXA|DEGIRO|INTERACTIVE BROKERS|OKX|AUX CAYES|OKCOIN|BYBIT/, 'inversion'],
+  [/BINANCE|KRAKEN|KUCOIN|COINBASE|BITPANDA|BIT2ME|MYINVESTOR|TRADE REPUBLIC|INDEXA|DEGIRO|INTERACTIVE BROKERS|OKX|OKEX|OKGROUP|AUX CAYES|OKCOIN|BYBIT|PAYWARD|CLEAR JUNCTION|BANKING CIRCLE|OPENPAYD|BIFINITY|TRANSACTIVE|FORIS|CRYPTO\.COM|NEXO|LEDGER|SCALABLE|XTB|ETORO|LIGHTYEAR|FREEDOM24/, 'inversion'],
   [/TRASPASO|TRANSFERENCIA A FAVOR DE .*(PROPIA|MISMO TITULAR)|REVOLUT/, 'interno'],
   [/^BIZUM DE/, 'bizum_in'], [/^BIZUM A FAVOR/, 'bizum_out'],
   [/MERCADONA|CARREFOUR|\bDIA\b|LIDL|ALDI|ALCAMPO|EROSKI|HIPERCOR|AHORRAMAS|CONSUM|SUPERCOR|MAXIMA CHINA|ALIMENTACI/, 'super'],
@@ -66,6 +66,15 @@ function categorize(t) {
   return t.amount > 0 ? 'ingresos' : 'otros';
 }
 const isInternal = t => catById(t.cat).kind === 'internal' || INIT_ADJUST_RE.test(String(t?.desc || ''));
+function reapplyRules() {
+  let n = 0;
+  for (const t of state.tx) {
+    if (t.cat !== 'otros') continue;
+    const next = categorize(t);
+    if (next && next !== 'otros') { t.cat = next; n++; }
+  }
+  return n;
+}
 
 // ===== Activos, divisas y normalización =====
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];

@@ -53,6 +53,11 @@ html,body{margin:0;background:var(--bg);color:var(--ink);overflow-x:clip}
 body{font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;letter-spacing:-.01em;text-rendering:optimizeLegibility}
 [hidden]{display:none!important}
 button,input,select,textarea{font:inherit;color:inherit}
+button,a,input,select,summary{touch-action:manipulation}
+main>*{animation:fadeIn .16s var(--ease)}
+@keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.btn:active,.chip:active,.risk-chip:active{transform:scale(.975)}
+.item:active,.acc-row:active,.split-row:active,.flow-dual-row:active,.flow-cat-row:active{background:var(--panel2)}
 a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
 a:hover{text-decoration-color:var(--ink)}
 svg{flex:none}
@@ -299,7 +304,7 @@ main{padding:32px 36px 72px;max-width:1180px;width:100%;min-width:0;margin:0 aut
 .ohlc-bar{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;font-family:var(--mono);color:var(--ink2);min-height:18px;margin-bottom:6px}
 .ohlc-bar b{color:var(--ink)}
 .watchlist-panel{display:grid;gap:2px;max-height:520px;overflow-y:auto}
-.wl-row{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:10px;background:none;color:inherit;text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
+.wl-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:10px;background:none;color:inherit;text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
 .wl-row:hover{background:var(--panel2)}
 .wl-row[aria-current=true]{background:var(--panel2);border-color:var(--line2)}
 .wl-row b{display:block;font-size:13px;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -311,6 +316,9 @@ main{padding:32px 36px 72px;max-width:1180px;width:100%;min-width:0;margin:0 aut
 .deriv-card{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:12px}
 .deriv-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .deriv-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.deriv-title .av{margin-right:2px}
+.plan-live-strip .chip{display:inline-flex;align-items:center;gap:6px}
+.plan-live-strip .chip[aria-pressed=true] .av{background:rgba(255,255,255,.22);color:#fff}
 .deriv-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12.5px}
 .deriv-metrics small{display:block;color:var(--ink3);font-size:11px}
 .deriv-metrics b{font-weight:640;font-variant-numeric:tabular-nums}

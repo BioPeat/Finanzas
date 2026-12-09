@@ -40,7 +40,10 @@ function moneySplitHTML(nw, inv, ds) {
   const share = v => nf(nw.total ? v / nw.total * 100 : 0, 0) + '\u00A0%';
   const hasMargin = ds.count && derivRows().some(d => d.isSpotMargin);
   const levLbl = hasMargin ? (ds.count === 1 ? 'Con préstamo' : ds.count + ' con préstamo') : (ds.count === 1 ? '1 derivado' : ds.count + ' derivados');
-  const lev = ds.count ? '<button type="button" class="risk-chip ' + riskTone(ds.minLiqDist) + '" data-go="inversiones" data-inv-deriv="1">' + ico('shield') + levLbl + (ds.minLiqDist != null ? ' · aguanta −' + nf(ds.minLiqDist, 0) + '\u00A0%' : '') + '</button>' : '';
+  const debtEur = Math.abs(sum(nw.rows.filter(r => !r.bank && r.eur < -1).map(r => r.eur)));
+  const lev = ds.count
+    ? '<button type="button" class="risk-chip ' + riskTone(ds.minLiqDist) + '" data-go="inversiones" data-inv-deriv="1">' + ico('shield') + levLbl + (ds.minLiqDist != null ? ' · aguanta −' + nf(ds.minLiqDist, 0) + '\u00A0%' : '') + '</button>'
+    : (debtEur >= 1 ? '<button type="button" class="risk-chip warn-c" data-go="inversiones" data-inv-deriv="1">' + ico('shield') + 'Con préstamo · ' + money(debtEur, { d: 0 }) + '</button>' : '');
   const row = (go, col, name, sub, v, extra = '') => '<button type="button" class="split-row" data-go="' + go + '"><i style="background:' + col + '"></i><span class="split-main"><b>' + name + '</b><small>' + sub + '</small></span><strong>' + money(v, { d: 0 }) + '</strong></button>' + extra;
   return '<section class="panel split-card"><div class="section-title"><h2>Dónde está tu dinero</h2></div>'
     + '<div class="split-bar" aria-hidden="true"><i style="width:' + cashW.toFixed(1) + '%;background:var(--brand)"></i>' + (showInv ? '<i style="width:' + (100 - cashW).toFixed(1) + '%;background:var(--inv)"></i>' : '') + '</div>'
@@ -191,7 +194,7 @@ function derivCardHTML(d) {
   const typeTag = d.isSpotMargin ? '<span class="tag brand">Spot Margin</span>' : '<span class="tag ' + (d.side === 'short' ? 'err' : 'ok') + '">' + (d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : '') + '</span>';
   const levTag = d.isSpotMargin && d.lev ? '<span class="tag">' + nf(d.lev, 2) + '×</span>' : '';
   return '<article class="deriv-card">'
-    + '<div class="deriv-head"><div class="deriv-title"><b>' + esc(d.instr) + '</b>' + typeTag + levTag + '<span class="tag">' + esc(EXCH[d.exchange] || d.exchange || d.type || 'manual') + '</span></div>'
+    + '<div class="deriv-head"><div class="deriv-title">' + assetAvatar(d.markSym || d.instr, false, 'sm') + '<b>' + esc(d.instr) + '</b>' + typeTag + levTag + '<span class="tag">' + esc(EXCH[d.exchange] || d.exchange || d.type || 'manual') + '</span></div>'
     + '<b data-live-dpnl="' + esc(d.id) + '" class="' + cls(d.pnlEUR) + '">' + (d.entryEstimated ? '~' : '') + money(d.pnlEUR, { sign: true }) + '</b></div>'
     + '<div class="deriv-metrics">'
     + (d.isSpotMargin
@@ -584,7 +587,6 @@ function renderDerivsView(ctx, isMobile = false) {
     + '</section>';
 
   const scenPanel = '<section class="panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>Simulador de escenario</b><b id="pv-derivShock" class="' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
-    + '<p class="note mt-0">Mueve el mercado y comprueba tu patrimonio y liquidaciones (sin contar doble tu Spot Margin).</p>'
     + '<input type="range" class="deriv-shock-slider" min="-60" max="150" step="5" value="' + marketShock + '" data-deriv-shock="1">'
     + '<div class="deriv-scen-chips my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
     + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Incluir escalera del Plan</span></label>' : '')
@@ -649,7 +651,7 @@ function vInvDesktop() {
       + '<aside class="panel"><div class="module-title"><b>Seguimiento</b>' + btn('+ Activo', 'data-act="add-watch"', 'ghost small') + '</div>'
       + '<div class="watchlist-panel">' + wl.map(s => {
         const p = state.prices[s], eur = priceEUR(s), canRm = !!state.watchlist?.[s] && !list.some(x => x.asset === s);
-        const rowBtn = '<button type="button" class="wl-row" data-select-sym="' + esc(s) + '" aria-current="' + (selectedSymbol === s) + '"><span class="cat-dot" style="background:' + assetColor(s) + '"></span><span class="wl-main"><b>' + esc(s) + '</b><small>' + esc(state.assets[s]?.name || { USDT: 'Tether', USDC: 'USD Coin' }[s] || CLASS_NAMES[assetCls(s)] || '') + '</small></span><span class="r"><b data-live-price="' + esc(s) + '">' + fmtAssetPrice(s, eur) + '</b><small data-live-chg="' + esc(s) + '" class="' + cls(p?.chg) + '">' + (p?.chg != null ? pct(p.chg) : '') + '</small></span></button>';
+        const rowBtn = '<button type="button" class="wl-row" data-select-sym="' + esc(s) + '" aria-current="' + (selectedSymbol === s) + '">' + assetAvatar(s, false, 'sm') + '<span class="wl-main"><b>' + esc(s) + '</b><small>' + esc(state.assets[s]?.name || { USDT: 'Tether', USDC: 'USD Coin' }[s] || CLASS_NAMES[assetCls(s)] || '') + '</small></span><span class="r"><b data-live-price="' + esc(s) + '">' + fmtAssetPrice(s, eur) + '</b><small data-live-chg="' + esc(s) + '" class="' + cls(p?.chg) + '">' + (p?.chg != null ? pct(p.chg) : '') + '</small></span></button>';
         return canRm ? '<div class="wl-item">' + rowBtn + '<button type="button" class="wl-rm" data-act="rm-watch" data-id="' + esc(s) + '" aria-label="Quitar ' + esc(s) + '" title="Quitar de seguimiento">×</button></div>' : rowBtn;
       }).join('') + '</div></aside></div>'
     : '';
@@ -684,13 +686,15 @@ function vMovsDesktop() {
   const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
   const tseg = [['out', 'Gastos'], ['in', 'Ingresos'], ['', 'Todo'], ['int', 'Internos']];
   const recs = recurring().slice(0, 5), otrosCount = state.tx.filter(t => t.cat === 'otros').length;
+  const canReapply = otrosCount > 0 && state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros');
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
     + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
   const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
   const dupBanner = dupCount ? '<div class="callout warn mb-12"><span><b>' + dupCount + (dupCount === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar ahora', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 
   return head('Movimientos', 'Actividad de ' + mName,
-    (otrosCount ? btn(ico('brain') + 'IA (' + otrosCount + ')', 'data-act="ai-cat"', 'ghost') : '')
+    (canReapply ? btn('Reaplicar reglas', 'data-act="reapply-rules"', 'ghost') : '')
+    + (otrosCount ? btn(ico('brain') + 'Clasificar ' + otrosCount, 'data-act="ai-cat"', 'ghost') : '')
     + btn(ico('upload') + 'Importar', 'data-act="import"', 'ghost')
     + btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
     + '<div class="months mb-16">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + (m.slice(0, 4) !== today().slice(0, 4) ? ' ' + m.slice(2, 4) : '') + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>'
@@ -851,7 +855,7 @@ const WORKER_STEPS = ['Entra en <b>dash.cloudflare.com</b> → Workers y Pages.'
 function vAjustes() {
   const s = state.settings, on = (s.worker || s.workerFallback || (s.workerMirrors && s.workerMirrors.length)) && s.token;
   const seg = (k, opts) => '<div class="seg">' + opts.map(([v, n]) => '<button type="button" data-set="' + k + '" data-val="' + v + '" aria-pressed="' + (s[k] === v) + '">' + n + '</button>').join('') + '</div>';
-  return head('Ajustes', 'Preferencias, sincronización privada, conexiones automáticas y Gemini IA.') + '<div class="grid">'
+  return head('Ajustes', '') + '<div class="grid">'
     + '<section class="panel span5"><h2>Apariencia y privacidad</h2><div class="settings-stack">'
     + '<div class="settings-row"><span><b>Tema</b><small>Oscuro, claro o según dispositivo</small></span>' + seg('theme', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']]) + '</div>'
     + '<div class="settings-row"><span><b>Moneda visible</b><small>No modifica los datos reales</small></span>' + seg('show', [['EUR', '€'], ['USD', '$'], ['BTC', 'BTC']]) + '</div>'
@@ -869,7 +873,10 @@ function vAjustes() {
     + '<div id="worker-res" class="mt-12">' + (state.workerInfo ? workerInfoHTML(state.workerInfo) : '') + '</div>'
     + '<details class="mt-12"><summary><b>Guía rápida de secretos (solo lectura)</b></summary><ol class="steps mt-12">' + WORKER_STEPS.map(x => '<li><div>' + x + '</div></li>').join('') + '</ol>'
     + '<div class="kv mt-12"><dt>KuCoin (Spot + Futuros)</dt><dd><code>KUCOIN_KEY</code> + <code>KUCOIN_SECRET</code> + <code>KUCOIN_PASSPHRASE</code></dd><dt>Kraken Spot</dt><dd><code>KRAKEN_KEY</code> + <code>KRAKEN_SECRET</code></dd><dt>Kraken Futures</dt><dd><code>KRAKEN_FUTURES_KEY</code> + <code>KRAKEN_FUTURES_SECRET</code></dd><dt>Binance / OKX / Bybit</dt><dd><code>BINANCE_KEY/SECRET</code> · <code>OKX_*</code> · <code>BYBIT_*</code></dd><dt>Bancos PSD2 (Enable Banking)</dt><dd><code>ENABLE_BANKING_APP_ID</code> + <code>ENABLE_BANKING_PRIVATE_KEY</code></dd></div></details></div></details></section>'
-    + '<section class="panel span7"><h2>Copiloto Gemini IA</h2><p class="muted">' + (on ? 'Para usar Gemini real (además del análisis local), guarda tu clave gratuita de Google AI Studio como secreto <code>GEMINI_API_KEY</code> en Cloudflare.' : 'Funciona gratis en modo local sin configurar nada, y mejora con Gemini añadiendo <code>GEMINI_API_KEY</code> en tu Worker.') + '</p><div class="form"><label class="f">Proveedor<select id="set-ai-provider"><option value="auto"' + (s.aiProvider === 'auto' ? ' selected' : '') + '>Automático (Gemini primero)</option><option value="local"' + (s.aiProvider === 'local' ? ' selected' : '') + '>Local · sin API</option><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Gemini</option><option value="openai"' + (s.aiProvider === 'openai' ? ' selected' : '') + '>OpenAI</option><option value="anthropic"' + (s.aiProvider === 'anthropic' ? ' selected' : '') + '>Anthropic</option><option value="custom"' + (s.aiProvider === 'custom' ? ' selected' : '') + '>Compatible OpenAI</option></select></label><label class="f">Modelo opcional<input id="set-ai-model" type="text" value="' + esc(s.aiModel || '') + '" placeholder="gemini-3.8-flash"></label><label class="f">Clave Gemini en Bóveda (opcional)<input id="vc-gemini-key" type="password" autocomplete="new-password" placeholder="AIza... (se cifra en tu Worker)"></label><label class="f wide row"><input type="checkbox" id="set-ai-details"' + (s.aiShareDetails ? ' checked' : '') + '><span>Permitir enviar los últimos 30 movimientos (comercio, fecha, importe y categoría).</span></label></div><div class="row mt-12">' + btn('Guardar IA', 'data-act="ai-settings"', 'primary') + btn('Guardar clave en Bóveda', 'data-act="vault-save-gemini"', 'small') + btn('Abrir Copiloto', 'data-go="copiloto"', 'ghost') + '</div></section>'
+    + '<section class="panel span7"><h2>Copiloto Gemini IA</h2>'
+    + (/^gemini-(1\.|2\.0|2\.5-flash-lite)/i.test(s.aiModel || '') ? '<div class="callout warn mb-10">El modelo guardado (<code>' + esc(s.aiModel) + '</code>) está retirado o limitado. ' + btn('Usar automático', 'data-act="ai-model-reset"', 'small') + '</div>' : '')
+    + '<details class="mb-10"><summary class="faint" style="cursor:pointer;font-size:12.5px">Cómo activar Gemini gratis</summary><p class="note">' + (on ? 'Guarda tu clave gratuita de Google AI Studio como secreto <code>GEMINI_API_KEY</code> en Cloudflare o en la Bóveda inferior.' : 'Funciona gratis en modo local sin configurar nada, y mejora con Gemini añadiendo <code>GEMINI_API_KEY</code> en tu Worker.') + '</p></details>'
+    + '<div class="form"><label class="f">Proveedor<select id="set-ai-provider"><option value="auto"' + (s.aiProvider === 'auto' ? ' selected' : '') + '>Automático (Gemini primero)</option><option value="local"' + (s.aiProvider === 'local' ? ' selected' : '') + '>Local · sin API</option><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Gemini</option><option value="openai"' + (s.aiProvider === 'openai' ? ' selected' : '') + '>OpenAI</option><option value="anthropic"' + (s.aiProvider === 'anthropic' ? ' selected' : '') + '>Anthropic</option><option value="custom"' + (s.aiProvider === 'custom' ? ' selected' : '') + '>Compatible OpenAI</option></select></label><label class="f">Modelo opcional<input id="set-ai-model" type="text" value="' + esc(s.aiModel || '') + '" placeholder="gemini-3.5-flash-lite"></label><label class="f">Clave Gemini en Bóveda (opcional)<input id="vc-gemini-key" type="password" autocomplete="new-password" placeholder="AIza... (se cifra en tu Worker)"></label><label class="f wide row"><input type="checkbox" id="set-ai-details"' + (s.aiShareDetails ? ' checked' : '') + '><span>Permitir enviar los últimos 30 movimientos (comercio, fecha, importe y categoría).</span></label></div><div class="row mt-12">' + btn('Guardar IA', 'data-act="ai-settings"', 'primary') + btn('Guardar clave en Bóveda', 'data-act="vault-save-gemini"', 'small') + btn('Abrir Copiloto', 'data-go="copiloto"', 'ghost') + '</div></section>'
     + '<section class="panel span5"><h2>Instalación y copias de seguridad</h2><p class="note mt-0">App: <b>' + ({ instalada: 'Instalada', disponible: 'Lista para instalar', navegador: 'Navegador web' }[installState()]) + '</b> · Copias locales: <b>' + backupInfo().count + ' / 7</b></p><div class="row mt-12">' + btn(ico('install') + 'Instalar app', 'data-act="install"', 'small') + btn('Descargar copia', 'data-act="export"', 'small') + btn('Recuperar copia', 'data-act="backup-restore"', 'small') + btn('Historial nube (30 d)', 'data-act="cloud-backups"', 'small') + btn('Actualizar caché', 'data-act="repair-pwa"', 'ghost small') + '</div>'
     + '<div class="wipe-row"><span class="faint">Reiniciar este dispositivo</span>' + btn('Borrar todos los datos', 'data-act="wipe"', 'danger small') + '</div>'
     + (state.rules.length ? '<div class="label">Reglas aprendidas (' + state.rules.length + ')</div><div class="rules-scroll">' + state.rules.map((r, i) => '<div class="decision-line"><b>' + esc(r.match) + ' → ' + esc(catById(r.cat).name) + '</b><button type="button" data-act="rule-del" data-id="' + i + '">×</button></div>').join('') + '</div>' : '') + '</section>'

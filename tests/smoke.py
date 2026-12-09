@@ -333,6 +333,17 @@ async def browser_checks():
         ok('Simulador Derivados no duplica Spot Margin y conserva otros activos') if deriv_dedup_ok else fail('Deduplicación Derivados falló')
         poison_ok = await ev("isPoisonedFallbackMsg({role:'assistant',text:'Como modelo local de respaldo (debido a un error temporal con la API remota)...'})===true && isPoisonedFallbackMsg({role:'assistant',text:'Tu cartera está en 1.400 €.'})===false")
         ok('Filtro de turnos fallback envenenados de Copiloto funciona') if poison_ok else fail('isPoisonedFallbackMsg falló')
+        claridad_plus_ok = await ev("""(()=>{
+          const snap=JSON.stringify(state);
+          state.tx.push({id:'t_okx_sepa',acc:state.accounts[0]?.id||'a1',date:today(),desc:'TRANSFERENCIA BANKING CIRCLE OKX',amount:-1000,cat:'otros',src:'test'});
+          const fixed=reapplyRules();
+          const catOk=state.tx.find(x=>x.id==='t_okx_sepa')?.cat==='inversion';
+          const htmlSplit=moneySplitHTML({total:2000,rows:[{bank:true,eur:1200},{bank:false,asset:'BTC',eur:1550},{bank:false,asset:'USDC',eur:-750}]},{day:10},{count:0});
+          const chipOk=/Con préstamo/.test(htmlSplit);
+          state=migrate(JSON.parse(snap));save(false);
+          return fixed>=1 && catOk && chipOk;
+        })()""")
+        ok('Reglas SEPA/exchange reclasifican Otros y chip Con préstamo tiene respaldo') if claridad_plus_ok else fail('Claridad+ reglas/préstamo falló')
         for width, height in [(360, 800), (390, 844), (412, 915), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)]:
             await pg.set_viewport_size({'width': width, 'height': height}); await ev("go('resumen')")
             r = await ev("({overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,hero:parseFloat(getComputedStyle(document.querySelector('.position-value')).fontSize),body:parseFloat(getComputedStyle(document.body).fontSize)})")

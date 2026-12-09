@@ -951,7 +951,10 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
   if (!provider || !available[provider]) throw new Error('El proveedor elegido no está configurado en los secretos del Worker.');
   let text = '';
   if (provider === 'gemini') {
-    const candidates = [...new Set([model, env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'].filter(Boolean))];
+    const isLegacyModel = m => /^gemini-(1\.|2\.0|2\.5-flash-lite)/i.test(String(m || ''));
+    const baseModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+    const preferred = [model, env.GEMINI_MODEL].filter(m => m && !isLegacyModel(m));
+    const candidates = [...new Set([...preferred, ...baseModels])];
     const now = Date.now();
     const healthy = candidates.filter(m => (GEMINI_COOLDOWN.get(m) || 0) <= now);
     const order = healthy.length ? [...healthy, ...candidates.filter(m => !healthy.includes(m))] : candidates;

@@ -986,7 +986,7 @@ function renderStrategyView(isMobile = false) {
   const detectedStrip = s.allLiveAssets.length
     ? '<div class="plan-live-strip">'
       + '<span class="tag ok">Datos reales</span>'
-      + s.allLiveAssets.map(a => '<button type="button" class="chip" aria-pressed="' + (sim.sym === a.sym) + '" data-plan-asset="' + esc(a.sym) + '">' + esc(a.sym) + ' · ' + esc([...new Set(a.sources.map(x => String(x).split(' · ')[0].replace(/ BTC_CORE| ETH_ALPHA/, '')))].join(' + ')) + ' · ' + money(a.equityUsd / s.usdFx, { d: 0 }) + '</button>').join('')
+      + s.allLiveAssets.map(a => '<button type="button" class="chip" aria-pressed="' + (sim.sym === a.sym) + '" data-plan-asset="' + esc(a.sym) + '">' + assetAvatar(a.sym, false, 'xs') + esc(a.sym) + ' · ' + esc([...new Set(a.sources.map(x => String(x).split(' · ')[0].replace(/ BTC_CORE| ETH_ALPHA/, '')))].join(' + ')) + ' · ' + money(a.equityUsd / s.usdFx, { d: 0 }) + '</button>').join('')
       + ordersBadge
       + '</div>'
     : '<div class="plan-live-strip">'
@@ -996,7 +996,7 @@ function renderStrategyView(isMobile = false) {
       + '</div>';
 
   const headerBar = '<div class="module-title mb-10">'
-    + '<div><b>Plan estratégico · ' + esc(sim.sym) + ' Spot Margin</b><div class="faint">Posición real arriba, escalera DCA en caídas y escenarios en vivo</div></div>'
+    + '<div><b>Plan · ' + esc(sim.sym) + ' Spot Margin</b></div>'
     + '<div class="row">'
     + btn(ico('sync') + 'Actualizar', 'data-act="strat-refresh"', 'ghost small')
     + btn(ico('plus') + 'Posición', 'data-act="add-deriv"', 'ghost small')

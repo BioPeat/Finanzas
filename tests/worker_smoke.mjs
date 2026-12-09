@@ -215,6 +215,19 @@ try {
   assert.deepEqual(tried3, ['gemini-custom-429', 'gemini-3.8-flash']);
   assert.equal(j.model, 'gemini-3.8-flash');
 
+  // Legacy retired model sent by client is ignored in favor of current models
+  const triedLegacy = [];
+  globalThis.fetch = async (url) => {
+    const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
+    triedLegacy.push(m);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK sin legacy' }] } }] }), { status: 200 });
+  };
+  r = await worker.fetch(new Request('https://worker.test/ai', { method: 'POST', headers: { Origin: envGemini.ALLOWED_ORIGIN, 'X-Caudal-Token': envGemini.TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'chat', provider: 'gemini', model: 'gemini-2.5-flash-lite', messages: [{ role: 'user', text: 'Hola legacy' }], context: {} }) }), envGemini);
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(triedLegacy.includes('gemini-2.5-flash-lite'), false);
+  assert.equal(j.model, 'gemini-3.8-flash');
+
   globalThis.fetch = async (url) => {
     const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
     tried4.push(m);
