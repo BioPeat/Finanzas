@@ -143,7 +143,7 @@ function svgDays(m) {
   const data = []; let bars = '';
   for (let d = 1; d <= n; d++) {
     const k = m + '-' + String(d).padStart(2, '0'), v = ds[k] || 0, bh = v ? Math.max(6, v / max * h) : 2, sel = filt.day === k, isPeak = v > 0 && v === max; data.push([k, v]);
-    const fill = sel ? 'var(--ink)' : k > t ? 'var(--panel2)' : isPeak ? 'var(--ink2)' : v ? 'var(--line2)' : 'var(--panel2)';
+    const fill = sel ? 'var(--ink)' : k > t ? 'var(--panel2)' : isPeak ? 'var(--brand)' : v ? 'color-mix(in srgb,var(--brand) 45%,var(--panel))' : 'var(--panel3)';
     bars += '<g data-day="' + k + '" data-i="' + (d - 1) + '" style="cursor:pointer"><rect x="' + ((d - 1) * bw) + '" y="0" width="' + bw + '" height="' + h + '" fill="transparent"/><rect x="' + ((d - 1) * bw + bw * 0.2) + '" y="' + (h - bh) + '" width="' + (bw * 0.6) + '" height="' + bh + '" rx="' + Math.min(2, bw * 0.25) + '" fill="' + fill + '"/></g>';
   }
   const avgLine = avgY != null ? '<line x1="0" x2="' + w + '" y1="' + avgY.toFixed(1) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--ink3)" stroke-width="1" stroke-dasharray="3 4" opacity="0.65" pointer-events="none"/>' : '';

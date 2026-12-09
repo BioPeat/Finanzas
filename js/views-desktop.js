@@ -3,14 +3,87 @@
 
 const btn = (txt, attrs, clsName = '') => '<button type="button" class="btn ' + clsName + '" ' + attrs + '>' + txt + '</button>';
 function head(title, sub, actions = '') {
-  return '<div class="head"><div><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (actions ? '<div class="actions">' + actions + '</div>' : '') + '</div>';
+  // En móvil la barra superior ya muestra el nombre de la pantalla: si coincide, el h1 se oculta para no repetirlo.
+  const plain = String(title).replace(/<[^>]+>/g, '').trim(), lbl = typeof VIEWS !== 'undefined' ? ((VIEWS.find(x => x[0] === view) || [])[1] || '') : '';
+  const same = !!lbl && (lbl === plain || lbl.startsWith(plain + ' ') || plain.startsWith(lbl + ' y '));
+  return '<div class="head' + (same ? ' same-title' : '') + '"><div><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (actions ? '<div class="actions">' + actions + '</div>' : '') + '</div>';
 }
 function compactEmpty(title, text, action = '') {
   return '<div class="empty-compact"><b>' + title + '</b><span>' + text + '</span>' + action + '</div>';
 }
+// ===== Avatares, reparto del dinero y avisos agrupados (diseño «Claridad») =====
+const CAT_ICON = { nomina: 'briefcase', ingresos: 'arrowdown', bizum_in: 'arrowdown', super: 'cart', restaurantes: 'fork', transporte: 'train', movilidad: 'scooter', combustible: 'fuel', compras: 'bag', salud: 'pill', deporte: 'dumbbell', cuidado: 'scissors', ocio: 'ticket', suscripciones: 'repeat', hogar: 'home', bizum_out: 'arrowup', efectivo: 'cash', comisiones: 'receipt', otros: 'tag', inversion: 'trend', interno: 'swap' };
+function catAvatar(c, size = '') {
+  return '<span class="av' + (size ? ' av-' + size : '') + '" style="--av:var(' + c.color + ')" aria-hidden="true">' + ico(CAT_ICON[c.id] || 'tag') + '</span>';
+}
+function accHue(a) {
+  const s = String((a && (a.inst || a.name || a.api)) || '').toLowerCase();
+  const M = [[/santander/, '#ec0000'], [/revolut/, '#0666eb'], [/kucoin/, '#23af91'], [/kraken/, '#7132f5'], [/binance/, '#d9a406'], [/okx/, '#6b7280'], [/bybit/, '#f7a600'], [/bbva/, '#1464a5'], [/caixa/, '#0081b8'], [/\bing\b/, '#ff6200'], [/n26/, '#36a18b'], [/sabadell/, '#0099cc'], [/trade republic/, '#6b7280'], [/myinvestor/, '#00a19a']];
+  for (const [re, c] of M) if (re.test(s)) return c;
+  return { bank: '#3b82f6', exchange: '#10b981', broker: '#8b5cf6', wallet: '#f59e0b', cash: '#14b8a6' }[a?.kind] || '#6b7280';
+}
+function accAvatar(a, size = '') {
+  const w = String(a?.name || '?').replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const txt = ((w[0] || '?')[0] + (w[1] && w.length > 1 ? w[1][0] : '')).toUpperCase();
+  return '<span class="av av-txt' + (size ? ' av-' + size : '') + '" style="--av:' + accHue(a) + '" aria-hidden="true">' + esc(txt) + '</span>';
+}
+function assetAvatar(sym, debt = false, size = '') {
+  const t = String(sym || '?').replace(/^\^/, '').replace(/=.*/, '').slice(0, 4);
+  return '<span class="av av-txt' + (t.length > 3 ? ' av-t4' : '') + (size ? ' av-' + size : '') + '" style="--av:' + (debt ? 'var(--down)' : assetColor(sym)) + '" aria-hidden="true">' + esc(t) + '</span>';
+}
+function riskTone(dist) { return dist == null ? '' : dist >= 30 ? 'up' : dist >= 15 ? 'warn-c' : 'down'; }
+function moneySplitHTML(nw, inv, ds) {
+  const cash = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), invest = nw.total - cash;
+  const nBank = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length, nInv = state.accounts.length - nBank;
+  const showInv = nInv > 0 || Math.abs(invest) >= 1;
+  const ref = Math.max(1, Math.abs(cash) + (showInv ? Math.abs(invest) : 0)), cashW = showInv ? (Math.abs(cash) / ref * 100) : 100;
+  const share = v => nf(nw.total ? v / nw.total * 100 : 0, 0) + '\u00A0%';
+  const hasMargin = ds.count && derivRows().some(d => d.isSpotMargin);
+  const levLbl = hasMargin ? (ds.count === 1 ? 'Con préstamo' : ds.count + ' con préstamo') : (ds.count === 1 ? '1 derivado' : ds.count + ' derivados');
+  const lev = ds.count ? '<button type="button" class="risk-chip ' + riskTone(ds.minLiqDist) + '" data-go="inversiones" data-inv-deriv="1">' + ico('shield') + levLbl + (ds.minLiqDist != null ? ' · aguanta −' + nf(ds.minLiqDist, 0) + '\u00A0%' : '') + '</button>' : '';
+  const row = (go, col, name, sub, v, extra = '') => '<button type="button" class="split-row" data-go="' + go + '"><i style="background:' + col + '"></i><span class="split-main"><b>' + name + '</b><small>' + sub + '</small></span><strong>' + money(v, { d: 0 }) + '</strong></button>' + extra;
+  return '<section class="panel split-card"><div class="section-title"><h2>Dónde está tu dinero</h2></div>'
+    + '<div class="split-bar" aria-hidden="true"><i style="width:' + cashW.toFixed(1) + '%;background:var(--brand)"></i>' + (showInv ? '<i style="width:' + (100 - cashW).toFixed(1) + '%;background:var(--inv)"></i>' : '') + '</div>'
+    + row('cuentas', 'var(--brand)', 'Bancos', share(cash) + ' · ' + nBank + (nBank === 1 ? ' cuenta' : ' cuentas'), cash)
+    + (showInv ? row('inversiones', 'var(--inv)', 'Inversión', share(invest) + (Math.abs(inv.day) >= 0.5 ? ' · <span class="' + cls(inv.day) + '">' + money(inv.day, { sign: true, d: 0 }) + ' hoy</span>' : ''), invest, lev ? '<div class="split-extra">' + lev + '</div>' : '') : '')
+    + '</section>';
+}
+function alertGroups(list) {
+  const g = new Map();
+  for (const a of list) {
+    const raw = String(a.title || a.txt || '').replace(/^Conexión:\s*/, ''), m = raw.match(/^([^:.]{2,40}):\s*(.+)$/);
+    const who = m ? m[1].trim() : '', body = m ? m[2] : raw;
+    let shortTitle = body, detail = a.desc || '';
+    if (!detail) {
+      const cut = body.search(/[.)]\s/);
+      if (cut > 0) { shortTitle = body.slice(0, cut + 1); detail = body.slice(cut + 2); }
+    }
+    const k = (a.lvl || 'info') + '|' + shortTitle + '|' + detail;
+    if (!g.has(k)) g.set(k, { lvl: a.lvl || 'info', who: [], shortTitle, detail, ids: [], actionLabel: a.actionLabel || '', actionAttr: a.actionAttr || '', secondaryLabel: a.secondaryLabel || '', secondaryAttr: a.secondaryAttr || '' });
+    const x = g.get(k); if (who && !x.who.includes(who)) x.who.push(who); x.ids.push(a.id);
+  }
+  return [...g.values()].map(x => ({
+    ...x,
+    title: (x.who.length ? x.who.join(' y ') + ': ' : '') + x.shortTitle.replace(/\.$/, '')
+  }));
+}
+function alertsHTML(list, max = 3) {
+  const gs = alertGroups(list).slice(0, max); if (!gs.length) return '';
+  return '<section class="panel alerts-card"><div class="section-title"><h2>Avisos</h2><span class="faint">' + gs.length + '</span></div>'
+    + gs.map(x => {
+      const actions = (x.actionLabel && x.actionAttr ? '<button type="button" class="chip" ' + x.actionAttr + '>' + esc(x.actionLabel) + '</button>' : '')
+        + (x.secondaryLabel && x.secondaryAttr ? '<button type="button" class="chip" ' + x.secondaryAttr + '>' + esc(x.secondaryLabel) + '</button>' : '');
+      return '<div class="alert-item alert-row lvl-' + esc(x.lvl) + ' is-' + esc(x.lvl) + '"><span class="al-ico">' + ico(x.lvl === 'err' ? 'alert' : x.lvl === 'ok' ? 'check' : 'bell') + '</span>'
+        + '<div class="al-main-wrap"><details class="al-main"><summary>' + esc(x.title) + '</summary>' + (x.detail ? '<p>' + esc(x.detail) + '</p>' : '') + '</details>'
+        + (actions ? '<div class="alert-actions">' + actions + '</div>' : '') + '</div>'
+        + '<button type="button" class="al-x" data-dismiss="' + esc(x.ids.join('||')) + '" aria-label="Descartar aviso">' + ico('x') + '</button></div>';
+    }).join('')
+    + '</section>';
+}
 function changeCell(days, label) {
   const c = changeWindow(days);
-  return '<div class="change-cell"><small>' + label + '</small>' + (c ? '<b class="' + cls(c.value) + '">' + money(c.value, { sign: true, d: 0 }) + '</b><span class="' + cls(c.pct) + '">' + pct(c.pct) + '</span>' : '<b>Sin base</b><span>falta historial</span>') + '</div>';
+  if (!c) return '';
+  return '<div class="change-cell"><small>' + label + '</small><b class="' + cls(c.value) + '">' + money(c.value, { sign: true, d: 0 }) + '</b><span class="' + cls(c.pct) + '">' + pct(c.pct) + '</span></div>';
 }
 function changeGridHTML(tag = 'div', attrs = '') {
   const c1 = changeWindow(1), c7 = changeWindow(7), c30 = changeWindow(30), c180 = changeWindow(180);
@@ -22,9 +95,10 @@ function changeGridHTML(tag = 'div', attrs = '') {
     const second = range === '1M'
       ? '<div class="change-cell"><small>Últimos 7 días</small><b>Sin variación</b><span>sin cambios netos</span></div>'
       : changeCell(30, '30 días');
-    return '<' + tag + ' class="change-grid cols-2"' + (attrs ? ' ' + attrs : '') + '>' + first + second + '</' + tag + '>';
+    const cells = [first, second].filter(Boolean);
+    return cells.length ? '<' + tag + ' class="change-grid' + (cells.length === 1 ? ' cols-1' : ' cols-2') + '"' + (attrs ? ' ' + attrs : '') + '>' + cells.join('') + '</' + tag + '>' : '';
   }
-  const cell1 = changeCell(1, 'Patrimonio 24 h');
+  const cell1 = changeCell(1, 'Últimas 24 h');
   const cell2 = range === '1S' ? changeCell(30, '30 días') : changeCell(7, '7 días');
   let cell3 = '';
   if (range !== '1M' && range !== '1S') cell3 = changeCell(30, '30 días');
@@ -35,11 +109,13 @@ function changeGridHTML(tag = 'div', attrs = '') {
       ? '<div class="change-cell"><small>Plusvalía FIFO</small><b class="' + cls(inv.gain) + '">' + money(inv.gain, { sign: true, d: 0 }) + '</b><span class="' + cls(inv.pct || 0) + '">' + (inv.pct != null ? pct(inv.pct) : 'coste base') + '</span></div>'
       : changeCell(180, '6 meses');
   }
-  return '<' + tag + ' class="change-grid"' + (attrs ? ' ' + attrs : '') + '>' + cell1 + cell2 + cell3 + '</' + tag + '>';
+  const cells = [cell1, cell2, cell3].filter(Boolean);
+  if (!cells.length) return '';
+  return '<' + tag + ' class="change-grid' + (cells.length === 2 ? ' cols-2' : cells.length === 1 ? ' cols-1' : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + cells.join('') + '</' + tag + '>';
 }
 function accountLine(a, rows) {
-  const v = accValue(a, rows), auto = !!(state.apiBal[a.id] || a.ebUid), kind = KIND_NAMES[a.kind] || 'Cuenta', ik = instKey(a);
-  return '<button class="account-line" type="button" data-acc="' + a.id + '"><span class="account-mark k-' + a.kind + (ik ? ' inst-' + ik : '') + '"><i class="cat-dot k-' + a.kind + (ik ? ' inst-' + ik : '') + '"></i></span><span><b>' + esc(a.name) + '</b><small>' + esc(kind) + (auto ? ' · auto' : '') + '</small></span><strong>' + money(v, { d: 0 }) + '</strong></button>';
+  const v = accValue(a, rows), auto = !!(state.apiBal[a.id] || a.ebUid), kind = KIND_NAMES[a.kind] || 'Cuenta';
+  return '<button class="account-line" type="button" data-acc="' + a.id + '">' + accAvatar(a, 'sm') + '<span><b>' + esc(a.name) + '</b><small>' + esc(kind) + (auto ? ' · auto' : '') + '</small></span><strong>' + money(v, { d: 0 }) + '</strong></button>';
 }
 function homeAssets(rows) {
   const by = {};
@@ -54,7 +130,7 @@ function txItem(t) {
   const incoming = t.amount > 0, mer = merchantOf(t.desc);
   const multiBank = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1;
   return '<button class="item" type="button" data-tx="' + t.id + '">'
-    + '<span class="cat-dot" style="background:var(' + c.color + ')"></span>'
+    + catAvatar(c)
     + '<span class="item-main"><b>' + esc(fmtMerchant(mer)) + '</b><small>' + esc(c.name) + (multiBank ? ' · ' + esc(accName(t.acc)) : '') + '</small></span>'
     + '<span class="item-amt"><span class="amt ' + (incoming ? 'up' : '') + '">' + money(t.amount, { sign: true }) + '</span>'
     + '<small class="faint num tx-bal">' + (t.bal != null ? '<span class="money">' + nf(t.bal) + ' €</span>' : '') + '</small></span></button>';
@@ -62,7 +138,7 @@ function txItem(t) {
 function catRow(k, v, max, total, attrs) {
   const c = catById(k), sh = total ? nf(v / total * 100, 0) + '\u00A0% · ' : '';
   return '<button type="button" class="crow" ' + attrs + '>'
-    + '<span class="cat-dot" style="background:var(' + c.color + ')"></span>'
+    + catAvatar(c, 'sm')
     + '<b>' + esc(c.name) + '</b>'
     + '<span class="amt"><small class="faint crow-sh">' + sh + '</small>' + money(v, { d: 0 }) + '</span>'
     + '<span class="bar"><i style="width:' + Math.max(2, v / max * 100) + '%;background:var(' + c.color + ')"></i></span></button>';
@@ -76,27 +152,37 @@ function holdingRow(x) {
   const isDebt = x.qty < 0;
   const p = state.prices[x.asset], g = !isDebt && x.cost != null && !x.costMissing ? x.eur - x.cost : null, pr = priceEUR(x.asset);
   return '<button type="button" class="hold" data-asset="' + esc(x.asset) + '">'
-    + '<span class="cat-dot" style="background:' + (isDebt ? 'var(--down)' : assetColor(x.asset)) + '"></span>'
-    + '<span class="hold-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + (isDebt ? ' <span class="tag err">Deuda Margin</span>' : '') + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + (pr ? ' · <span data-live-price="' + esc(x.asset) + '">' + money(pr, { d: pr < 1 ? 4 : 2 }) + '</span>' : ' · sin precio') + '</small></span>'
+    + assetAvatar(x.asset, isDebt)
+    + '<span class="hold-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + (isDebt ? ' <span class="tag err">Préstamo</span>' : '') + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + (pr ? ' · <span data-live-price="' + esc(x.asset) + '">' + money(pr, { d: pr < 1 ? 4 : 2 }) + '</span>' : ' · sin precio') + '</small></span>'
     + '<span class="r"><b class="' + (isDebt ? 'down' : '') + '">' + money(x.eur, { d: 0 }) + '</b><small>' + (p?.chg != null && !isDebt ? '<span data-live-chg="' + esc(x.asset) + '" class="' + cls(p.chg) + '">' + pct(p.chg) + ' hoy</span>' : '') + (g != null ? (p?.chg != null ? ' · ' : '') + '<span class="' + cls(g) + '">' + money(g, { sign: true, d: 0 }) + ' FIFO</span>' : '') + '</small></span></button>';
 }
-function accCard(a, rows) {
+function accMeta(a, rows) {
   const v = accValue(a, rows), n = a.kind === 'bank' || a.kind === 'cash' ? 0 : rows.filter(r => r.acc === a.id && !r.bank).length;
   const iban4 = a.iban ? a.iban.slice(-4) : '', hasIbanInName = iban4 && String(a.name || '').includes(iban4);
   const lastTx = (a.kind === 'bank' || a.kind === 'cash') ? state.tx.filter(t => t.acc === a.id).map(t => t.date).sort().at(-1) : '';
   const ik = instKey(a), auto = !!(state.apiBal[a.id] || a.ebUid);
   const syncTs = a.ebBalTs || state.apiBal[a.id]?.ts || 0;
   const ebExp = a.ebUid && a.ebValidUntil && a.ebValidUntil <= addDays(today(), 7);
-  const tagHTML = (a.ebUid && a.ebLastError) ? '<span class="tag err">revisar</span>'
+  const apiErr = (state.apiErrors || []).some(e => String(e).startsWith(a.name + ':'));
+  const tagHTML = (a.ebUid && a.ebLastError) || apiErr ? '<span class="tag err">revisar</span>'
     : ebExp ? '<span class="tag warn">renovar</span>'
     : (a.ebPending && !a.ebUid) ? '<span class="tag warn">conectar PSD2</span>'
-    : auto ? '<span class="tag ok">auto</span>'
+    : auto ? '<span class="live-tag" title="Se actualiza solo">' + (syncTs ? ago(syncTs) : 'en vivo') + '</span>'
     : '<span class="tag">' + esc(KIND_NAMES[a.kind] || '') + '</span>';
-  const fresh = auto && syncTs ? ' · ' + ago(syncTs) : '';
-  const sub = (a.ebPending && !a.ebUid) ? 'Autorizar en Enable Banking' : (a.ebUid && a.ebLastError) ? 'Error PSD2 · toca para ver' : (iban4 && !hasIbanInName) ? '•••• ' + iban4 + fresh : a.address ? a.address.slice(0, 6) + '…' + a.address.slice(-4) : n ? n + ' ' + (n === 1 ? 'activo' : 'activos') : lastTx ? 'Últ. mov. ' + fmtDate(lastTx, { day: 'numeric', month: 'short' }) : auto ? (syncTs ? 'Sync ' + ago(syncTs) : 'Sincronizado en vivo') : 'Saldo verificado';
+  const sub = (a.ebPending && !a.ebUid) ? 'Autorizar en Enable Banking' : (a.ebUid && a.ebLastError) ? 'Error PSD2 · toca para ver' : apiErr ? 'Sin conexión · último dato guardado' : (iban4 && !hasIbanInName) ? '•••• ' + iban4 : a.address ? a.address.slice(0, 6) + '…' + a.address.slice(-4) : n ? n + ' ' + (n === 1 ? 'activo' : 'activos') : lastTx ? 'Últ. mov. ' + fmtDate(lastTx, { day: 'numeric', month: 'short' }) : auto ? 'Sin activos' : 'Saldo manual';
+  return { v, ik, tagHTML, sub };
+}
+function accCard(a, rows) {
+  const { v, ik, tagHTML, sub } = accMeta(a, rows);
   return '<button type="button" class="acard k-' + a.kind + (ik ? ' inst-' + ik : '') + '" data-acc="' + a.id + '">'
-    + '<span class="top"><span class="acc-title"><i class="cat-dot k-' + a.kind + (ik ? ' inst-' + ik : '') + '"></i><span>' + esc(a.name) + '</span></span>' + tagHTML + '</span>'
+    + '<span class="top"><span class="acc-title">' + accAvatar(a, 'sm') + '<span>' + esc(a.name) + '</span></span>' + tagHTML + '</span>'
     + '<span class="acc-bottom"><span class="val">' + money(v, { d: 0 }) + '</span><span class="sub">' + esc(sub) + '</span></span></button>';
+}
+function accRow(a, rows) {
+  const { v, tagHTML, sub } = accMeta(a, rows);
+  return '<button type="button" class="acc-row" data-acc="' + a.id + '">' + accAvatar(a)
+    + '<span class="acc-row-main"><b>' + esc(a.name) + '</b><small>' + esc(sub) + '</small></span>'
+    + '<span class="acc-row-r"><strong>' + money(v, { d: 0 }) + '</strong>' + tagHTML + '</span></button>';
 }
 function derivCardHTML(d) {
   const col = d.riskLevel === 'danger' ? 'var(--down)' : d.riskLevel === 'warn' ? 'var(--warn)' : 'var(--up)';
@@ -171,19 +257,6 @@ function renderAIDrawer() {
     + '<form class="ai-composer" data-chat-form><input type="text" placeholder="Pregunta al Copiloto…" aria-label="Pregunta al Copiloto"><button class="btn primary small" type="submit">' + ico('send') + '</button></form>';
 }
 
-function renderAlertItemHTML(a) {
-  const lvl = a.lvl || 'info';
-  const actions = (a.actionLabel && a.actionAttr ? '<button type="button" class="chip" ' + a.actionAttr + '>' + esc(a.actionLabel) + '</button>' : '')
-    + (a.secondaryLabel && a.secondaryAttr ? '<button type="button" class="chip" ' + a.secondaryAttr + '>' + esc(a.secondaryLabel) + '</button>' : '');
-  return '<div class="alert-item is-' + esc(lvl) + '">'
-    + '<div class="alert-body"><b>' + esc(a.title || a.txt) + '</b>'
-    + (a.desc ? '<small>' + esc(a.desc) + '</small>' : '')
-    + (actions ? '<div class="alert-actions">' + actions + '</div>' : '')
-    + '</div>'
-    + '<button type="button" class="alert-dismiss" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button>'
-    + '</div>';
-}
-
 function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, extraHTML = '') {
   const maxBar = Math.max(1, mt.inc, mt.exp);
   const incW = mt.inc > 0 ? Math.max(4, Math.min(100, (mt.inc / maxBar) * 100)) : 0;
@@ -197,14 +270,17 @@ function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, 
     : (mt.exp > 0 ? '<span class="pill">Solo gastos</span>' : '<span class="pill">Sin datos</span>');
 
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]);
-  const topCats = cats.slice(0, 3);
+  const topCats = cats.slice(0, 3), restCat = sum(cats.slice(3).map(x => x[1]));
   const otrosVal = mt.byCat.otros || 0;
   const otrosBig = mt.exp > 0 && otrosVal > mt.exp * 0.30;
+  const catStack = mt.exp > 0 && topCats.length
+    ? '<div class="cat-stack" aria-hidden="true">' + topCats.map(([k, v]) => '<i style="width:' + (v / mt.exp * 100).toFixed(1) + '%;background:var(' + catById(k).color + ')"></i>').join('') + (restCat > 0 ? '<i style="width:' + (restCat / mt.exp * 100).toFixed(1) + '%;background:var(--panel3)"></i>' : '') + '</div>'
+    : '';
   const catsHTML = topCats.length
-    ? '<div class="flow-cats"><div class="label">En qué se ha ido</div>' + topCats.map(([k, v]) => {
+    ? '<div class="flow-cats"><div class="label">En qué se ha ido</div>' + catStack + topCats.map(([k, v]) => {
       const c = catById(k), p = mt.exp > 0 ? Math.round((v / mt.exp) * 100) : 0;
       return '<button type="button" class="flow-cat-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'>'
-        + '<span class="flow-cat-name"><i style="background:var(' + c.color + ')"></i><span>' + esc(c.name) + '</span></span>'
+        + '<span class="flow-cat-name">' + catAvatar(c, 'xs') + '<span>' + esc(c.name) + '</span></span>'
         + '<span class="flow-cat-val"><b>' + money(v, { d: 0 }) + '</b><small>' + p + '%</small></span>'
         + '</button>';
     }).join('')
@@ -215,13 +291,13 @@ function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, 
   const curM = monthKey(today());
   const nextM = monthAdd(m, 1);
   const canNext = nextM <= curM;
-  const upSlice = up.slice(0, isMobile ? 2 : 3);
+  const upSlice = up.slice(0, 2);
   const tag = isMobile ? 'section' : 'aside';
   const clsWrap = isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card';
 
   return '<' + tag + ' class="' + clsWrap + '">'
     + '<div class="module-title"><div class="flow-month-nav"><button type="button" class="flow-m-btn" data-flow-month="' + esc(prevM) + '" aria-label="Mes anterior">‹</button><b>Flujo de ' + esc(monthCap) + '</b>' + (canNext ? '<button type="button" class="flow-m-btn" data-flow-month="' + esc(nextM) + '" aria-label="Mes siguiente">›</button>' : '') + '</div>'
-    + '<div class="row">' + statusPill + '<button type="button" class="link-btn" data-act="flow-detail" data-id="' + esc(m) + '">Detalle ›</button></div></div>'
+    + '<div class="row">' + statusPill + '<button type="button" class="link-btn flow-chevron" data-act="flow-detail" data-id="' + esc(m) + '">Detalle' + ico('chevron') + '</button></div></div>'
     + '<div class="flow-dual">'
     + '<button type="button" class="flow-dual-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'in', cat: '' })) + '\'>'
     + '<div class="flow-dual-head"><span>Ingresos</span><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
@@ -236,8 +312,7 @@ function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, 
     + (prevMt.exp > 0 ? '<small class="faint"> · ' + MONTHS[+prevM.slice(5) - 1] + ': ' + money(prevMt.save, { sign: true, d: 0 }) + '</small>' : '') + '</div>'
     + catsHTML
     + extraHTML
-    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + '<button type="button" class="flow-foot-btn" data-act="flow-detail" data-id="' + esc(m) + '">Ver gráfico diario, reserva y previsión ›</button>'
+    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line">' + catAvatar(catById(x.cat), 'sm') + '<span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + ' · ' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
     + '</' + tag + '>';
 }
 
@@ -250,55 +325,24 @@ function vResumenDesktop() {
   const nw = netWorth(), inv = investmentSummary(), ds = derivSummary(), ser = netSeries(rangeDays()), pts = ser.pts;
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
-  const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), s = safeToSpend(), cash = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), derivEq = nw.parts.deriv || 0, al = alerts().slice(0, 4), up = upcoming(31).slice(0, 3);
+  const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), s = safeToSpend(), al = alerts(), up = upcoming(31).slice(0, 3);
   const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 6);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const assets = homeAssets(nw.rows), ders = derivRows();
   const monthWord = monthLong(m).split(' ')[0];
   const monthCap = monthWord.replace(/^./, c => c.toUpperCase());
   const yearNum = m.slice(0, 4);
-  const dersLbl = ders.length === 1 ? '1 derivado abierto' : ders.length + ' derivados abiertos';
-  const hasSpot = assets.length > 0 || Math.abs(inv.value) >= 1;
-  const hasDerivs = ders.length > 0 || Math.abs(derivEq) >= 1;
-  const hasInv = hasSpot || hasDerivs;
-  const derivVal = ds.equityEUR || derivEq || ds.totalMarginEUR;
-  const totRef = Math.max(1, Math.abs(cash) + (hasSpot ? Math.abs(inv.value) : 0) + (hasDerivs ? Math.abs(derivVal) : 0));
-  const cashPct = Math.max(0, Math.min(100, cash / totRef * 100));
-  const spotPct = hasSpot ? Math.max(2, Math.min(100, Math.abs(inv.value) / totRef * 100)) : 0;
-  const derivPct = hasDerivs ? Math.max(2, Math.min(100, Math.abs(derivVal) / totRef * 100)) : 0;
+  const hasInv = assets.length > 0 || Math.abs(inv.value) >= 1 || ders.length > 0 || Math.abs(nw.parts.deriv || 0) >= 1;
   const cush = cushion(), avgExp = avgMonthlyExpense();
-  const expRatio = mt.inc > 0 ? Math.min(100, Math.round(mt.exp / mt.inc * 100)) : (mt.exp > 0 ? 100 : 0);
 
-  const allocStrip = hasInv
-    ? '<div class="alloc-strip">'
-      + '<div class="alloc-track">'
-      + '<i style="width:' + cashPct.toFixed(1) + '%;background:var(--brand)"></i>'
-      + (hasSpot ? '<i style="width:' + spotPct.toFixed(1) + '%;background:var(--inv)"></i>' : '')
-      + (hasDerivs ? '<i style="width:' + derivPct.toFixed(1) + '%;background:var(--ai)"></i>' : '')
-      + '</div>'
-      + '<div class="alloc-items">'
-      + '<button type="button" class="alloc-item" data-go="cuentas"><i style="background:var(--brand)"></i><span>Liquidez</span><b>' + money(cash, { d: 0 }) + '</b><small>' + nf(nw.total ? cash / nw.total * 100 : 100, 0) + '\u00A0%</small></button>'
-      + (hasSpot ? '<button type="button" class="alloc-item" data-go="inversiones"><i style="background:var(--inv)"></i><span>Spot</span><b>' + money(inv.value, { d: 0 }) + '</b><small>' + nf(nw.total ? inv.value / nw.total * 100 : 0, 0) + '\u00A0%</small><small class="' + cls(inv.day) + '">(' + money(inv.day, { sign: true, d: 0 }) + ' hoy)</small></button>' : '')
-      + (hasDerivs ? '<button type="button" class="alloc-item" data-go="inversiones" data-inv-deriv="1"><i style="background:var(--ai)"></i><span>Derivados (' + ds.count + ')</span><b>' + money(derivVal, { d: 0 }) + '</b><small class="' + cls(ds.totalPnlEUR) + '">PyG ' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</small></button>' : '')
-      + '</div></div>'
-    : '';
-
-  const insight = (s.per > 0 ? 'Margen disponible de ' + money(s.per, { d: 0 }) + '/día' : 'Gasto acumulado ' + money(mt.exp, { d: 0 }))
-    + (cush != null ? ' · Colchón para ' + nf(cush, 1) + ' meses' : avgExp ? ' · Media mensual ' + money(avgExp, { d: 0 }) : '');
-
+  const assetRows = assets.slice(0, 6).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '">' + assetAvatar(x.asset, x.eur < 0, 'sm') + '<span class="asset-main"><b>' + esc(x.eur < 0 ? 'Préstamo ' + x.asset : (state.assets[x.asset]?.name || x.asset)) + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null && x.eur >= 0 ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('');
   const colExtra = hasInv
-    ? '<section class="panel span6 home-col-extra"><div class="module-title"><b>Cartera y derivados</b><button type="button" class="link-btn" data-go="inversiones">Mercados</button></div>'
-      + (ders.length ? '<div class="callout ' + (ds.atRiskCount ? 'err' : 'ok') + ' deriv-banner"><b>' + dersLbl + ' (' + money(derivVal, { d: 0 }) + '):</b> margen ' + money(ds.totalMarginEUR, { d: 0 }) + ' · PyG ' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + (ds.minLiqDist != null ? ' · liq.\u00A0' + nf(ds.minLiqDist, 1) + '\u00A0%' : '') + '</div>' : '')
-      + (assets.length ? '<div class="home-assets-list">' + assets.slice(0, 6).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '"><span class="cat-dot" style="background:' + assetColor(x.asset) + '"></span><span class="asset-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + '</b><small>' + nf(x.qty, x.qty < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('') + '</div>' : '')
-      + '</section>'
+    ? '<div class="span6 home-col-extra col-stack">' + moneySplitHTML(nw, inv, ds)
+      + (assets.length ? '<section class="panel"><div class="module-title"><b>Tus activos</b><button type="button" class="link-btn" data-go="inversiones">Mercados</button></div>' + assetRows + '</section>' : '')
+      + '</div>'
     : '<section class="panel span6 home-col-extra"><div class="module-title"><b>Gastos de ' + monthWord + '</b><button type="button" class="link-btn" data-go="movimientos">Detalle</button></div>'
       + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver el desglose por categorías.'))
       + '<div class="panel-foot">' + svgCompare(m) + '</div></section>';
-
-  const flowExtraDesktop = al.length
-    ? '<div class="flow-extra"><div class="label">Avisos (' + al.length + ')</div>' + al.map(renderAlertItemHTML).join('') + '</div>'
-    : '';
-  const chartH = hasInv ? 185 : 156;
 
   return head(monthCap + ' <span class="title-year">' + yearNum + '</span>', '', btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
     + '<div class="grid">'
@@ -306,14 +350,13 @@ function vResumenDesktop() {
     + '<div class="hero-top"><div class="position-eyebrow"><span>Patrimonio neto</span><span class="faint">· ' + fmtDate(today(), { day: 'numeric', month: 'short' }) + '</span></div>'
     + '<div class="hero-controls">' + rangeBtns() + '</div></div>'
     + '<div class="hero-val-row"><div class="position-value" data-live-nw>' + moneyBig(nw.total) + '</div>'
-    + (chg == null ? '<span class="pill">Base inicial</span>' : '<span class="pill ' + cls(chg) + '">' + money(chg, { sign: true, d: 0 }) + ' ' + RANGE_TXT[range] + '</span>')
+    + (chg == null ? '' : '<span class="pill ' + cls(chg) + '">' + money(chg, { sign: true, d: 0 }) + ' ' + RANGE_TXT[range] + '</span>')
     + '</div>'
-    + '<p class="hero-insight">' + insight + '</p>'
-    + allocStrip
-    + '<div class="position-chart">' + svgLine(pts, { id: 'nw', h: chartH }) + '</div>'
+    + '<div class="position-chart">' + svgLine(pts, { id: 'nw', h: 200 }) + '</div>'
     + '<div class="panel-foot">' + changeGridHTML('div') + '</div>'
     + '</section>'
-    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, false, flowExtraDesktop)
+    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, false)
+    + (al.length ? '<div class="span12">' + alertsHTML(al, 4) + '</div>' : '')
     + '<section class="panel span6 home-col-tx"><div class="module-title"><b>Movimientos recientes</b><button type="button" class="link-btn" data-go="movimientos">Ver todos</button></div>'
     + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto bancario.'))
     + '</section>'
@@ -419,7 +462,7 @@ function renderRadarPanel(compact = false) {
         : '';
       return '<div class="radar-item">'
         + '<button type="button" class="radar-row" data-select-sym="' + esc(x.symbol) + '">'
-        + '<span class="cat-dot" style="background:' + assetColor(x.symbol) + '"></span>'
+        + assetAvatar(x.symbol, false, 'sm')
         + '<span class="radar-main"><b>' + esc(x.symbol) + tag + '</b>' + (x.name && x.name !== x.symbol ? '<small>' + esc(x.name) + '</small>' : '') + '</span>'
         + '<span class="radar-bar-wrap"><i class="radar-bar ' + (ch >= 0 ? 'up' : 'down') + '" style="width:' + barW.toFixed(0) + '%"></i></span>'
         + '<span class="radar-vals"><b>' + x.priceTxt + '</b><small class="' + cls(ch) + '">' + (ch != null ? pct(ch) : '—') + '</small></span>'
@@ -440,7 +483,7 @@ function marketChartDeck(sym) {
   const tvMapped = chartMode === 'tv' && (TV_EMBED_MAP[String(sym || '').toUpperCase()] || TV_EMBED_MAP[String(state.assets[sym]?.yahoo || '').toUpperCase()]);
   return '<section class="panel">'
     + '<div class="chart-toolbar">'
-    + '<div class="deck-asset"><span class="cat-dot lg" style="background:' + assetColor(sym) + '"></span><div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b><span class="faint">' + esc(sym) + '</span></div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
+    + '<div class="deck-asset">' + assetAvatar(sym) + '<div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b>' + ((state.assets[sym]?.name || sym) !== sym ? '<span class="faint">' + esc(sym) + '</span>' : '') + '</div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
     + '<div class="row"><div class="seg"><button type="button" data-chartmode="candles" aria-pressed="' + (chartMode === 'candles') + '">' + ico('candles') + 'Velas</button><button type="button" data-chartmode="tv" aria-pressed="' + (chartMode === 'tv') + '">TradingView</button><button type="button" data-chartmode="portfolio" aria-pressed="' + (chartMode === 'portfolio') + '">Cartera</button></div>'
     + (narrow() ? '' : btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small')) + '</div></div>'
     + (chartMode === 'tv'
@@ -543,7 +586,7 @@ function renderDerivsView(ctx, isMobile = false) {
   const scenPanel = '<section class="panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>Simulador de escenario</b><b id="pv-derivShock" class="' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
     + '<p class="note mt-0">Mueve el mercado y comprueba tu patrimonio y liquidaciones (sin contar doble tu Spot Margin).</p>'
     + '<input type="range" class="deriv-shock-slider" min="-60" max="150" step="5" value="' + marketShock + '" data-deriv-shock="1">'
-    + '<div class="row my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
+    + '<div class="deriv-scen-chips my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
     + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Incluir escalera del Plan</span></label>' : '')
     + renderDerivScenarioOutHTML(ctx)
     + '</section>';
@@ -590,8 +633,8 @@ function vInvDesktop() {
   } else {
     tabBody = '<div class="grid"><section class="panel span7"><div class="module-title"><b>Posiciones en cartera (' + list.length + ')</b><span class="faint">' + (coverage >= 80 ? 'Coste FIFO ' + nf(coverage, 0) + '% · ' + money(gain, { sign: true, d: 0 }) : 'Coste parcial') + '</span></div>'
       + (list.length ? list.map(holdingRow).join('') : compactEmpty('Cartera spot vacía', 'Importa un CSV o conecta un exchange.', btn('Importar', 'data-act="import"', 'small')))
-      + '</section><section class="panel span5"><div class="module-title"><b>Exposición por activo</b></div>'
-      + (dn.length ? '<div class="donutwrap">' + donut(dn, { id: 'inv', label: 'cartera', total: pm.total }) + '<div>' + dn.map(([k, v, col, n]) => '<div class="exposure-row"><i style="background:' + col + '"></i><span>' + esc(n) + '</span><b>' + nf(pm.total ? v / pm.total * 100 : 0, 1) + '\u00A0%</b></div>').join('') + '</div></div>' : compactEmpty('Sin exposición', 'Añade activos para ver la distribución.'))
+      + '</section><section class="panel span5"><div class="module-title"><b>Exposición por activo</b><span class="faint">sin restar préstamos</span></div>'
+      + (dn.length ? '<div class="donutwrap">' + donut(dn, { id: 'inv', label: 'expuesto', total: pm.total }) + '<div>' + dn.map(([k, v, col, n]) => '<div class="exposure-row"><i style="background:' + col + '"></i><span>' + esc(n) + '</span><b>' + nf(pm.total ? v / pm.total * 100 : 0, 1) + '\u00A0%</b></div>').join('') + '</div></div>' : compactEmpty('Sin exposición', 'Añade activos para ver la distribución.'))
       + '</section></div>';
   }
 
@@ -660,7 +703,7 @@ function vMovsDesktop() {
     + '</section>'
     + '<aside class="panel span4"><div class="module-title"><b>Por categoría</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>'
     + (cats.length ? cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, exp, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">Sin gastos.</p>')
-    + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line"><span class="cat-dot" style="background:var(' + rc.color + ')"></span><span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
+    + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
     + '<section class="panel span12"><div class="mov-filter-bar"><div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio, persona, concepto…" aria-label="Buscar"></div>'
     + (state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mov-acc-sel"><option value="">Todas las cuentas</option>' + state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
     + '<div class="seg">' + tseg.map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
@@ -702,7 +745,7 @@ function vAccountDetail(accId) {
       ? '<div class="callout info mt-12">Excel eliminado. Autoriza tu cuenta en Enable Banking para sincronizar saldo y movimientos en vivo. ' + btn(isSan ? 'Autorizar Santander ahora' : 'Autorizar banco', isSan ? 'data-act="eb-quick-santander"' : 'data-act="bank-connect"', 'primary small') + '</div>'
       : '';
 
-  return head(esc(a.name), (KIND_NAMES[a.kind] || 'Cuenta') + (a.iban ? ' · ' + esc(a.iban) : '') + (a.address ? ' · ' + esc(a.address.slice(0, 10) + '…' + a.address.slice(-6)) : ''), acts)
+  return head(esc(a.name), (KIND_NAMES[a.kind] || 'Cuenta') + (a.iban ? ' · •••• ' + esc(a.iban.slice(-4)) : '') + (a.address ? ' · ' + esc(a.address.slice(0, 10) + '…' + a.address.slice(-6)) : ''), acts)
     + '<div class="grid">'
     + '<section class="panel span4"><div class="position-eyebrow">Saldo en cuenta</div><div class="position-value">' + moneyBig(valAcc) + '</div><div class="position-status">' + (a.ebUid ? '<span class="tag ok">Open Banking PSD2</span>' : state.apiBal[a.id] ? '<span class="tag ok">Sincronización API</span>' : '<span class="tag">Manual / Importada</span>') + (apiSyncTs ? ' <small class="faint">' + fmtDate(new Date(apiSyncTs).toISOString().slice(0, 10)) + '</small>' : '') + '</div>'
     + ebErr + ebWarn + ebExcelCallout
@@ -744,10 +787,15 @@ function vGoalsDesktop() {
     + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + pa.id + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + pa.id + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')
     + '</section>'
     + '<section class="panel span6"><div class="module-title"><b>Presupuestos de ' + monthLong(m).split(' ')[0] + '</b><span class="faint">Media 3 meses</span></div><div class="list">'
-    + CATS.filter(c => c.kind === 'expense').map(c => {
-      const lim = state.budgets[c.id] || 0, g = mt.byCat[c.id] || 0, pp = lim ? g / lim * 100 : 0;
-      return '<div class="budget-row"><div class="budget-info"><div class="budget-top"><span class="budget-name"><i class="cat-dot" style="background:var(' + c.color + ')"></i>' + esc(c.name) + '</span><small class="faint num">' + nf(g, 0) + (lim ? ' / ' + nf(lim, 0) : '') + ' € · media ' + nf(avg[c.id] || 0, 0) + '</small></div>' + (lim ? '<div class="bar"><i style="width:' + Math.min(100, pp) + '%;background:' + (pp > 100 ? 'var(--down)' : pp > 85 ? 'var(--warn)' : 'var(--up)') + '"></i></div>' : '') + '</div><input type="number" min="0" step="5" data-budget="' + c.id + '" value="' + (lim || '') + '" placeholder="Sin límite" aria-label="Límite de ' + esc(c.name) + '"></div>';
-    }).join('') + '</div></section></div>';
+    + (() => {
+      const row = c => {
+        const lim = state.budgets[c.id] || 0, g = mt.byCat[c.id] || 0, pp = lim ? g / lim * 100 : 0;
+        return '<div class="budget-row"><div class="budget-info"><div class="budget-top">' + catAvatar(c, 'sm') + '<span class="budget-txt"><span class="budget-name">' + esc(c.name) + '</span><small class="faint num">' + nf(g, 0) + (lim ? ' de ' + nf(lim, 0) : '') + ' € · media ' + nf(avg[c.id] || 0, 0) + ' €</small></span></div>' + (lim ? '<div class="bar"><i style="width:' + Math.min(100, pp) + '%;background:' + (pp > 100 ? 'var(--down)' : pp > 85 ? 'var(--warn)' : 'var(--up)') + '"></i></div>' : '') + '</div><input type="number" min="0" step="5" data-budget="' + c.id + '" value="' + (lim || '') + '" placeholder="Sin límite" aria-label="Límite de ' + esc(c.name) + '"></div>';
+      };
+      const exp = CATS.filter(c => c.kind === 'expense'), used = c => state.budgets[c.id] || mt.byCat[c.id] || (avg[c.id] || 0) >= 1;
+      const main = exp.filter(used).sort((a, b) => (state.budgets[b.id] ? 1 : 0) - (state.budgets[a.id] ? 1 : 0) || (mt.byCat[b.id] || avg[b.id] || 0) - (mt.byCat[a.id] || avg[a.id] || 0)), rest = exp.filter(c => !used(c));
+      return main.map(row).join('') + (rest.length ? '<details class="budget-more"><summary>Otras categorías (' + rest.length + ')</summary>' + rest.map(row).join('') + '</details>' : '');
+    })() + '</div></section></div>';
 }
 
 // ===== 6. Impuestos España =====

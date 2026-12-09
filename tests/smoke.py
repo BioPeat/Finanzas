@@ -244,6 +244,8 @@ async def browser_checks():
         await pg2.evaluate("document.querySelector('.flow-card [data-act=\"flow-detail\"]').click()"); await pg2.wait_for_timeout(150)
         ok('Flujo del mes abre modal de detalle') if await pg2.evaluate("$('modal').open && /Flujo de/i.test($('modal-title').textContent)") else fail('Modal Flujo del mes no abrió')
         await pg2.evaluate("$('modal').close()")
+        r_cl = await pg2.evaluate("({split:!!document.querySelector('.split-card'),av:document.querySelectorAll('.item .av').length,vacia:document.body.innerText.includes('Sin base'),h1:[...document.querySelectorAll('.head.same-title h1')].every(h=>h.offsetParent===null)})")
+        ok('Inicio móvil Claridad: reparto del dinero, avatares y sin celdas vacías') if r_cl['split'] and r_cl['av'] > 0 and not r_cl['vacia'] and r_cl['h1'] else fail('Diseño Claridad: ' + str(r_cl))
         await ctx2.close()
 
         sync_opts['fail_primary'] = True
@@ -310,6 +312,8 @@ async def browser_checks():
           return hasObj&&domOk;
         })()""")
         ok('Avisos muestran título claro y botones de acción') if alert_ui_ok else fail('Avisos accionables fallaron')
+        al_ok = await ev("alertGroups([{id:'a',lvl:'err',txt:'Conexión: Kraken: bloqueo SSL (HTTP 526). Detalle.'},{id:'b',lvl:'err',txt:'Conexión: Kraken Futures: bloqueo SSL (HTTP 526). Detalle.'}]).length===1")
+        ok('Avisos repetidos de varias cuentas se agrupan en uno') if al_ok else fail('Agrupación de avisos falló')
         deriv_dedup_ok = await ev("""(()=>{
           const snap=JSON.stringify(state);
           const basePureSpot=computeDerivScenario(buildPortfolioContext(),-20,false).pureSpotEur;

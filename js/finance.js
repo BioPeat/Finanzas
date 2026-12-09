@@ -2,13 +2,13 @@
 "use strict";
 
 const CATS = [
-  ['nomina', 'Nómina', 'income', '--c1'], ['ingresos', 'Otros ingresos', 'income', '--c5'], ['bizum_in', 'Bizum recibido', 'income', '--c8'],
-  ['super', 'Supermercado', 'expense', '--c5'], ['restaurantes', 'Restaurantes y bares', 'expense', '--c2'], ['transporte', 'Transporte', 'expense', '--c3'],
-  ['movilidad', 'Movilidad compartida', 'expense', '--c8'], ['combustible', 'Combustible', 'expense', '--c7'], ['compras', 'Compras online', 'expense', '--c6'],
-  ['salud', 'Salud y farmacia', 'expense', '--c4'], ['deporte', 'Deporte', 'expense', '--c1'], ['cuidado', 'Cuidado personal', 'expense', '--c4'],
-  ['ocio', 'Ocio y eventos', 'expense', '--c2'], ['suscripciones', 'Suscripciones', 'expense', '--c6'], ['hogar', 'Hogar y facturas', 'expense', '--c3'],
-  ['bizum_out', 'Bizum enviado', 'expense', '--c7'], ['efectivo', 'Efectivo', 'expense', '--c5'], ['comisiones', 'Comisiones', 'expense', '--c7'],
-  ['otros', 'Otros gastos', 'expense', '--c3'], ['inversion', 'Inversión (a exchanges o brokers)', 'internal', '--c1'], ['interno', 'Entre tus cuentas', 'internal', '--c3']
+  ['nomina', 'Nómina', 'income', '--k-nomina'], ['ingresos', 'Otros ingresos', 'income', '--k-ingresos'], ['bizum_in', 'Bizum recibido', 'income', '--k-bizum_in'],
+  ['super', 'Supermercado', 'expense', '--k-super'], ['restaurantes', 'Restaurantes y bares', 'expense', '--k-restaurantes'], ['transporte', 'Transporte', 'expense', '--k-transporte'],
+  ['movilidad', 'Movilidad compartida', 'expense', '--k-movilidad'], ['combustible', 'Combustible', 'expense', '--k-combustible'], ['compras', 'Compras online', 'expense', '--k-compras'],
+  ['salud', 'Salud y farmacia', 'expense', '--k-salud'], ['deporte', 'Deporte', 'expense', '--k-deporte'], ['cuidado', 'Cuidado personal', 'expense', '--k-cuidado'],
+  ['ocio', 'Ocio y eventos', 'expense', '--k-ocio'], ['suscripciones', 'Suscripciones', 'expense', '--k-suscripciones'], ['hogar', 'Hogar y facturas', 'expense', '--k-hogar'],
+  ['bizum_out', 'Bizum enviado', 'expense', '--k-bizum_out'], ['efectivo', 'Efectivo', 'expense', '--k-efectivo'], ['comisiones', 'Comisiones', 'expense', '--k-comisiones'],
+  ['otros', 'Otros gastos', 'expense', '--k-otros'], ['inversion', 'Inversión (a exchanges o brokers)', 'internal', '--k-inversion'], ['interno', 'Entre tus cuentas', 'internal', '--k-interno']
 ].map(([id, name, kind, color]) => ({ id, name, kind, color }));
 
 const catById = id => CATS.find(c => c.id === id) || CATS.find(c => c.id === 'otros');

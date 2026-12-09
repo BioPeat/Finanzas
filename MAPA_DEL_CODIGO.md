@@ -16,35 +16,35 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `toDate(v, dmy = true)` · js/state.js:48
 - `download(name, text, type = 'application/json')` · js/state.js:61
 - `copyText(t, msg = 'Copiado')` · js/state.js:65
-- `defaults()` · js/state.js:117
-- `load()` · js/state.js:140
-- `migrate(o)` · js/state.js:145
-- `autoBackup(force = false)` · js/state.js:161
-- `backupInfo()` · js/state.js:176
-- `restoreAutomaticBackup()` · js/state.js:177
-- `save(sync = true)` · js/state.js:187
-- `stampChanges(before)` · js/state.js:192
-- `change(fn, msg)` · js/state.js:208
-- `undo()` · js/state.js:215
-- `toast(text, canUndo = false)` · js/state.js:224
-### Sincronización cifrada entre dispositivos · línea 229
-- `b64u(b)` · js/state.js:230
-- `syncKey()` · js/state.js:232
-- `syncId()` · js/state.js:233
-- `syncPayload()` · js/state.js:234
-- `encrypt(obj)` · js/state.js:235
-- `decrypt(s)` · js/state.js:241
-- `mergeStates(local, remote)` · js/state.js:246
-- `scheduleSync(ms = 1500)` · js/state.js:277
-- `syncNow(manual = false)` · js/state.js:278
-- `ago(t)` · js/state.js:333
-- `paintSync()` · js/state.js:334
-- `pairLink()` · js/state.js:347
-- `readPair()` · js/state.js:353
-- `instKey(a)` · js/state.js:384
-- `assetColor(sym)` · js/state.js:393
-- `catInitials(c)` · js/state.js:399
-- `initials(s)` · js/state.js:403
+- `defaults()` · js/state.js:136
+- `load()` · js/state.js:159
+- `migrate(o)` · js/state.js:164
+- `autoBackup(force = false)` · js/state.js:180
+- `backupInfo()` · js/state.js:195
+- `restoreAutomaticBackup()` · js/state.js:196
+- `save(sync = true)` · js/state.js:206
+- `stampChanges(before)` · js/state.js:211
+- `change(fn, msg)` · js/state.js:227
+- `undo()` · js/state.js:234
+- `toast(text, canUndo = false)` · js/state.js:243
+### Sincronización cifrada entre dispositivos · línea 248
+- `b64u(b)` · js/state.js:249
+- `syncKey()` · js/state.js:251
+- `syncId()` · js/state.js:252
+- `syncPayload()` · js/state.js:253
+- `encrypt(obj)` · js/state.js:254
+- `decrypt(s)` · js/state.js:260
+- `mergeStates(local, remote)` · js/state.js:265
+- `scheduleSync(ms = 1500)` · js/state.js:296
+- `syncNow(manual = false)` · js/state.js:297
+- `ago(t)` · js/state.js:352
+- `paintSync()` · js/state.js:353
+- `pairLink()` · js/state.js:366
+- `readPair()` · js/state.js:372
+- `instKey(a)` · js/state.js:403
+- `assetColor(sym)` · js/state.js:412
+- `catInitials(c)` · js/state.js:418
+- `initials(s)` · js/state.js:422
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
@@ -233,77 +233,87 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 ## js/ai.js
 ### Copiloto de IA: Chat conversacional (Gemini / Local), análisis, categorización y extracción · línea 1
 - `renderMarkdown(md)` · js/ai.js:4
-- `portfolioMetricsFromPayload(rows)` · js/ai.js:36
-- `aiPayload(kind)` · js/ai.js:41
-- `aiContext()` · js/ai.js:60
-- `localAdvice(kind)` · js/ai.js:62
-- `localChatReply(q)` · js/ai.js:94
-- `getActiveChat()` · js/ai.js:155
-- `isPoisonedFallbackMsg(m)` · js/ai.js:166
-- `sendChatMessage(text, opts = {})` · js/ai.js:171
-- `runAI(kind)` · js/ai.js:205
-- `parseJSONSafe(text)` · js/ai.js:223
-- `aiCategorizeUnknowns()` · js/ai.js:229
-- `aiParseImport(payload)` · js/ai.js:260
+- `portfolioMetricsFromPayload(rows)` · js/ai.js:37
+- `aiPayload(kind)` · js/ai.js:42
+- `aiContext()` · js/ai.js:61
+- `localAdvice(kind)` · js/ai.js:63
+- `localChatReply(q)` · js/ai.js:95
+- `getActiveChat()` · js/ai.js:156
+- `isPoisonedFallbackMsg(m)` · js/ai.js:167
+- `sendChatMessage(text, opts = {})` · js/ai.js:172
+- `runAI(kind)` · js/ai.js:207
+- `parseJSONSafe(text)` · js/ai.js:225
+- `aiCategorizeUnknowns()` · js/ai.js:231
+- `aiParseImport(payload)` · js/ai.js:262
 
 ## js/views-desktop.js
 ### Vistas de Escritorio (Editorial Ledger) y componentes compartidos · línea 1
 - `head(title, sub, actions = '')` · js/views-desktop.js:5
-- `compactEmpty(title, text, action = '')` · js/views-desktop.js:8
-- `changeCell(days, label)` · js/views-desktop.js:11
-- `changeGridHTML(tag = 'div', attrs = '')` · js/views-desktop.js:15
-- `accountLine(a, rows)` · js/views-desktop.js:40
-- `homeAssets(rows)` · js/views-desktop.js:44
-- `txItem(t)` · js/views-desktop.js:52
-- `catRow(k, v, max, total, attrs)` · js/views-desktop.js:62
-- `goalRow(g)` · js/views-desktop.js:70
-- `holdingRow(x)` · js/views-desktop.js:75
-- `accCard(a, rows)` · js/views-desktop.js:83
-- `derivCardHTML(d)` · js/views-desktop.js:101
-- `opsTable(ops, hideAcc = false)` · js/views-desktop.js:126
-- `invDonut(list)` · js/views-desktop.js:131
-- `workerInfoHTML(i)` · js/views-desktop.js:136
-- `onboarding()` · js/views-desktop.js:144
-- `renderDesktopTopbar()` · js/views-desktop.js:153
-- `renderAIMsgHTML(m, idx)` · js/views-desktop.js:155
-- `renderAIDrawer()` · js/views-desktop.js:164
-- `renderAlertItemHTML(a)` · js/views-desktop.js:174
-- `renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobil)` · js/views-desktop.js:187
-### 1. Inicio Escritorio (Editorial Ledger) · línea 244
-- `vResumenDesktop()` · js/views-desktop.js:245
-### 2. Terminal de Mercados, Velas en directo y Derivados (Escritorio) · línea 324
-- `buildPortfolioContext()` · js/views-desktop.js:325
-- `portfolioMetrics(list, total)` · js/views-desktop.js:336
-- `watchlistSymbols(list)` · js/views-desktop.js:342
-- `renderRadarPanel(compact = false)` · js/views-desktop.js:346
-- `marketChartDeck(sym)` · js/views-desktop.js:435
-- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:459
-- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:509
-- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:521
-- `vInvDesktop()` · js/views-desktop.js:554
-### 3. Movimientos (Escritorio) · línea 619
-- `filtered()` · js/views-desktop.js:620
-- `vMovsDesktop()` · js/views-desktop.js:625
-### 4. Cuentas y Detalle de Cuenta · línea 674
-- `vAccountDetail(accId)` · js/views-desktop.js:675
-- `vCuentasDesktop()` · js/views-desktop.js:718
-### 5. Presupuestos y Alertas de precio · línea 735
-- `vGoalsDesktop()` · js/views-desktop.js:736
-### 6. Impuestos España · línea 753
-- `vTax()` · js/views-desktop.js:754
-### 7. Copiloto Studio (Escritorio) · línea 779
-- `vCopilotDesktop()` · js/views-desktop.js:780
-### 8. Ajustes · línea 801
-- `vAjustes()` · js/views-desktop.js:803
-- `vMasDesktop()` · js/views-desktop.js:830
+- `compactEmpty(title, text, action = '')` · js/views-desktop.js:11
+### Avatares, reparto del dinero y avisos agrupados (diseño «Claridad») · línea 14
+- `catAvatar(c, size = '')` · js/views-desktop.js:16
+- `accHue(a)` · js/views-desktop.js:19
+- `accAvatar(a, size = '')` · js/views-desktop.js:25
+- `assetAvatar(sym, debt = false, size = '')` · js/views-desktop.js:30
+- `riskTone(dist)` · js/views-desktop.js:34
+- `moneySplitHTML(nw, inv, ds)` · js/views-desktop.js:35
+- `alertGroups(list)` · js/views-desktop.js:51
+- `alertsHTML(list, max = 3)` · js/views-desktop.js:70
+- `changeCell(days, label)` · js/views-desktop.js:83
+- `changeGridHTML(tag = 'div', attrs = '')` · js/views-desktop.js:88
+- `accountLine(a, rows)` · js/views-desktop.js:116
+- `homeAssets(rows)` · js/views-desktop.js:120
+- `txItem(t)` · js/views-desktop.js:128
+- `catRow(k, v, max, total, attrs)` · js/views-desktop.js:138
+- `goalRow(g)` · js/views-desktop.js:146
+- `holdingRow(x)` · js/views-desktop.js:151
+- `accMeta(a, rows)` · js/views-desktop.js:159
+- `accCard(a, rows)` · js/views-desktop.js:175
+- `accRow(a, rows)` · js/views-desktop.js:181
+- `derivCardHTML(d)` · js/views-desktop.js:187
+- `opsTable(ops, hideAcc = false)` · js/views-desktop.js:212
+- `invDonut(list)` · js/views-desktop.js:217
+- `workerInfoHTML(i)` · js/views-desktop.js:222
+- `onboarding()` · js/views-desktop.js:230
+- `renderDesktopTopbar()` · js/views-desktop.js:239
+- `renderAIMsgHTML(m, idx)` · js/views-desktop.js:241
+- `renderAIDrawer()` · js/views-desktop.js:250
+- `renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobil)` · js/views-desktop.js:260
+### 1. Inicio Escritorio (Editorial Ledger) · línea 319
+- `vResumenDesktop()` · js/views-desktop.js:320
+### 2. Terminal de Mercados, Velas en directo y Derivados (Escritorio) · línea 367
+- `buildPortfolioContext()` · js/views-desktop.js:368
+- `portfolioMetrics(list, total)` · js/views-desktop.js:379
+- `watchlistSymbols(list)` · js/views-desktop.js:385
+- `renderRadarPanel(compact = false)` · js/views-desktop.js:389
+- `marketChartDeck(sym)` · js/views-desktop.js:478
+- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:502
+- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:552
+- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:564
+- `vInvDesktop()` · js/views-desktop.js:597
+### 3. Movimientos (Escritorio) · línea 662
+- `filtered()` · js/views-desktop.js:663
+- `vMovsDesktop()` · js/views-desktop.js:668
+### 4. Cuentas y Detalle de Cuenta · línea 717
+- `vAccountDetail(accId)` · js/views-desktop.js:718
+- `vCuentasDesktop()` · js/views-desktop.js:761
+### 5. Presupuestos y Alertas de precio · línea 778
+- `vGoalsDesktop()` · js/views-desktop.js:779
+### 6. Impuestos España · línea 801
+- `vTax()` · js/views-desktop.js:802
+### 7. Copiloto Studio (Escritorio) · línea 827
+- `vCopilotDesktop()` · js/views-desktop.js:828
+### 8. Ajustes · línea 849
+- `vAjustes()` · js/views-desktop.js:851
+- `vMasDesktop()` · js/views-desktop.js:878
 
 ## js/views-mobile.js
 ### Vistas Móviles (Editorial Táctil) · línea 1
 - `vResumenMobile()` · js/views-mobile.js:4
-- `vInvMobile()` · js/views-mobile.js:68
-- `vMovsMobile()` · js/views-mobile.js:99
-- `vCuentasMobile()` · js/views-mobile.js:141
-- `vCopilotMobile()` · js/views-mobile.js:153
+- `vInvMobile()` · js/views-mobile.js:36
+- `vMovsMobile()` · js/views-mobile.js:67
+- `vCuentasMobile()` · js/views-mobile.js:109
+- `vCopilotMobile()` · js/views-mobile.js:126
 
 ## js/app.js
 ### Navegación, ventanas modales, acciones, gestos y arranque · línea 1

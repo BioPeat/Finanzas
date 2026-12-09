@@ -114,7 +114,7 @@ function renderNav() {
 function render() {
   const th = state.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : state.settings.theme;
   document.documentElement.dataset.theme = th;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f6f5f1' : '#09090b');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
   document.body.classList.toggle('hide-amounts', !!state.settings.hide);
   document.body.dataset.view = view;
   renderNav();
@@ -155,7 +155,7 @@ function editTx(id) {
   const t = state.tx.find(x => x.id === id); if (!t) return quickAdd();
   const mer = merchantOf(t.desc), same = state.tx.filter(x => merchantOf(x.desc) === mer).length;
   modal(esc(mer), '<div class="big ' + (t.amount > 0 ? 'up' : '') + ' mb-10">' + money(t.amount, { sign: true }) + '</div><p class="muted m-0">' + fmtDate(t.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + esc(accName(t.acc)) + '</p><p class="faint mt-4 mb-12">' + esc(t.desc) + '</p>'
-    + '<div class="label mt-0">Categoría</div><div class="catgrid" id="tx-cats">' + CATS.map(c => '<button type="button" class="chip" data-pick="' + c.id + '" aria-pressed="' + (c.id === t.cat) + '"><i style="background:var(' + c.color + ')"></i>' + esc(c.name) + '</button>').join('') + '</div><input type="hidden" id="tx-cat" value="' + t.cat + '">'
+    + '<div class="label mt-0">Categoría</div><div class="catgrid" id="tx-cats">' + CATS.map(c => '<button type="button" class="chip" data-pick="' + c.id + '" aria-pressed="' + (c.id === t.cat) + '">' + catAvatar(c, 'xs') + esc(c.name) + '</button>').join('') + '</div><input type="hidden" id="tx-cat" value="' + t.cat + '">'
     + (same > 1 ? '<label class="row mt-12"><input type="checkbox" id="tx-all" checked> Aplicar a los ' + same + ' movimientos de «' + esc(mer) + '» y a los futuros</label>' : '')
     + '<label class="f mt-12">Nota<input type="text" id="tx-note" value="' + esc(t.note || '') + '" placeholder="Opcional"></label>'
     + '<details class="mt-12"><summary>Editar importe, fecha o concepto</summary><div class="form mt-10"><label class="f">Importe (€)<input type="number" step="any" id="tx-amt" value="' + t.amount + '"></label><label class="f">Fecha<input type="date" id="tx-date" value="' + t.date.slice(0, 10) + '"></label><label class="f wide">Concepto<input type="text" id="tx-desc" value="' + esc(t.desc) + '"></label></div></details>'
@@ -173,7 +173,7 @@ function quickAdd() {
   const tabs = '<div class="quick' + (accs.length >= 2 ? ' cols-3' : '') + '"><button type="button" data-qtype="out" aria-pressed="' + (qType === 'out') + '">' + ico('coin') + 'Gasto</button><button type="button" data-qtype="in" aria-pressed="' + (qType === 'in') + '">' + ico('trend') + 'Ingreso</button>' + (accs.length >= 2 ? '<button type="button" data-qtype="xfer" aria-pressed="' + (qType === 'xfer') + '">' + ico('repeat') + 'Traspaso</button>' : '') + '</div>';
   const catFields = qType === 'xfer'
     ? '<div class="form mt-12"><label class="f">Cuenta origen<select id="q-acc">' + accs.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('') + '</select></label><label class="f">Cuenta destino<select id="q-acc-to">' + accs.map((a, i) => '<option value="' + a.id + '"' + (i === 1 ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select></label><label class="f wide">Fecha<input type="date" id="q-date" value="' + today() + '"></label></div>'
-    : '<div class="label">Categoría</div><div class="quick-cats">' + suggested.map(id => { const c = catById(id); return '<button type="button" class="quick-cat" data-qcat="' + c.id + '" aria-pressed="' + (c.id === selected) + '"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(' + c.color + ');margin-right:6px"></i>' + esc(c.name) + '</button>'; }).join('') + '</div>'
+    : '<div class="label">Categoría</div><div class="quick-cats">' + suggested.map(id => { const c = catById(id); return '<button type="button" class="quick-cat" data-qcat="' + c.id + '" aria-pressed="' + (c.id === selected) + '">' + catAvatar(c, 'xs') + esc(c.name) + '</button>'; }).join('') + '</div>'
       + '<label class="f mt-8">Todas las categorías<select id="q-cat">' + cats.map(c => '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>'
       + '<div class="form mt-12"><label class="f">Fecha<input type="date" id="q-date" value="' + today() + '"></label><label class="f">Cuenta<select id="q-acc">' + accs.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('') + '<option value="__cash">' + (accs.some(a => a.kind === 'cash') ? '+ Otra de efectivo' : 'Efectivo (nueva)') + '</option></select></label></div>';
   modal(title, tabs
@@ -181,7 +181,7 @@ function quickAdd() {
     + '<label class="f mt-12">Concepto<input type="text" id="q-desc" placeholder="' + (qType === 'out' ? 'Ej.: café, cena, taxi…' : qType === 'in' ? 'Ej.: venta, regalo…' : 'Traspaso entre cuentas') + '"></label>'
     + catFields
     + '<button type="button" class="btn primary full mt-16" data-act="q-save">Guardar ' + (qType === 'out' ? 'gasto' : qType === 'in' ? 'ingreso' : 'traspaso') + '</button>'
-    + '<div class="row mt-10 center">' + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'ghost small') + btn(ico('chart') + 'Operación inversión', 'data-act="add-op"', 'ghost small') + btn(ico('trend') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>');
+    + '<div class="row mt-10 center quick-more">' + btn(ico('upload') + 'Extracto', 'data-act="import"', 'ghost small') + btn(ico('chart') + 'Inversión', 'data-act="add-op"', 'ghost small') + btn(ico('trend') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>');
   setTimeout(() => $('q-amt')?.focus(), 60);
 }
 
@@ -295,7 +295,7 @@ function openFlowDetailModal(m = monthKey(today())) {
     + '<div class="flow-nums mb-10">'
     + '<div><small>Ingresos</small><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
     + '<div><small>Gastos</small><b class="flow-exp">' + money(mt.exp, { d: 0 }) + '</b></div>'
-    + '<div><small>Balance' + (savePct != null ? ' (' + savePct + ' %)' : '') + '</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></div>'
+    + '<div><small>Balance' + (savePct != null && savePct >= -100 ? ' (' + savePct + ' %)' : '') + '</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></div>'
     + '</div>'
     + '<div class="mb-12">' + svgDays(m) + '</div>'
     + '<div class="mb-12">' + svgCompare(m) + '</div>'
@@ -306,7 +306,7 @@ function openFlowDetailModal(m = monthKey(today())) {
     + '<div class="flow-exp-row"><b>Fin de mes estimado: ' + money(s.f.end, { d: 0 }) + '</b><small>Saldo bancario actual (' + money(s.f.bal, { d: 0 }) + ') menos fijos pendientes (' + money(s.f.fixed, { d: 0 }) + ') y gasto variable estimado (' + money(s.f.variable, { d: 0 }) + ')' + (s.f.salary ? ' más nómina esperada (' + money(s.f.salary, { d: 0 }) + ')' : '') + '.</small></div>'
     + '</div>'
     + (cats.length ? '<div class="label mt-12">Gastos por categoría</div>' + cats.slice(0, 6).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : '')
-    + (up.length ? '<div class="label mt-12">Próximos cargos previstos</div>' + up.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
+    + (up.length ? '<div class="label mt-12">Próximos cargos previstos</div>' + up.map(x => '<div class="upcoming-line">' + catAvatar(catById(x.cat), 'sm') + '<span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + ' · ' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
     + '<div class="row mt-16">' + btn('Ver movimientos de ' + mLong.split(' ')[0], 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'out', cat: '' })) + '\'', 'primary') + '</div>');
   bindCharts($('modal-body'));
 }
@@ -869,7 +869,7 @@ document.addEventListener('click', async e => {
   if (d.interval) { chartInterval = d.interval; render(); loadOHLCV(selectedSymbol, chartInterval); return; }
   if (d.movview) { movView = d.movview; render(); return; }
   if (d.scenario) { marketShock = +d.scenario; render(); return; }
-  if (d.dismiss) { state.dismissed[d.dismiss] = Date.now(); save(false); render(); return; }
+  if (d.dismiss) { for (const k of d.dismiss.split('||')) state.dismissed[k] = Date.now(); save(false); render(); return; }
   if (d.asset) { assetDetail(d.asset); return; }
   if (d.acc) { activeAccId = d.acc; go('cuentas'); return; }
   if (d.deriv) { editDeriv(d.deriv); return; }
