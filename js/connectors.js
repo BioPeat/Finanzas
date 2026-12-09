@@ -65,7 +65,10 @@ async function syncBalances(manual = false) {
     const before = clone(state), errs = []; let structural = false;
     try {
       const r = await api('/balances', { timeout: 30000 });
-      const derivs = [];
+      const failedEx = new Set(Object.keys(r.errors || {}));
+      const okEx = new Set(Object.keys(r.exchanges || {}));
+      const derivs = (state.apiDerivs || []).filter(p => !okEx.has(p.exchange || accById(p.acc)?.api) && failedEx.has(p.exchange || accById(p.acc)?.api));
+      const orders = (state.apiOrders || []).filter(o => !okEx.has(o.exchange || accById(o.acc)?.api) && failedEx.has(o.exchange || accById(o.acc)?.api));
       for (const [ex, data] of Object.entries(r.exchanges || {})) {
         let a = state.accounts.find(x => x.api === ex);
         if (!a) { a = { id: 'a_api_' + ex, name: EXCH[ex] || ex, kind: 'exchange', inst: EXCH[ex] || ex, currency: 'EUR', api: ex, reportsSpain: ex === 'binance' }; state.accounts.push(a); structural = true; }
@@ -73,10 +76,12 @@ async function syncBalances(manual = false) {
         state.apiBal[a.id] = { ts: Date.now(), assets };
         if (data.margin) state.apiMargin[a.id] = { ts: Date.now(), ...data.margin };
         for (const p of data.positions || []) derivs.push({ ...p, acc: a.id, exchange: p.exchange || ex });
+        for (const o of data.openOrders || []) orders.push({ ...o, acc: a.id, exchange: o.exchange || ex });
         for (const w of data.warnings || []) errs.push((EXCH[ex] || ex) + ': ' + w);
       }
       for (const [ex, e] of Object.entries(r.errors || {})) errs.push((EXCH[ex] || ex) + ': ' + e);
       state.apiDerivs = derivs;
+      state.apiOrders = orders;
     } catch (exErr) {
       errs.push(exErr.message);
     }

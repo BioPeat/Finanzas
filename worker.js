@@ -26,12 +26,16 @@ async function hmac(hash, key, msg) {
 async function getJSON(url, init = {}) {
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), init.timeout || 18000);
   try {
-    const r = await fetch(url, { ...init, signal: ctl.signal, headers: { 'User-Agent': 'Finanzas/12 read-only', ...(init.headers || {}) } });
+    const r = await fetch(url, { ...init, signal: ctl.signal, headers: { 'User-Agent': 'Finanzas/12 read-only', Accept: 'application/json', ...(init.headers || {}) } });
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) { }
     if (!r.ok) {
-      const msg = (j && (j.msg || j.message || j.retMsg || j.error_description || (typeof j.error === 'string' && j.error) || (j.error && j.error.message) || (Array.isArray(j.error) && j.error.join(', ')))) || ('HTTP ' + r.status);
+      const msg = (j && (j.msg || j.message || j.retMsg || j.error_description || (typeof j.error === 'string' && j.error) || (j.error && j.error.message) || (Array.isArray(j.error) && j.error.join(', '))))
+        || (r.status === 526
+          ? (/kraken\.com|cryptofacilities\.com/i.test(String(url)) ? 'Cloudflare Workers rechaza el TLS de Kraken (HTTP 526 · requiere relé KRAKEN_BASE)' : 'Error SSL/Cloudflare en origen (HTTP 526)')
+          : ('HTTP ' + r.status));
       const err = new Error(msg);
       err.status = r.status;
+      err.cfRay = r.headers.get('cf-ray') || '';
       throw err;
     }
     return j;
@@ -68,20 +72,46 @@ async function binance(env) {
 
 // ---------- Kraken Spot + Margen ----------
 let krakenLastNonce = 0, krakenFuturesLastNonce = 0;
+const RETRYABLE_UPSTREAM = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526]);
+const sleepMs = ms => new Promise(res => setTimeout(res, ms));
+async function withUpstreamRetry(fn) {
+  const delays = [350, 850];
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const retryable = (e && e.name === 'AbortError') || RETRYABLE_UPSTREAM.has(e && e.status);
+      if (!retryable || i >= delays.length) throw e;
+      await sleepMs(delays[i]);
+    }
+  }
+}
+function krakenProxyHeaders(env, base) {
+  const tok = String(env.KRAKEN_PROXY_TOKEN || '').trim();
+  if (!tok) return {};
+  try {
+    if (/(?:^|\.)(?:kraken\.com|cryptofacilities\.com)$/i.test(new URL(base).hostname)) return {};
+  } catch (e) { return {}; }
+  return { 'X-Proxy-Token': tok };
+}
 async function krakenPrivate(env, path, params = {}) {
-  const nonce = String(krakenLastNonce = Math.max(Date.now() * 1000, krakenLastNonce + 1));
+  const base = String(env.KRAKEN_BASE || 'https://api.kraken.com').replace(/\/$/, '');
   const key = String(env.KRAKEN_KEY || '').trim(), sec = String(env.KRAKEN_SECRET || '').trim();
-  const body = new URLSearchParams({ nonce, ...params }).toString();
-  const sha = await crypto.subtle.digest('SHA-256', enc.encode(nonce + body));
-  const msg = new Uint8Array([...enc.encode(path), ...new Uint8Array(sha)]);
-  const sig = b64(await hmac('SHA-512', unb64(sec), msg));
-  const r = await getJSON('https://api.kraken.com' + path, { method: 'POST', body, headers: { 'API-Key': key, 'API-Sign': sig, 'Content-Type': 'application/x-www-form-urlencoded' } });
-  if (r.error && r.error.length) throw new Error(r.error.join(', '));
-  return r.result || {};
+  const pxh = krakenProxyHeaders(env, base);
+  return withUpstreamRetry(async () => {
+    const nonce = String(krakenLastNonce = Math.max(Date.now() * 1000, krakenLastNonce + 1));
+    const body = new URLSearchParams({ nonce, ...params }).toString();
+    const sha = await crypto.subtle.digest('SHA-256', enc.encode(nonce + body));
+    const msg = new Uint8Array([...enc.encode(path), ...new Uint8Array(sha)]);
+    const sig = b64(await hmac('SHA-512', unb64(sec), msg));
+    const r = await getJSON(base + path, { method: 'POST', body, headers: { 'API-Key': key, 'API-Sign': sig, 'Content-Type': 'application/x-www-form-urlencoded', ...pxh } });
+    if (r.error && r.error.length) throw new Error(r.error.join(', '));
+    return r.result || {};
+  });
 }
 async function kraken(env) {
   const res = await krakenPrivate(env, '/0/private/Balance');
-  const assets = {}, positions = [], warnings = [];
+  const assets = {}, positions = [], openOrders = [], warnings = [];
   for (const [k, v] of Object.entries(res)) add(assets, k, v);
   let margin = null;
   try {
@@ -96,6 +126,14 @@ async function kraken(env) {
     }
   } catch (e) { warnings.push('margen: ' + e.message); }
   try {
+    const oo = await krakenPrivate(env, '/0/private/OpenOrders');
+    for (const [id, o] of Object.entries(oo?.open || {})) {
+      const d = o.descr || {}, px = +d.price || 0, vol = +o.vol || 0, rem = Math.max(0, vol - (+o.vol_exec || 0));
+      if (!px || !rem) continue;
+      openOrders.push({ id, symbol: d.pair || '', instType: d.leverage && d.leverage !== 'none' ? 'MARGIN' : 'SPOT', side: d.type || 'buy', ordType: d.ordertype || 'limit', price: px, sizeBase: rem, amountUsd: rem * px, lever: d.leverage && d.leverage !== 'none' ? parseFloat(String(d.leverage).split(':')[0]) || null : null, tdMode: d.leverage && d.leverage !== 'none' ? 'margin' : 'cash', ts: Math.round((+o.opentm || 0) * 1000) || Date.now(), exchange: 'kraken' });
+    }
+  } catch (e) { }
+  try {
     const tb = await krakenPrivate(env, '/0/private/TradeBalance', { asset: 'ZUSD' });
     if (tb && (+tb.e > 0 || +tb.eb > 0 || +tb.m > 0)) {
       margin = {
@@ -109,21 +147,25 @@ async function kraken(env) {
       };
     }
   } catch (e) { }
-  return { assets, positions, warnings, ...(margin ? { margin } : {}) };
+  return { assets, positions, openOrders, warnings, ...(margin ? { margin } : {}) };
 }
 
 // ---------- Kraken Futures (claves propias de futures.kraken.com) ----------
 async function krakenFuturesReq(env, path, params = '') {
-  const nonce = String(krakenFuturesLastNonce = Math.max(Date.now(), krakenFuturesLastNonce + 1));
+  const base = String(env.KRAKEN_FUTURES_BASE || 'https://futures.kraken.com').replace(/\/$/, '');
   const key = String(env.KRAKEN_FUTURES_KEY || '').trim(), sec = String(env.KRAKEN_FUTURES_SECRET || '').trim();
   const signPath = path.replace(/^\/derivatives(?=\/)/, '');
-  const msg = params + nonce + signPath;
-  const sha = await crypto.subtle.digest('SHA-256', enc.encode(msg));
-  const authent = b64(await hmac('SHA-512', unb64(sec), sha));
-  const url = 'https://futures.kraken.com' + path + (params ? '?' + params : '');
-  const r = await getJSON(url, { headers: { APIKey: key, Authent: authent, Nonce: nonce } });
-  if (r.result && r.result !== 'success') throw new Error(r.error || 'Error en Kraken Futures');
-  return r;
+  const pxh = krakenProxyHeaders(env, base);
+  return withUpstreamRetry(async () => {
+    const nonce = String(krakenFuturesLastNonce = Math.max(Date.now(), krakenFuturesLastNonce + 1));
+    const msg = params + nonce + signPath;
+    const sha = await crypto.subtle.digest('SHA-256', enc.encode(msg));
+    const authent = b64(await hmac('SHA-512', unb64(sec), sha));
+    const url = base + path + (params ? '?' + params : '');
+    const r = await getJSON(url, { headers: { APIKey: key, Authent: authent, Nonce: nonce, ...pxh } });
+    if (r.result && r.result !== 'success') throw new Error(r.error || 'Error en Kraken Futures');
+    return r;
+  });
 }
 async function krakenFutures(env) {
   const assets = {}, positions = [], warnings = [];
@@ -302,7 +344,7 @@ async function okxAccount(env, creds = null, exId = 'okx') {
       r = await okxReq(env, '/api/v5/account/balance', okxBase, creds);
     } else throw e;
   }
-  const assets = {}, positions = [], warnings = [];
+  const assets = {}, positions = [], openOrders = [], warnings = [];
   const acc = (r.data && r.data[0]) || {};
   const margin = {
     totalEq: +acc.totalEq || 0,
@@ -330,7 +372,9 @@ async function okxAccount(env, creds = null, exId = 'okx') {
       liab,
       crossLiab,
       isoLiab,
-      interest
+      interest,
+      notionalLever: +d.notionalLever || 0,
+      upl: +d.upl || 0
     });
     if (liab > 0 || crossLiab > 0 || isoLiab > 0 || interest > 0) {
       margin.liabs[d.ccy] = { liab, crossLiab, isoLiab, interest };
@@ -366,7 +410,43 @@ async function okxAccount(env, creds = null, exId = 'okx') {
     }
     if (totInt > 0) margin.accruedInterestUsdc = +totInt.toFixed(4);
   } catch (e) { }
-  return { assets, positions, warnings, margin };
+  try {
+    const [mgnOrds, spotOrds] = await Promise.allSettled([
+      okxReq(env, '/api/v5/trade/orders-pending?instType=MARGIN', okxBase, creds),
+      okxReq(env, '/api/v5/trade/orders-pending?instType=SPOT', okxBase, creds)
+    ]);
+    const seenOrd = new Set();
+    for (const res of [mgnOrds, spotOrds]) {
+      if (res.status !== 'fulfilled') continue;
+      for (const o of res.value?.data || []) {
+        const id = String(o.ordId || '');
+        if (!id || seenOrd.has(id)) continue;
+        seenOrd.add(id);
+        const px = +o.px || 0;
+        if (!(px > 0)) continue;
+        const szRaw = +o.sz || 0, filled = +o.accFillSz || 0;
+        const isQuote = o.tgtCcy === 'quote_ccy';
+        const remQuote = isQuote ? Math.max(0, szRaw - filled * px) : Math.max(0, (szRaw - filled) * px);
+        const remBase = isQuote ? (px > 0 ? remQuote / px : 0) : Math.max(0, szRaw - filled);
+        if (remQuote <= 0 && remBase <= 0) continue;
+        openOrders.push({
+          id,
+          symbol: o.instId || '',
+          instType: o.instType || 'MARGIN',
+          side: o.side || 'buy',
+          ordType: o.ordType || 'limit',
+          price: px,
+          sizeBase: remBase,
+          amountUsd: remQuote,
+          lever: +o.lever || null,
+          tdMode: o.tdMode || '',
+          ts: +o.cTime || Date.now(),
+          exchange: exId
+        });
+      }
+    }
+  } catch (e) { }
+  return { assets, positions, openOrders, warnings, margin };
 }
 async function okx(env) {
   return okxAccount(env, { key: env.OKX_KEY, sec: env.OKX_SECRET, pass: env.OKX_PASSPHRASE }, 'okx');
@@ -850,24 +930,43 @@ function aiPrompt(payload) {
   return 'Eres el copiloto financiero privado de una app de finanzas personales en España. ' + (tasks[payload.kind] || tasks.brief) + ' Separa HECHOS, INTERPRETACIÓN, ACCIONES y DATOS QUE FALTAN. No inventes precios, rentabilidades ni normativa. No prometas beneficios. Recuerda brevemente que no es asesoramiento financiero ni fiscal. Datos agregados JSON:\n' + JSON.stringify(payload);
 }
 const GEMINI_COOLDOWN = new Map();
+const POISONED_AI_RE = /(?:modelo local de respaldo|Modo local sin API|No se pudo conectar con la IA remota|error temporal con la API remota)/i;
+function sanitizeGeminiContents(contents) {
+  const cleaned = [];
+  for (const c of contents || []) {
+    const role = c?.role === 'model' ? 'model' : 'user';
+    const parts = (c?.parts || []).filter(p => p && (p.inlineData || String(p.text || '').trim()));
+    if (!parts.length) continue;
+    if (role === 'model' && parts.every(p => !p.inlineData && POISONED_AI_RE.test(String(p.text || '')))) continue;
+    const prev = cleaned.at(-1);
+    if (prev && prev.role === role) prev.parts.push(...parts);
+    else cleaned.push({ role, parts: [...parts] });
+  }
+  while (cleaned.length && cleaned.at(-1).role === 'model') cleaned.pop();
+  return cleaned;
+}
 async function callAIProvider(env, { provider, model, system, contents, maxTokens = 1800, temperature = 0.25 }) {
   const available = aiProviders(env);
   if (provider === 'auto' || !provider) provider = ['gemini', 'openai', 'anthropic', 'custom'].find(x => available[x]);
   if (!provider || !available[provider]) throw new Error('El proveedor elegido no está configurado en los secretos del Worker.');
   let text = '';
   if (provider === 'gemini') {
-    const candidates = [...new Set([model, env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'].filter(Boolean))];
+    const candidates = [...new Set([model, env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'].filter(Boolean))];
     const now = Date.now();
     const healthy = candidates.filter(m => (GEMINI_COOLDOWN.get(m) || 0) <= now);
     const order = healthy.length ? [...healthy, ...candidates.filter(m => !healthy.includes(m))] : candidates;
-    const hasMedia = contents.some(c => (c.parts || []).some(p => p.inlineData));
-    const fastMs = (hasMedia || maxTokens > 2000) ? 14000 : 7000;
-    const finalMs = (hasMedia || maxTokens > 2000) ? 45000 : 35000;
-    const body = { contents, generationConfig: { temperature, maxOutputTokens: maxTokens } };
-    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    const cleanContents = sanitizeGeminiContents(contents);
+    const useContents = cleanContents.length ? cleanContents : (contents || []);
+    const hasMedia = useContents.some(c => (c.parts || []).some(p => p.inlineData));
+    const fastMs = (hasMedia || maxTokens > 2000) ? 18000 : 15000;
+    const finalMs = (hasMedia || maxTokens > 2000) ? 45000 : 40000;
     let lastErr;
     for (let i = 0; i < order.length; i++) {
       const m = order[i];
+      const genCfg = { maxOutputTokens: maxTokens };
+      if (/^gemini-(1\.|2\.)/i.test(m)) genCfg.temperature = temperature;
+      const body = { contents: useContents, generationConfig: genCfg };
+      if (system) body.systemInstruction = { parts: [{ text: system }] };
       try {
         const r = await getJSON('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY), { method: 'POST', timeout: i < order.length - 1 ? fastMs : finalMs, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         text = (r.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
@@ -878,9 +977,9 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
       } catch (e) {
         lastErr = e;
         const st = e && e.status, em = String(e && e.message || e);
-        const retryable = (e && e.name === 'AbortError') || [404, 408, 429, 500, 502, 503, 504].includes(st) || /no longer available|not found|high demand|overloaded|unavailable|quota|rate.?limit|resource.?exhausted|too many|capacity|timeout|abort|429|503|404/i.test(em);
+        const retryable = (e && e.name === 'AbortError') || [404, 408, 429, 500, 502, 503, 504].includes(st) || (st === 400 && /temperature|top_p|top_k|unsupported|deprecated|thinking|model|invalid argument/i.test(em)) || /no longer available|not found|high demand|overloaded|unavailable|quota|rate.?limit|resource.?exhausted|too many|capacity|timeout|abort|429|503|404/i.test(em);
         if (!retryable) throw e;
-        const ttl = (st === 404 || /no longer available|not found/i.test(em)) ? 3600000 : (st === 429 || /quota|resource.?exhausted|rate.?limit|too many/i.test(em)) ? 900000 : 180000;
+        const ttl = (st === 404 || st === 400 || /no longer available|not found/i.test(em)) ? 3600000 : (st === 429 || /quota|resource.?exhausted|rate.?limit|too many/i.test(em)) ? 900000 : 180000;
         GEMINI_COOLDOWN.set(m, Date.now() + ttl);
       }
     }
@@ -909,7 +1008,7 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
 async function askAI(env, req) {
   const mode = req.mode || 'preset';
   if (mode === 'chat') {
-    const system = 'Eres el Copiloto de Finanzas personales del usuario en España. Responde en español claro y conciso usando Markdown (listas o tablas si ayudan). Tienes acceso al resumen en tiempo real de sus cuentas, cartera spot, derivados/márgenes/liquidaciones, presupuestos, alertas e impuestos. No inventes datos que no estén en el contexto; si falta algo, indícalo. No ejecutes órdenes ni prometas rentabilidad. CONTEXTO:\n' + JSON.stringify(req.context || {});
+    const system = 'Eres el Copiloto de Finanzas personales del usuario en España (Gemini en directo). Responde en español claro y conciso usando Markdown (listas o tablas si ayudan). Tienes acceso al resumen en tiempo real de sus cuentas, cartera spot, derivados/márgenes/liquidaciones (`derivatives`), su Plan BTC/ETH (`strategyPlan`: posición real OKX, deuda USDC, liquidación real, MMR %, órdenes pendientes y escalera DCA), presupuestos, alertas e impuestos. Responde directamente con las cifras reales del contexto y NUNCA digas que eres un modelo local de respaldo. No inventes datos que no estén en el contexto; si falta algo, indícalo. No ejecutes órdenes ni prometas rentabilidad. CONTEXTO:\n' + JSON.stringify(req.context || {});
     const contents = (req.messages || []).slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.text || '') }] }));
     return callAIProvider(env, { provider: req.provider, model: req.model, system, contents, maxTokens: 2000, temperature: 0.3 });
   }

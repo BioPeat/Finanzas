@@ -16,7 +16,7 @@ const catColor = id => 'var(' + catById(id).color + ')';
 
 const RULES_BASE = [
   [/N[OÓ]MINA|TR NOMINA|PAGO DE N[OÓ]MINA/, 'nomina'],
-  [/BINANCE|KRAKEN|KUCOIN|COINBASE|BITPANDA|BIT2ME|MYINVESTOR|TRADE REPUBLIC|INDEXA|DEGIRO|INTERACTIVE BROKERS/, 'inversion'],
+  [/BINANCE|KRAKEN|KUCOIN|COINBASE|BITPANDA|BIT2ME|MYINVESTOR|TRADE REPUBLIC|INDEXA|DEGIRO|INTERACTIVE BROKERS|OKX|AUX CAYES|OKCOIN|BYBIT/, 'inversion'],
   [/TRASPASO|TRANSFERENCIA A FAVOR DE .*(PROPIA|MISMO TITULAR)|REVOLUT/, 'interno'],
   [/^BIZUM DE/, 'bizum_in'], [/^BIZUM A FAVOR/, 'bizum_out'],
   [/MERCADONA|CARREFOUR|\bDIA\b|LIDL|ALDI|ALCAMPO|EROSKI|HIPERCOR|AHORRAMAS|CONSUM|SUPERCOR|MAXIMA CHINA|ALIMENTACI/, 'super'],
@@ -181,13 +181,81 @@ function derivRows() {
     const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 8 ? 'danger' : liqDistPct < 18 ? 'warn' : 'ok';
     out.push({ id: p.id || ('api_' + p.symbol), instr: p.symbol, markSym: sym, type: p.type || 'perpetuo', side, size, entry: +p.entry || 0, mark, lev: +p.lev || null, margin, marginEUR, notionalEUR, pnl, pnlEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, api: true, acc: p.acc, exchange: p.exchange || accById(p.acc)?.api || '', inBalance: true, liq, liqDistPct, riskLevel, funding: +p.funding || 0, quote: p.quote || 'USD' });
   }
+  const cbCache = costBasis();
+  const mmrBuf = Math.min(0.4, (state.strategy?.cfg?.mmrBufferPct ?? 5) / 100);
+  for (const a of state.accounts) {
+    const mgn = state.apiMargin?.[a.id];
+    if (!mgn) continue;
+    const details = mgn.details || [];
+    const liabDet = details.filter(d => (FIAT.includes(d.ccy) || STABLE.includes(d.ccy)) && (+d.liab || 0) > 1);
+    const debtUsd = liabDet.length ? sum(liabDet.map(d => +d.liab || 0)) : Object.values(mgn.liabs || {}).reduce((s, l) => s + (+l.liab || 0), 0);
+    if (debtUsd <= 1) continue;
+    const balAssets = state.apiBal?.[a.id]?.assets || {};
+    const riskDets = details.filter(d => !FIAT.includes(d.ccy) && !STABLE.includes(d.ccy) && (+d.eq || +d.cashBal || 0) > 1e-6);
+    let sym = riskDets[0]?.ccy || (a.api === 'okx_eth' ? 'ETH' : '');
+    let qty = riskDets[0] ? Math.max(0, +riskDets[0].eq || +riskDets[0].cashBal || 0) : 0;
+    if (!sym || qty <= 0) {
+      const cands = Object.entries(balAssets).filter(([k, v]) => !FIAT.includes(k) && !STABLE.includes(k) && +v > 1e-6).sort((x, y) => (+y[1] * priceEUR(y[0])) - (+x[1] * priceEUR(x[0])));
+      if (cands.length) { sym = cands[0][0]; qty = +cands[0][1]; }
+    }
+    if (!sym || qty <= 0) continue;
+    if (out.some(r => r.acc === a.id && r.type === 'margen' && r.markSym === sym)) continue;
+    const stableCash = sum(details.filter(d => STABLE.includes(d.ccy) && (+d.cashBal || 0) > 0).map(d => +d.cashBal || 0)) || Math.max(0, +balAssets.USDC || 0) + Math.max(0, +balAssets.USDT || 0);
+    const netDebtUsd = Math.max(0, debtUsd - stableCash);
+    const mark = state.prices[sym]?.usd || (priceEUR(sym) ? priceEUR(sym) * usdFx : 0);
+    const notionalUsd = qty * mark;
+    const equityUsd = mgn.totalEq > 0 ? +mgn.totalEq : Math.max(0, notionalUsd - netDebtUsd);
+    const marginEUR = equityUsd / usdFx;
+    const notionalEUR = notionalUsd / usdFx;
+    const lev = equityUsd > 0 && notionalUsd > 0 ? +(notionalUsd / equityUsd).toFixed(2) : 1;
+    const cb = cbCache[sym];
+    const cfgEntry = sym === (state.strategy?.cfg?.activeAsset || 'BTC') ? (+state.strategy?.cfg?.entryPriceUsd || 0) : 0;
+    const hasRealCost = cfgEntry > 0 || (cb && cb.qty > 0 && cb.cost > 0);
+    const entry = cfgEntry > 0 ? cfgEntry : (cb && cb.qty > 0 && cb.cost > 0 ? (cb.cost / cb.qty) * usdFx : mark);
+    const pnl = (entry > 0 && mark > 0) ? (mark - entry) * qty : 0;
+    const pnlEUR = pnl / usdFx;
+    const liq = (qty > 0 && netDebtUsd > 0) ? (netDebtUsd / (qty * (1 - mmrBuf))) : null;
+    const liqDistPct = (liq && mark > 0) ? ((mark - liq) / mark) * 100 : null;
+    const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 10 ? 'danger' : liqDistPct < 20 ? 'warn' : 'ok';
+    out.push({
+      id: 'mgn_' + a.id + '_' + sym,
+      instr: sym + '/USDC',
+      markSym: sym,
+      type: 'margen',
+      side: 'long',
+      size: qty,
+      entry,
+      entryEstimated: !hasRealCost,
+      mark,
+      lev,
+      margin: equityUsd,
+      marginEUR,
+      notionalEUR,
+      pnl,
+      pnlEUR,
+      roiPct: marginEUR > 0 && hasRealCost ? (pnlEUR / marginEUR) * 100 : null,
+      api: true,
+      isSpotMargin: true,
+      acc: a.id,
+      exchange: a.api || '',
+      inBalance: true,
+      liq,
+      liqDistPct,
+      riskLevel,
+      debtUsd: netDebtUsd,
+      mgnRatio: mgn.mgnRatio ?? null,
+      borrowApr: mgn.borrowRateUsdc ?? null,
+      funding: 0,
+      quote: 'USD'
+    });
+  }
   return out;
 }
 function derivSummary() {
   const rows = derivRows();
   const totalPnlEUR = sum(rows.map(d => d.pnlEUR));
   const totalMarginEUR = sum(rows.map(d => d.marginEUR));
-  const equityEUR = totalMarginEUR + totalPnlEUR;
+  const equityEUR = sum(rows.map(d => d.marginEUR + (d.isSpotMargin ? 0 : d.pnlEUR)));
   const manualEquityEUR = sum(rows.filter(d => !d.inBalance).map(d => (+d.marginEUR || 0) + d.pnlEUR));
   const grossNotionalEUR = sum(rows.map(d => d.notionalEUR));
   const netExposureEUR = sum(rows.map(d => d.notionalEUR * (d.side === 'short' ? -1 : 1)));
@@ -375,31 +443,75 @@ function topMerchants(m, n = 5) { const by = {}; for (const x of state.tx) if (m
 function dailySpend(m) { const out = {}; for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) out[x.date] = (out[x.date] || 0) - x.amount; return out; }
 function goalSaved(g) { if (g.acc) { const a = accById(g.acc); if (a) return sum(positionRows().filter(r => r.acc === a.id).map(r => r.eur)); } return +g.saved || 0; }
 
-function alerts() {
-  const out = [], m = monthKey(today()), mt = monthTotals(m), add = (id, lvl, txt) => { if (!state.dismissed[id]) out.push({ id, lvl, txt }); };
-  for (const a of state.accounts) {
-    if (a.ebUid && a.ebLastError) add('eb|err|' + a.id + '|' + today(), 'err', 'Banco ' + a.name + ': ' + a.ebLastError);
-    else if (a.ebPending && !a.ebUid) add('eb|pend|' + a.id, 'warn', a.name + ': Excel eliminado · autoriza Enable Banking en Cuentas.');
+function describeApiAlert(raw) {
+  const s = String(raw || '');
+  const low = s.toLowerCase();
+  const hubTab = /kraken/.test(low) ? 'kraken' : /okx/.test(low) ? 'okx' : /kucoin/.test(low) ? 'kucoin' : /binance/.test(low) ? 'binance' : /bybit/.test(low) ? 'bybit' : 'bancos';
+  const exName = s.split(':')[0].trim() || 'Conexión';
+  if (/526|ssl/i.test(s)) {
+    const isKr = /kraken/i.test(low);
+    return {
+      title: isKr ? exName + ': bloqueo SSL desde Cloudflare (HTTP 526)' : exName + ' no respondió (error SSL 526)',
+      desc: isKr
+        ? 'Cloudflare Workers rechaza el certificado interno de Kraken aunque funcione en tu navegador. Tus datos previos siguen guardados; configura un relé gratuito (KRAKEN_BASE) o importa CSV.'
+        : 'Fallo del servidor al validar SSL. Tus datos previos siguen guardados; pulsa Reintentar o revisa tus claves.',
+      actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"',
+      secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
+    };
   }
-  for (const a of state.accounts.filter(a => a.kind === 'bank')) { const b = bankBalance(a); if (b < (+state.settings.lowBal || 0)) add('low|' + a.id + '|' + today(), 'err', a.name + ': saldo bajo (' + nf(b) + ' €).'); }
-  for (const [c, lim] of Object.entries(state.budgets)) { const g = mt.byCat[c] || 0; if (lim > 0 && g >= lim * 0.9) add('bud|' + c + '|' + m, g > lim ? 'err' : 'warn', 'Presupuesto de ' + catById(c).name + ': ' + nf(g, 0) + ' de ' + nf(lim, 0) + ' €.'); }
+  if (/invalid key|invalid sign|401|403|50119|50111|50101|claves|api-key|authent/i.test(s)) {
+    return {
+      title: exName + ': revisa tus claves API',
+      desc: 'El exchange rechazó la autenticación de solo lectura. Comprueba o actualiza las claves en Conexiones.',
+      actionLabel: 'Conexiones', actionAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
+    };
+  }
+  if (/timeout|tardó demasiado|no responde/i.test(s)) {
+    return {
+      title: exName + ' tardó demasiado en responder',
+      desc: 'La petición superó el tiempo de espera. Pulsa Reintentar en unos segundos.',
+      actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"'
+    };
+  }
+  return {
+    title: 'Conexión: ' + s,
+    desc: 'Revisa el estado de la conexión o vuelve a sincronizar tus cuentas.',
+    actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"',
+    secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
+  };
+}
+function alerts() {
+  const out = [], m = monthKey(today()), mt = monthTotals(m);
+  const add = (id, lvl, txt, extra = {}) => {
+    if (state.dismissed[id]) return;
+    out.push({ id, lvl, title: extra.title || txt, desc: extra.desc || '', txt: extra.txt || txt, actionLabel: extra.actionLabel || '', actionAttr: extra.actionAttr || '', secondaryLabel: extra.secondaryLabel || '', secondaryAttr: extra.secondaryAttr || '' });
+  };
+  for (const a of state.accounts) {
+    if (a.ebUid && a.ebLastError) add('eb|err|' + a.id + '|' + today(), 'err', 'Banco ' + a.name + ': ' + a.ebLastError, { title: 'Banco ' + a.name + ': sesión caducada o error', desc: a.ebLastError, actionLabel: 'Reconectar', actionAttr: 'data-act="connect-hub" data-id="bancos"' });
+    else if (a.ebPending && !a.ebUid) add('eb|pend|' + a.id, 'warn', a.name + ': Excel eliminado · autoriza Enable Banking en Cuentas.', { title: a.name + ' pendiente de autorizar', desc: 'Conecta el banco por Open Banking PSD2 para recibir saldo y movimientos en vivo.', actionLabel: 'Conectar banco', actionAttr: 'data-act="connect-hub" data-id="bancos"' });
+  }
+  for (const a of state.accounts.filter(a => a.kind === 'bank')) { const b = bankBalance(a); if (b < (+state.settings.lowBal || 0)) add('low|' + a.id + '|' + today(), 'err', a.name + ': saldo bajo (' + nf(b) + ' €).', { title: a.name + ': saldo bajo (' + nf(b) + ' €)', desc: 'Por debajo de tu suelo de seguridad de ' + nf(+state.settings.lowBal || 0, 0) + ' €.', actionLabel: 'Ver cuenta', actionAttr: 'data-acc="' + esc(a.id) + '"' }); }
+  for (const [c, lim] of Object.entries(state.budgets)) { const g = mt.byCat[c] || 0; if (lim > 0 && g >= lim * 0.9) add('bud|' + c + '|' + m, g > lim ? 'err' : 'warn', 'Presupuesto de ' + catById(c).name + ': ' + nf(g, 0) + ' de ' + nf(lim, 0) + ' €.', { title: 'Presupuesto ' + catById(c).name + ': ' + nf(g, 0) + ' / ' + nf(lim, 0) + ' €', desc: g > lim ? 'Has superado el límite mensual fijado.' : 'Estás cerca del límite mensual.', actionLabel: 'Ver gastos', actionAttr: 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: c, m, type: 'out' })) + '\'' }); }
   for (const d of derivRows()) {
-    if (d.liqDistPct != null && d.liqDistPct < 15) add('liq|' + d.id + '|' + today(), d.liqDistPct < 8 ? 'err' : 'warn', d.instr + ' (' + d.side + '): precio a ' + nf(d.liqDistPct, 1) + ' % de liquidación.');
+    if (d.liqDistPct != null && d.liqDistPct < 15) add('liq|' + d.id + '|' + today(), d.liqDistPct < 8 ? 'err' : 'warn', d.instr + ' (' + d.side + '): precio a ' + nf(d.liqDistPct, 1) + ' % de liquidación.', { title: d.instr + ': liquidación a ' + nf(d.liqDistPct, 1) + ' %', desc: 'Añade colateral o reduce apalancamiento para alejar la liquidación.', actionLabel: 'Ver Derivados', actionAttr: 'data-go="inversiones" data-inv-deriv="1"' });
   }
   for (const pa of state.priceAlerts || []) {
     if (!pa.active) continue;
     const p = priceEUR(pa.sym);
-    if (p && ((pa.dir === 'above' && p >= pa.target) || (pa.dir === 'below' && p <= pa.target))) add('pa|' + pa.id + '|' + today(), 'info', 'Alerta de precio ' + pa.sym + ': ' + nf(p, p < 1 ? 4 : 2) + ' € (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).');
+    if (p && ((pa.dir === 'above' && p >= pa.target) || (pa.dir === 'below' && p <= pa.target))) add('pa|' + pa.id + '|' + today(), 'info', 'Alerta de precio ' + pa.sym + ': ' + nf(p, p < 1 ? 4 : 2) + ' € (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', { title: pa.sym + ' alcanzó ' + nf(p, p < 1 ? 4 : 2) + ' €', desc: 'Se cumplió tu alerta (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', actionLabel: 'Ver gráfico', actionAttr: 'data-select-sym="' + esc(pa.sym) + '"' });
   }
   const hist = {}; for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && t.date < addDays(today(), -30)) (hist[t.cat] = hist[t.cat] || []).push(-t.amount);
-  for (const t of state.tx.filter(t => t.amount < -50 && t.date >= addDays(today(), -10) && !isInternal(t))) { const h = (hist[t.cat] || []).sort((a, b) => a - b), med = h[Math.floor(h.length / 2)]; if (h.length >= 4 && -t.amount > med * 3) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').'); }
+  for (const t of state.tx.filter(t => t.amount < -50 && t.date >= addDays(today(), -10) && !isInternal(t))) { const h = (hist[t.cat] || []).sort((a, b) => a - b), med = h[Math.floor(h.length / 2)]; if (h.length >= 4 && -t.amount > med * 3) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').', { title: 'Gasto poco habitual: ' + fmtMerchant(merchantOf(t.desc)) + ' (' + nf(-t.amount, 0) + ' €)', desc: 'Triplica tu gasto típico en ' + catById(t.cat).name + '.', actionLabel: 'Revisar', actionAttr: 'data-tx="' + esc(t.id) + '"' }); }
   const nw = netWorth();
-  for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + today(), p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').'); }
-  if (nw.unpriced.length) add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + '. Revisa su ticker en Mercados.');
-  for (const e of state.apiErrors || []) add('api|' + e, 'err', 'Conexión: ' + e);
-  if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''));
-  const lastTx = state.tx.map(t => t.date).sort().at(-1); if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.');
-  if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt);
+  for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + today(), p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').', { title: r.asset + ' ' + pct(p.chg) + ' en 24 h', desc: nf(r.eur, 0) + ' € en ' + accName(r.acc) + '.', actionLabel: 'Ver activo', actionAttr: 'data-asset="' + esc(r.asset) + '"' }); }
+  if (nw.unpriced.length) add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + '. Revisa su ticker en Mercados.', { title: 'Activos sin cotización', desc: [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + ' no tienen precio en vivo.', actionLabel: 'Ir a Mercados', actionAttr: 'data-go="inversiones"' });
+  for (const e of state.apiErrors || []) {
+    const d = describeApiAlert(e);
+    add('api|' + e, 'err', 'Conexión: ' + e, d);
+  }
+  if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), { title: 'Error al sincronizar dispositivos', desc: state.syncError || 'No se pudo subir o descargar la copia cifrada.', actionLabel: 'Reintentar', actionAttr: 'data-act="sync-now"' });
+  const lastTx = state.tx.map(t => t.date).sort().at(-1); if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', { title: 'Extracto bancario desactualizado', desc: 'Último movimiento del ' + fmtDate(lastTx) + '.', actionLabel: 'Actualizar', actionAttr: 'data-act="refresh"' });
+  if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt, a);
   return out;
 }
 

@@ -102,17 +102,23 @@ function derivCardHTML(d) {
   const col = d.riskLevel === 'danger' ? 'var(--down)' : d.riskLevel === 'warn' ? 'var(--warn)' : 'var(--up)';
   const meterW = d.liqDistPct == null ? 0 : Math.min(100, Math.max(8, 100 - d.liqDistPct * 2));
   const qUnit = d.quote === 'EUR' ? '\u00A0€' : d.quote === 'USDT' ? '\u00A0USDT' : '\u00A0$';
+  const typeTag = d.isSpotMargin ? '<span class="tag brand">Spot Margin</span>' : '<span class="tag ' + (d.side === 'short' ? 'err' : 'ok') + '">' + (d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : '') + '</span>';
+  const levTag = d.isSpotMargin && d.lev ? '<span class="tag">' + nf(d.lev, 2) + '×</span>' : '';
   return '<article class="deriv-card">'
-    + '<div class="deriv-head"><div class="deriv-title"><b>' + esc(d.instr) + '</b><span class="tag ' + (d.side === 'short' ? 'err' : 'ok') + '">' + (d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : '') + '</span><span class="tag">' + esc(EXCH[d.exchange] || d.exchange || d.type || 'manual') + '</span></div>'
-    + '<b data-live-dpnl="' + esc(d.id) + '" class="' + cls(d.pnlEUR) + '">' + money(d.pnlEUR, { sign: true }) + '</b></div>'
+    + '<div class="deriv-head"><div class="deriv-title"><b>' + esc(d.instr) + '</b>' + typeTag + levTag + '<span class="tag">' + esc(EXCH[d.exchange] || d.exchange || d.type || 'manual') + '</span></div>'
+    + '<b data-live-dpnl="' + esc(d.id) + '" class="' + cls(d.pnlEUR) + '">' + (d.entryEstimated ? '~' : '') + money(d.pnlEUR, { sign: true }) + '</b></div>'
     + '<div class="deriv-metrics">'
-    + '<div><small>Entrada</small><b>' + nf(d.entry, d.entry < 10 ? 4 : 2) + qUnit + '</b></div>'
-    + '<div><small>Actual</small><b>' + (d.mark ? nf(d.mark, d.mark < 10 ? 4 : 2) + qUnit : '—') + '</b></div>'
-    + '<div><small>Margen / ROI</small><b>' + (d.marginEUR ? money(d.marginEUR, { d: 0 }) : '—') + (d.roiPct != null ? ' <span class="' + cls(d.roiPct) + '">(' + pct(d.roiPct, 1) + ')</span>' : '') + '</b></div>'
+    + (d.isSpotMargin
+      ? '<div><small>Colateral</small><b>' + nf(d.size, d.size < 1 ? 5 : 2) + ' ' + esc(d.markSym) + '</b></div>'
+        + '<div><small>Deuda USDC</small><b>' + nf(d.debtUsd || 0, 0) + '\u00A0$</b></div>'
+        + '<div><small>Capital / MMR</small><b>' + money(d.marginEUR, { d: 0 }) + (d.mgnRatio != null ? ' <span class="faint">(' + nf(d.mgnRatio * 100, 0) + '%)</span>' : '') + '</b></div>'
+      : '<div><small>Entrada</small><b>' + nf(d.entry, d.entry < 10 ? 4 : 2) + qUnit + '</b></div>'
+        + '<div><small>Actual</small><b>' + (d.mark ? nf(d.mark, d.mark < 10 ? 4 : 2) + qUnit : '—') + '</b></div>'
+        + '<div><small>Margen / ROI</small><b>' + (d.marginEUR ? money(d.marginEUR, { d: 0 }) : '—') + (d.roiPct != null ? ' <span class="' + cls(d.roiPct) + '">(' + pct(d.roiPct, 1) + ')</span>' : '') + '</b></div>')
     + '</div>'
-    + (d.liq ? '<div class="deriv-liq"><div class="deriv-liq-head"><span class="muted">Liq. <b>' + nf(d.liq, d.liq < 10 ? 4 : 2) + qUnit + '</b></span><span class="deriv-liq-dist" style="color:' + col + '">' + (d.liqDistPct != null ? 'A ' + nf(d.liqDistPct, 1) + '\u00A0% · ' + (d.liqDistPct < 10 ? 'Riesgo' : 'Holgado') : '') + '</span></div><div class="liq-meter"><i style="width:' + meterW + '%;background:' + col + '"></i></div></div>' : '')
+    + (d.liq ? '<div class="deriv-liq"><div class="deriv-liq-head"><span class="muted">Liq. est. <b>' + nf(d.liq, d.liq < 10 ? 4 : 2) + qUnit + '</b></span><span class="deriv-liq-dist" style="color:' + col + '">' + (d.liqDistPct != null ? 'Aguanta −' + nf(d.liqDistPct, 1) + '\u00A0% · ' + (d.liqDistPct < 10 ? 'Riesgo' : d.liqDistPct < 20 ? 'Ajustado' : 'Holgado') : '') + '</span></div><div class="liq-meter"><i style="width:' + meterW + '%;background:' + col + '"></i></div></div>' : '')
     + '<div class="deriv-foot">'
-    + '<div class="row">' + (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small')) + btn('Gráfico', 'data-select-sym="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
+    + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small'))) + btn('Gráfico', 'data-select-sym="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
     + '<a class="btn ghost small" href="' + esc(exchangeTradeURL(d.exchange, d.instr)) + '" target="_blank" rel="noopener noreferrer">Exchange ' + ico('ext') + '</a>'
     + '</div></article>';
 }
@@ -146,56 +152,92 @@ function onboarding() {
 
 function renderDesktopTopbar() {}
 
+function renderAIMsgHTML(m, idx) {
+  if (m.role === 'user') return '<div class="ai-msg user">' + esc(m.text) + '</div>';
+  const warnBanner = m.isFallback
+    ? '<div class="ai-fallback-bar"><span>Sin respuesta de Gemini' + (m.err ? ' (' + esc(m.err) + ')' : '') + ' · Cálculo local</span>'
+      + (m.retryText ? '<button type="button" class="chip" data-act="ai-retry" data-id="' + idx + '">Reintentar</button>' : '') + '</div>'
+    : '';
+  return '<div class="ai-msg assistant">' + warnBanner + renderMarkdown(m.text) + '</div>';
+}
+
 function renderAIDrawer() {
   const el = $('ai-drawer'); if (!el) return;
   const th = getActiveChat();
   const prov = state.settings.aiProvider === 'local' ? 'Local' : state.settings.worker ? 'Gemini / Worker' : 'Local';
   el.innerHTML = '<div class="ai-drawer-head"><div><b>Copiloto</b><small class="faint">' + esc(prov) + ' · posiciones y márgenes</small></div><div class="row">' + btn('Pantalla completa', 'data-go="copiloto"', 'ghost small') + '<button class="iconbtn" type="button" data-act="ai-drawer-close" aria-label="Cerrar IA">' + ico('x') + '</button></div></div>'
-    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map(m => '<div class="ai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '">' + (m.role === 'user' ? esc(m.text) : renderMarkdown(m.text)) + '</div>').join('') : '<div class="empty"><b>Pregunta lo que quieras</b><p class="note">Ejemplo: «¿Qué posiciones abiertas y márgenes tengo?», «¿Cuánto llevo gastado este mes?»</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos en tiempo real…</div>' : '') + '</div>'
+    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map((m, i) => renderAIMsgHTML(m, i)).join('') : '<div class="empty"><b>Pregunta lo que quieras</b><p class="note">Ejemplo: «¿Qué posiciones abiertas y márgenes tengo?», «¿Cuánto llevo gastado este mes?»</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos en tiempo real…</div>' : '') + '</div>'
     + (!th.msgs.length ? '<div class="ai-suggestions"><button type="button" class="chip" data-chat-ask="¿Qué posiciones abiertas tengo y cómo están mis márgenes y liquidación?">Posiciones y márgenes</button><button type="button" class="chip" data-chat-ask="Hazme un resumen de mi patrimonio, liquidez y gastos de este mes.">Resumen hoy</button></div>' : '')
     + '<form class="ai-composer" data-chat-form><input type="text" placeholder="Pregunta al Copiloto…" aria-label="Pregunta al Copiloto"><button class="btn primary small" type="submit">' + ico('send') + '</button></form>';
 }
 
+function renderAlertItemHTML(a) {
+  const lvl = a.lvl || 'info';
+  const actions = (a.actionLabel && a.actionAttr ? '<button type="button" class="chip" ' + a.actionAttr + '>' + esc(a.actionLabel) + '</button>' : '')
+    + (a.secondaryLabel && a.secondaryAttr ? '<button type="button" class="chip" ' + a.secondaryAttr + '>' + esc(a.secondaryLabel) + '</button>' : '');
+  return '<div class="alert-item is-' + esc(lvl) + '">'
+    + '<div class="alert-body"><b>' + esc(a.title || a.txt) + '</b>'
+    + (a.desc ? '<small>' + esc(a.desc) + '</small>' : '')
+    + (actions ? '<div class="alert-actions">' + actions + '</div>' : '')
+    + '</div>'
+    + '<button type="button" class="alert-dismiss" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button>'
+    + '</div>';
+}
+
 function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, extraHTML = '') {
+  const maxBar = Math.max(1, mt.inc, mt.exp);
+  const incW = mt.inc > 0 ? Math.max(4, Math.min(100, (mt.inc / maxBar) * 100)) : 0;
+  const expW = mt.exp > 0 ? Math.max(4, Math.min(100, (mt.exp / maxBar) * 100)) : 0;
+  const prevM = monthAdd(m, -1), prevMt = monthTotals(prevM);
   const savePct = mt.inc > 0 ? Math.round((mt.save / mt.inc) * 100) : null;
-  const expPct = mt.inc > 0 ? Math.round((mt.exp / mt.inc) * 100) : (mt.exp > 0 ? 100 : 0);
-  const totBar = Math.max(1, mt.inc, mt.exp);
-  const expW = mt.exp > 0 ? Math.max(4, Math.min(100, (mt.exp / totBar) * 100)) : 0;
-  const saveW = mt.save > 0 && mt.inc > 0 ? Math.max(4, Math.min(100 - expW, (mt.save / totBar) * 100)) : 0;
   const statusPill = mt.inc > 0
     ? (mt.save >= 0
       ? '<span class="pill up">Ahorras ' + savePct + '\u00A0%</span>'
-      : '<span class="pill down">Exceso ' + money(-mt.save, { d: 0 }) + '</span>')
+      : '<span class="pill down">−' + money(-mt.save, { d: 0 }) + '</span>')
     : (mt.exp > 0 ? '<span class="pill">Solo gastos</span>' : '<span class="pill">Sin datos</span>');
-  const barCaption = mt.inc > 0
-    ? (mt.save >= 0 ? 'Has gastado el ' + expPct + '\u00A0% de tus ingresos' : 'Gastas un ' + (expPct - 100) + '\u00A0% más de lo ingresado')
-    : (mt.exp > 0 ? 'Sin ingresos registrados aún este mes' : 'Importa o añade un movimiento para ver tu ritmo');
-  const cushTone = cush == null ? '' : cush >= 3 ? 'is-good' : cush >= 1 ? 'is-warn' : 'is-bad';
-  const dayTone = s.per > 0 ? 'is-good' : 'is-bad';
+
+  const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]);
+  const topCats = cats.slice(0, 3);
+  const otrosVal = mt.byCat.otros || 0;
+  const otrosBig = mt.exp > 0 && otrosVal > mt.exp * 0.30;
+  const catsHTML = topCats.length
+    ? '<div class="flow-cats"><div class="label">En qué se ha ido</div>' + topCats.map(([k, v]) => {
+      const c = catById(k), p = mt.exp > 0 ? Math.round((v / mt.exp) * 100) : 0;
+      return '<button type="button" class="flow-cat-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'>'
+        + '<span class="flow-cat-name"><i style="background:var(' + c.color + ')"></i><span>' + esc(c.name) + '</span></span>'
+        + '<span class="flow-cat-val"><b>' + money(v, { d: 0 }) + '</b><small>' + p + '%</small></span>'
+        + '</button>';
+    }).join('')
+    + (otrosBig ? '<button type="button" class="flow-otros-hint" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: 'otros', m, type: 'out' })) + '\'>Mucho en «Otros gastos» (' + money(otrosVal, { d: 0 }) + '): toca para revisar o clasificar →</button>' : '')
+    + '</div>'
+    : '';
+
+  const curM = monthKey(today());
+  const nextM = monthAdd(m, 1);
+  const canNext = nextM <= curM;
   const upSlice = up.slice(0, isMobile ? 2 : 3);
   const tag = isMobile ? 'section' : 'aside';
   const clsWrap = isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card';
 
-  return '<' + tag + ' class="' + clsWrap + '" data-act="flow-detail" data-id="' + esc(m) + '" role="button" tabindex="0" aria-label="Ver detalle del flujo de ' + esc(monthCap) + '">'
-    + '<div class="module-title"><b>Flujo de ' + esc(monthCap) + '</b><div class="row">' + statusPill + '<span class="flow-chevron">Detalle ›</span></div></div>'
-    + '<div class="flow-nums">'
-    + '<div><small>Ingresos</small><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
-    + '<div><small>Gastos</small><b class="flow-exp">' + money(mt.exp, { d: 0 }) + '</b></div>'
-    + '<div><small>Balance</small><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b></div>'
+  return '<' + tag + ' class="' + clsWrap + '">'
+    + '<div class="module-title"><div class="flow-month-nav"><button type="button" class="flow-m-btn" data-flow-month="' + esc(prevM) + '" aria-label="Mes anterior">‹</button><b>Flujo de ' + esc(monthCap) + '</b>' + (canNext ? '<button type="button" class="flow-m-btn" data-flow-month="' + esc(nextM) + '" aria-label="Mes siguiente">›</button>' : '') + '</div>'
+    + '<div class="row">' + statusPill + '<button type="button" class="link-btn" data-act="flow-detail" data-id="' + esc(m) + '">Detalle ›</button></div></div>'
+    + '<div class="flow-dual">'
+    + '<button type="button" class="flow-dual-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'in', cat: '' })) + '\'>'
+    + '<div class="flow-dual-head"><span>Ingresos</span><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
+    + '<div class="flow-dual-track"><i style="width:' + incW.toFixed(1) + '%;background:var(--up)"></i></div>'
+    + '</button>'
+    + '<button type="button" class="flow-dual-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'out', cat: '' })) + '\'>'
+    + '<div class="flow-dual-head"><span>Gastos</span><b class="flow-exp">' + money(mt.exp, { d: 0 }) + '</b></div>'
+    + '<div class="flow-dual-track"><i style="width:' + expW.toFixed(1) + '%;background:var(--down)"></i></div>'
+    + '</button>'
     + '</div>'
-    + '<div class="flow-bar" aria-hidden="true">'
-    + (expW ? '<i class="flow-bar-exp" style="width:' + expW.toFixed(1) + '%"></i>' : '')
-    + (saveW ? '<i class="flow-bar-save" style="width:' + saveW.toFixed(1) + '%"></i>' : '')
-    + '</div>'
-    + '<div class="flow-bar-cap">' + barCaption + '</div>'
-    + '<div class="flow-kpis-grid">'
-    + '<div class="flow-kpi ' + dayTone + '"><small>Puedes gastar hoy</small><b>' + money(s.per, { d: 0 }) + '/día</b><span>para no bajar saldo</span></div>'
-    + '<div class="flow-kpi ' + cushTone + '"><small>Reserva</small><b>' + (cush == null ? '—' : nf(cush, 1) + '\u00A0meses') + '</b><span>' + (avgExp ? 'gasto ~' + money(avgExp, { d: 0 }) + '/m' : 'liquidez') + '</span></div>'
-    + '<div class="flow-kpi"><small>Fin de mes est.</small><b>' + money(s.f.end, { d: 0 }) + '</b><span>saldo previsto</span></div>'
-    + '</div>'
+    + '<div class="flow-balance-line"><span>Balance del mes</span><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b>'
+    + (prevMt.exp > 0 ? '<small class="faint"> · ' + MONTHS[+prevM.slice(5) - 1] + ': ' + money(prevMt.save, { sign: true, d: 0 }) + '</small>' : '') + '</div>'
+    + catsHTML
     + extraHTML
     + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line"><time>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + '</time><span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + '<div class="flow-foot-hint">Toca para ver explicación, comparativa y desglose ›</div>'
+    + '<button type="button" class="flow-foot-btn" data-act="flow-detail" data-id="' + esc(m) + '">Ver gráfico diario, reserva y previsión ›</button>'
     + '</' + tag + '>';
 }
 
@@ -208,7 +250,7 @@ function vResumenDesktop() {
   const nw = netWorth(), inv = investmentSummary(), ds = derivSummary(), ser = netSeries(rangeDays()), pts = ser.pts;
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
-  const m = monthKey(today()), mt = monthTotals(m), s = safeToSpend(), cash = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), derivEq = nw.parts.deriv || 0, al = alerts().slice(0, 3), up = upcoming(31).slice(0, 3);
+  const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), s = safeToSpend(), cash = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), derivEq = nw.parts.deriv || 0, al = alerts().slice(0, 4), up = upcoming(31).slice(0, 3);
   const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 6);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const assets = homeAssets(nw.rows), ders = derivRows();
@@ -253,11 +295,8 @@ function vResumenDesktop() {
       + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver el desglose por categorías.'))
       + '<div class="panel-foot">' + svgCompare(m) + '</div></section>';
 
-  const flowExtraDesktop = (al.length || (hasInv && cats.length))
-    ? '<div class="flow-extra">'
-      + al.map(a => '<div class="decision-line"><b>' + esc(a.txt) + '</b><button type="button" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button></div>').join('')
-      + (hasInv && cats.length && al.length < 2 ? '<div class="label">Principales gastos</div>' + cats.slice(0, 2 - al.length).map(([k, v]) => { const c = catById(k); return '<div class="mini-cat-line"><span class="mini-cat-name"><i style="background:var(' + c.color + ')"></i>' + esc(c.name) + '</span><span class="num"><b>' + money(v, { d: 0 }) + '</b> <small class="faint">' + nf(mt.exp ? v / mt.exp * 100 : 0, 0) + '\u00A0%</small></span></div>'; }).join('') : '')
-      + '</div>'
+  const flowExtraDesktop = al.length
+    ? '<div class="flow-extra"><div class="label">Avisos (' + al.length + ')</div>' + al.map(renderAlertItemHTML).join('') + '</div>'
     : '';
   const chartH = hasInv ? 185 : 156;
 
@@ -417,6 +456,101 @@ function marketChartDeck(sym) {
     + '</section>';
 }
 
+function computeDerivScenario(ctx, shockPct = marketShock, includePlan = derivIncludePlan) {
+  const { ders } = ctx;
+  const usdFx = fx('USD') || 1.08;
+  const marginCoveredKeys = new Set(ders.filter(d => d.isSpotMargin).map(d => d.acc + '|' + d.markSym));
+  const rawSpotRows = positionRows().filter(r => !r.bank && !FIAT.includes(r.asset) && assetCls(r.asset) !== 'stable' && !marginCoveredKeys.has(r.acc + '|' + r.asset));
+  const pureSpotEur = sum(rawSpotRows.map(r => r.eur));
+  const spotBefore = pureSpotEur;
+  const spotShock = pureSpotEur * shockPct / 100;
+
+  let derivBefore = 0, derivShock = 0;
+  const posResults = [];
+  for (const d of ders) {
+    const eqBefore = Math.max(0, d.marginEUR + (d.isSpotMargin ? 0 : d.pnlEUR));
+    derivBefore += eqBefore;
+    const dir = d.side === 'short' ? -1 : 1;
+    const rawDelta = d.notionalEUR * dir * (shockPct / 100);
+    const newMark = d.mark ? d.mark * (1 + shockPct / 100) : 0;
+    const hitLiq = !!(d.liq && newMark && (d.side === 'long' ? newMark <= d.liq : newMark >= d.liq));
+    const delta = hitLiq ? -eqBefore : Math.max(-eqBefore, rawDelta);
+    derivShock += delta;
+    const distPct = (d.liq && newMark > 0) ? ((d.side === 'long' ? (newMark - d.liq) : (d.liq - newMark)) / newMark) * 100 : null;
+    posResults.push({ instr: d.instr, hitLiq, delta, distPct });
+  }
+
+  let planNote = '', hitPlanLiq = false;
+  if (includePlan && typeof computeStrategyState === 'function') {
+    const s = computeStrategyState(), sim = computePlanSimulation(s);
+    const targetBtc = sim.priceUsd * (1 + shockPct / 100);
+    const filled = sim.ladder.rungs.filter(r => r.simulated && targetBtc <= r.priceUsd);
+    if (filled.length) {
+      const last = filled.at(-1);
+      hitPlanLiq = last.newLiq > 0 && targetBtc <= last.newLiq;
+      planNote = hitPlanLiq
+        ? 'Con la escalera del Plan (' + filled.length + ' escalones), a ese precio tocaría liquidación (' + nf(last.newLiq, 0) + ' $).'
+        : 'Con la escalera del Plan entrarían ' + filled.length + ' escalones (' + nf(last.cumQty, 4) + ' ' + sim.sym + ' · liq. ' + nf(last.newLiq, 0) + ' $).';
+    }
+  }
+
+  const totalBefore = spotBefore + derivBefore;
+  const totalImpact = spotShock + derivShock;
+  const totalAfter = Math.max(0, totalBefore + totalImpact);
+  const btcNow = state.prices?.BTC?.usd || (priceEUR('BTC') * usdFx) || 0;
+  const btcAfter = btcNow > 0 ? btcNow * (1 + shockPct / 100) : 0;
+
+  return {
+    shockPct, pureSpotEur, spotShock, derivBefore, derivShock, totalBefore, totalImpact, totalAfter,
+    btcNow, btcAfter, posResults, hitLiqCount: posResults.filter(p => p.hitLiq).length, planNote, hitPlanLiq
+  };
+}
+
+function renderDerivScenarioOutHTML(ctx) {
+  const sc = computeDerivScenario(ctx, marketShock, derivIncludePlan);
+  return '<div id="deriv-scen-out">'
+    + (sc.btcAfter > 0 ? '<div class="deriv-scen-btc">BTC estimado: <b>' + nf(sc.btcAfter, 0) + ' $</b> (' + (sc.shockPct >= 0 ? '+' : '') + sc.shockPct + ' %)</div>' : '')
+    + '<div class="deriv-scen-totals"><div><small>Antes</small><b>' + money(sc.totalBefore, { d: 0 }) + '</b></div><div><small>Impacto</small><b class="' + cls(sc.totalImpact) + '">' + money(sc.totalImpact, { sign: true, d: 0 }) + '</b></div><div><small>Después</small><b>' + money(sc.totalAfter, { d: 0 }) + '</b></div></div>'
+    + '<div class="deriv-scen-split"><span>Spot 1x: <b class="' + cls(sc.spotShock) + '">' + money(sc.spotShock, { sign: true, d: 0 }) + '</b></span><span>Margen y derivados: <b class="' + cls(sc.derivShock) + '">' + money(sc.derivShock, { sign: true, d: 0 }) + '</b></span></div>'
+    + (sc.posResults.length ? '<div class="deriv-scen-list">' + sc.posResults.map(p => '<div class="deriv-scen-pos"><span>' + esc(p.instr) + '</span>' + (p.hitLiq ? '<span class="tag err">LIQUIDADA</span>' : '<span class="faint">' + (p.distPct != null ? 'colchón ' + nf(p.distPct, 1) + '%' : 'sin liq.') + '</span>') + '<b class="' + cls(p.delta) + '">' + money(p.delta, { sign: true, d: 0 }) + '</b></div>').join('') + '</div>' : '')
+    + (sc.planNote ? (sc.hitPlanLiq ? '<div class="callout err mt-8"><b>Escalera del Plan:</b> ' + esc(sc.planNote) + '</div>' : '<p class="note mt-8">' + esc(sc.planNote) + '</p>') : '')
+    + (sc.hitLiqCount ? '<div class="callout err mt-8"><b>' + sc.hitLiqCount + (sc.hitLiqCount === 1 ? ' posición liquidada' : ' posiciones liquidadas') + '</b> en este escenario.</div>' : '<p class="note mt-8">Ninguna posición abierta alcanza su precio de liquidación en este escenario.</p>')
+    + '</div>';
+}
+
+function renderDerivsView(ctx, isMobile = false) {
+  const { ders, ds } = ctx;
+  const posLbl = ds.count === 1 ? '1 posición' : ds.count + ' posiciones';
+  const orders = state.apiOrders || [];
+  const planLadder = (typeof getStrategy === 'function' ? getStrategy().cfg?.ladder || [] : []).filter(r => r.enabled && r.amountUsd > 0);
+  const kpis = '<div class="kpi-strip mb-16">'
+    + '<div class="kpi-card"><small>Capital en riesgo</small><b>' + money(ds.equityEUR, { d: 0 }) + '</b><span>' + posLbl + ' · margen ' + money(ds.totalMarginEUR, { d: 0 }) + '</span></div>'
+    + '<div class="kpi-card"><small>Exposición neta</small><b class="' + cls(ds.netExposureEUR) + '">' + money(ds.netExposureEUR, { sign: true, d: 0 }) + '</b><span>Bruta ' + money(ds.grossNotionalEUR, { d: 0 }) + '</span></div>'
+    + '<div class="kpi-card"><small>Ganancia / pérdida</small><b class="' + cls(ds.totalPnlEUR) + '">' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</b><span>Abierto estimado</span></div>'
+    + '<div class="kpi-card"><small>Liquidación más cercana</small><b class="' + (ds.minLiqDist != null && ds.minLiqDist < 12 ? 'down' : ds.minLiqDist != null && ds.minLiqDist < 22 ? 'warn' : '') + '">' + (ds.minLiqDist != null ? '−' + nf(ds.minLiqDist, 1) + '\u00A0%' : '—') + '</b><span>' + (ds.atRiskCount ? ds.atRiskCount + ' en atención' : 'Margen holgado') + '</span></div></div>';
+
+  const posPanel = '<section class="panel ' + (isMobile ? '' : 'span8') + '"><div class="module-title"><b>Posiciones abiertas (' + ders.length + ')</b>' + btn(ico('plus') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>'
+    + (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados ni margen abierto', 'Conecta OKX/Kraken o pulsa «+ Derivado» para registrar una posición manual.'))
+    + (orders.length || planLadder.length
+      ? '<div class="deriv-orders-box mt-14"><div class="module-title"><b>Órdenes previstas del Plan (' + (orders.length || planLadder.length) + ')</b><button type="button" class="link-btn" data-go="inversiones" data-inv-plan="1">Editar en Plan ›</button></div>'
+        + (orders.length
+          ? orders.slice(0, 4).map(o => '<div class="deriv-ord-line"><span class="tag ok">OKX</span><span>' + esc(o.symbol) + ' · ' + nf(o.price, 0) + ' $</span><b>' + nf(o.amountUsd, 0) + ' USDC</b></div>').join('')
+          : planLadder.slice(0, 4).map((r, i) => '<div class="deriv-ord-line"><span class="tag">Plan E' + (i + 1) + '</span><span>BTC @ ' + nf(r.priceUsd, 0) + ' $</span><b>' + nf(r.amountUsd, 0) + ' USDC</b></div>').join(''))
+        + '</div>'
+      : '')
+    + '</section>';
+
+  const scenPanel = '<section class="panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>Simulador de escenario</b><b id="pv-derivShock" class="' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
+    + '<p class="note mt-0">Mueve el mercado y comprueba tu patrimonio y liquidaciones (sin contar doble tu Spot Margin).</p>'
+    + '<input type="range" class="deriv-shock-slider" min="-60" max="150" step="5" value="' + marketShock + '" data-deriv-shock="1">'
+    + '<div class="row my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
+    + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Incluir escalera del Plan</span></label>' : '')
+    + renderDerivScenarioOutHTML(ctx)
+    + '</section>';
+
+  return kpis + (isMobile ? posPanel + scenPanel : '<div class="grid">' + posPanel + scenPanel + '</div>');
+}
+
 function vInvDesktop() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
   const wl = watchlistSymbols(list), trends = state.market._trends?.rows || [];
@@ -443,16 +577,7 @@ function vInvDesktop() {
   if (invTab === 'plan') {
     tabBody = renderStrategyView(false);
   } else if (invTab === 'derivs') {
-    tabBody = '<div class="kpi-strip mb-16">'
-      + '<div class="kpi-card"><small>PyG abierto</small><b class="' + cls(ds.totalPnlEUR) + '">' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</b><span>' + posLbl + ' · capital ' + money(ds.equityEUR, { d: 0 }) + '</span></div>'
-      + '<div class="kpi-card"><small>Margen usado</small><b>' + money(ds.totalMarginEUR, { d: 0 }) + '</b><span>Bruta ' + money(ds.grossNotionalEUR, { d: 0 }) + '</span></div>'
-      + '<div class="kpi-card"><small>Exposición neta</small><b class="' + cls(ds.netExposureEUR) + '">' + money(ds.netExposureEUR, { sign: true, d: 0 }) + '</b><span>Largo − Corto</span></div>'
-      + '<div class="kpi-card"><small>Menor dist. liq.</small><b class="' + (ds.minLiqDist != null && ds.minLiqDist < 12 ? 'down' : '') + '">' + (ds.minLiqDist != null ? nf(ds.minLiqDist, 1) + '\u00A0%' : '—') + '</b><span>' + (ds.atRiskCount ? ds.atRiskCount + ' en atención' : 'Margen holgado') + '</span></div></div>'
-      + '<div class="grid"><section class="panel span8"><div class="module-title"><b>Posiciones de Derivados y Márgenes</b></div>'
-      + (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados abiertos', 'Conecta KuCoin/Kraken Futures en solo lectura o registra una posición manual con el botón superior.'))
-      + '</section><section class="panel span4"><div class="module-title"><b>Simulador de escenario</b></div><p class="note mt-0">Impacto estimado si el mercado se mueve:</p><div class="seg seg-full my-12">' + [-20, -10, 10, 20].map(n => '<button type="button" class="' + (marketShock === n ? 'on' : '') + '" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div><div class="stat"><small>Spot (' + money(spotShock, { sign: true, d: 0 }) + ') + Derivados (' + money(derivShock, { sign: true, d: 0 }) + ')</small><b class="' + cls(stressImpact) + '">' + money(stressImpact, { sign: true, d: 0 }) + '</b></div>'
-      + (stressLiqHits.length ? '<div class="callout err mt-12"><b>Riesgo de liquidación (' + stressLiqHits.length + '):</b> ' + stressLiqHits.map(x => esc(x.instr)).join(', ') + '</div>' : '<p class="note">Ningún derivado alcanza su precio de liquidación en este escenario.</p>')
-      + '</section></div>';
+    tabBody = renderDerivsView(ctx, false);
   } else if (invTab === 'ops') {
     const okxHistBtns = (state.workerInfo?.exchanges?.okx ? btn('Importar OKX BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'ghost small') : '') + (state.workerInfo?.exchanges?.okx_eth ? btn('Importar OKX ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'ghost small') : '');
     tabBody = '<section class="panel"><div class="module-title"><b>Historial de operaciones (' + ops.length + ')</b><div class="row">' + okxHistBtns + (state.workerInfo?.exchanges?.kucoin ? btn('Importar KuCoin API', 'data-act="sync-hist" data-id="kucoin"', 'ghost small') : '') + (state.workerInfo?.exchanges?.kraken ? btn('Importar Kraken API', 'data-act="sync-hist" data-id="kraken"', 'ghost small') : '') + '</div></div>' + opsTable(ops) + '</section>';
@@ -663,7 +788,7 @@ function vCopilotDesktop() {
     + '<div class="label">Análisis rápidos</div>'
     + presetBtn('brief', 'Posición hoy') + presetBtn('portfolio', 'Cartera y derivados') + presetBtn('spend', 'Análisis de gasto') + presetBtn('risk', 'Riesgos 30 días')
     + '</aside><section class="ai-chat-main">'
-    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map(m => '<div class="ai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '">' + (m.role === 'user' ? esc(m.text) : renderMarkdown(m.text)) + '</div>').join('') : '<div class="empty ai-empty"><b>¿Qué quieres analizar hoy?</b><p class="note">Puedo revisar tus posiciones abiertas, márgenes de derivados, liquidaciones o gastos. La IA no opera ni garantiza beneficios.</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos…</div>' : '') + '</div>'
+    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map((m, i) => renderAIMsgHTML(m, i)).join('') : '<div class="empty ai-empty"><b>¿Qué quieres analizar hoy?</b><p class="note">Puedo revisar tus posiciones abiertas, márgenes de derivados, liquidaciones o gastos. La IA no opera ni garantiza beneficios.</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos…</div>' : '') + '</div>'
     + (!th.msgs.length ? '<div class="ai-suggestions">'
       + '<button type="button" class="chip" data-chat-ask="¿Qué posiciones tengo abiertas ahora y cuál es mi riesgo de liquidación?">Posiciones y liquidación</button>'
       + '<button type="button" class="chip" data-chat-ask="¿En qué estoy gastando más este mes y cuánto puedo gastar al día?">Gastos este mes</button>'

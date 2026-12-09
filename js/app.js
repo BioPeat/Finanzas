@@ -781,8 +781,17 @@ async function act(a, el) {
     }
     case 'strat-copy-order': {
       const s = computeStrategyState(), sim = computePlanSimulation(s);
-      const txt = sim.sym + ' · Capital ' + round(sim.equityEur, 0) + ' € · ' + nf(sim.lev, 1) + 'x · Aporte ' + sim.monthlyEur + ' €/mes · Liq. ' + (sim.liqUsd ? nf(sim.liqUsd, 0) + ' $' : 'N/A') + ' · Compras cada -' + s.cfg.dipStepPct + '%';
+      const txt = sim.sym + ' · Capital ' + round(sim.real.equityEur, 0) + ' € · ' + nf(sim.real.lev, 2) + 'x · Liq. hoy ' + (sim.real.liqUsd ? nf(sim.real.liqUsd, 0) + ' $' : 'N/A') + ' · Escalera ' + sim.ladder.activeCount + ' escalones (liq. ' + (sim.ladder.finalLiqUsd ? nf(sim.ladder.finalLiqUsd, 0) + ' $' : 'N/A') + ')';
       copyText(txt, 'Resumen del Plan copiado');
+      break;
+    }
+    case 'ai-retry': {
+      const th = getActiveChat(), idx = +id;
+      const msg = th.msgs[idx];
+      if (msg && msg.retryText && !aiChatBusy) {
+        th.msgs.splice(idx, 1);
+        await sendChatMessage(msg.retryText, { retry: true });
+      }
       break;
     }
   }
@@ -792,7 +801,7 @@ document.addEventListener('click', async e => {
   if (Date.now() - lastSwipe < 350) { e.preventDefault(); return; }
   const ask = e.target.closest('[data-chat-ask]');
   if (ask) { sendChatMessage(ask.dataset.chatAsk); return; }
-  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-select-sym],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
+  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
   if (!t) return;
   const d = t.dataset;
   if (d.act) { e.preventDefault(); await act(d.act, t); return; }
@@ -810,19 +819,47 @@ document.addEventListener('click', async e => {
   if (d.invview) { invView = d.invview; render(); if (invView === 'plan') loadStrategyMarketData(false); if (invView === 'resumen') ensureRadarFresh(); return; }
   if (d.invtab) { invTab = d.invtab; render(); if (invTab === 'plan') loadStrategyMarketData(false); if (invTab === 'radar') ensureRadarFresh(); return; }
   if (d.radartab) { radarTab = d.radartab; render(); ensureRadarFresh(); return; }
+  if (d.flowMonth != null) { flowMonth = d.flowMonth; render(); return; }
   if (d.planchart) { planChartTab = d.planchart; updatePlanLiveUI(); return; }
-  if (d.planAsset) { const st = getStrategy(); st.cfg.activeAsset = d.planAsset; st.cfg.useLivePosition = true; st.cfg._levTouched = false; render(); schedulePlanSave(); return; }
-  if (d.planSyncLive) { const st = getStrategy(); st.cfg.useLivePosition = true; st.cfg._levTouched = false; render(); schedulePlanSave(); return; }
+  if (d.planAsset) { const st = getStrategy(); st.cfg.activeAsset = d.planAsset; st.cfg.useLivePosition = true; render(); schedulePlanSave(); return; }
+  if (d.planSyncLive) { const st = getStrategy(); st.cfg.useLivePosition = true; render(); schedulePlanSave(); return; }
+  if (d.planShield != null) { const st = getStrategy(); st.cfg.applyMonthlyShield = d.planShield === '1'; render(); schedulePlanSave(); return; }
+  if (d.planSelector) { const st = getStrategy(); st.cfg.okxSelectorLev = +d.planSelector; render(); schedulePlanSave(); return; }
+  if (d.planAutorepayScope) { planAutoRepayScope = d.planAutorepayScope; updatePlanLiveUI(); return; }
+  if (d.planPreset) {
+    const st = getStrategy();
+    if (d.planPreset === 'dca4') st.cfg.ladder = defaultPlanLadder();
+    else if (d.planPreset === 'two2') st.cfg.ladder = twoStepLadder();
+    else if (d.planPreset === 'clear') st.cfg.ladder = [];
+    render(); schedulePlanSave(); return;
+  }
+  if (d.planImportOrders) {
+    const s = computeStrategyState(), sim = computePlanSimulation(s);
+    const ords = (state.apiOrders || []).filter(o => baseSym(o.symbol) === sim.sym && o.side === 'buy');
+    if (ords.length) {
+      const st = getStrategy();
+      st.cfg.ladder = ords.map((o, i) => ({ id: 'okx_' + (o.id || i), priceUsd: Math.round(o.price), amountUsd: Math.round(o.amountUsd || o.sizeBase * o.price), enabled: true, note: 'OKX abierta' }));
+      render(); schedulePlanSave(); toast(ords.length + ' órdenes importadas a la escalera');
+    }
+    return;
+  }
+  if (d.planAddRung) {
+    const st = getStrategy();
+    const lastPx = st.cfg.ladder.length ? Math.min(...st.cfg.ladder.map(r => +r.priceUsd || 40000)) : 42000;
+    st.cfg.ladder.push({ id: 'r_' + uid(), priceUsd: Math.max(1000, Math.round(lastPx * 0.94 / 100) * 100), amountUsd: 500, enabled: true, note: '' });
+    render(); schedulePlanSave(); return;
+  }
+  if (d.planRmRung) {
+    const st = getStrategy();
+    st.cfg.ladder = st.cfg.ladder.filter(r => r.id !== d.planRmRung);
+    render(); schedulePlanSave(); return;
+  }
   if (d.planSet) {
-    const k = d.planSet, v = +d.val;
+    const k = d.planSet, v = +t.dataset.val;
     const st = getStrategy();
     st.cfg[k] = v;
-    if (k === 'targetLev') st.cfg._levTouched = true;
     const inp = document.querySelector('[data-plan-ctrl="' + k + '"]');
     if (inp) inp.value = String(v);
-    if (k === 'dipLevels') {
-      document.querySelectorAll('[data-plan-set="dipLevels"]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.val === v)));
-    }
     updatePlanLiveUI(k);
     schedulePlanSave();
     return;
@@ -855,10 +892,27 @@ document.addEventListener('input', e => {
     const k = t.dataset.planCtrl, v = +t.value;
     const st = getStrategy();
     st.cfg[k] = v;
-    if (k === 'capitalEur') st.cfg.useLivePosition = false;
-    if (k === 'targetLev') st.cfg._levTouched = true;
     updatePlanLiveUI(k);
     schedulePlanSave();
+    return;
+  }
+  if (t.dataset && t.dataset.ladderId && t.dataset.ladderField) {
+    const st = getStrategy();
+    const r = st.cfg.ladder.find(x => x.id === t.dataset.ladderId);
+    if (r) {
+      r[t.dataset.ladderField] = Math.max(0, +t.value || 0);
+      updatePlanLiveUI('ladder');
+      schedulePlanSave();
+    }
+    return;
+  }
+  if (t.dataset && t.dataset.derivShock) {
+    marketShock = +t.value;
+    const lbl = $('pv-derivShock');
+    if (lbl) { lbl.textContent = (marketShock > 0 ? '+' : '') + marketShock + ' %'; lbl.className = cls(marketShock); }
+    document.querySelectorAll('[data-scenario]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.scenario === marketShock)));
+    const out = $('deriv-scen-out');
+    if (out) out.outerHTML = renderDerivScenarioOutHTML(buildPortfolioContext());
     return;
   }
   if (t.id === 'f-q') { filt.q = t.value; clearTimeout(t._tm); t._tm = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); }
@@ -874,6 +928,18 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target, m = { 'f-m': 'm', 'f-cat': 'cat', 'f-type': 'type', 'f-acc': 'acc' }[t.id];
   if (m) { filt[m] = t.value; render(); return; }
+  if (t.dataset && t.dataset.planToggleRung) {
+    const st = getStrategy();
+    const r = st.cfg.ladder.find(x => x.id === t.dataset.planToggleRung);
+    if (r) { r.enabled = !!t.checked; updatePlanLiveUI('ladder'); schedulePlanSave(); }
+    return;
+  }
+  if (t.dataset && t.dataset.derivIncludePlan) {
+    derivIncludePlan = !!t.checked;
+    const out = $('deriv-scen-out');
+    if (out) out.outerHTML = renderDerivScenarioOutHTML(buildPortfolioContext());
+    return;
+  }
   if (t.id === 'tax-year') { state.settings.taxYear = t.value; m721 = null; save(false); render(); return; }
   if (t.id === 'tax-extra') { taxExtra = toNum(t.value) || 0; render(); return; }
   if (t.id === 'set-low') { change(() => { state.settings.lowBal = toNum(t.value) || 0; }); return; }

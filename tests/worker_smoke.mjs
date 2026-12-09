@@ -180,7 +180,7 @@ try {
   globalThis.fetch = async (url) => {
     const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
     tried1.push(m);
-    if (m === 'gemini-3.8-flash') return new Response(JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }), { status: 503 });
+    if (m === 'gemini-3.5-flash-lite') return new Response(JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }), { status: 503 });
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK_FAST_FALLBACK' }] } }] }), { status: 200 });
   };
   r = await call('/ai', { method: 'POST', body: JSON.stringify({ mode: 'chat', provider: 'gemini', messages: [{ role: 'user', text: 'Hola' }], context: {} }) });
@@ -189,8 +189,8 @@ try {
   r = await worker.fetch(new Request('https://worker.test/ai', { method: 'POST', headers: { Origin: envGemini.ALLOWED_ORIGIN, 'X-Caudal-Token': envGemini.TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'chat', provider: 'gemini', messages: [{ role: 'user', text: 'Hola' }], context: {} }) }), envGemini);
   j = await r.json();
   assert.equal(r.status, 200);
-  assert.deepEqual(tried1, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
-  assert.equal(j.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(tried1, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(j.model, 'gemini-3.8-flash');
 
   globalThis.fetch = async (url) => {
     const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
@@ -200,8 +200,8 @@ try {
   r = await worker.fetch(new Request('https://worker.test/ai', { method: 'POST', headers: { Origin: envGemini.ALLOWED_ORIGIN, 'X-Caudal-Token': envGemini.TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'chat', provider: 'gemini', messages: [{ role: 'user', text: 'Hola 2' }], context: {} }) }), envGemini);
   j = await r.json();
   assert.equal(r.status, 200);
-  assert.deepEqual(tried2, ['gemini-3.5-flash-lite']);
-  assert.equal(j.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(tried2, ['gemini-3.8-flash']);
+  assert.equal(j.model, 'gemini-3.8-flash');
 
   globalThis.fetch = async (url) => {
     const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
@@ -212,8 +212,8 @@ try {
   r = await worker.fetch(new Request('https://worker.test/ai', { method: 'POST', headers: { Origin: envGemini.ALLOWED_ORIGIN, 'X-Caudal-Token': envGemini.TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'chat', provider: 'gemini', model: 'gemini-custom-429', messages: [{ role: 'user', text: 'Hola 3' }], context: {} }) }), envGemini);
   j = await r.json();
   assert.equal(r.status, 200);
-  assert.deepEqual(tried3, ['gemini-custom-429', 'gemini-3.5-flash-lite']);
-  assert.equal(j.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(tried3, ['gemini-custom-429', 'gemini-3.8-flash']);
+  assert.equal(j.model, 'gemini-3.8-flash');
 
   globalThis.fetch = async (url) => {
     const m = String(url).match(/models\/([^:]+):/)?.[1] || '';
@@ -223,7 +223,7 @@ try {
   r = await worker.fetch(new Request('https://worker.test/ai', { method: 'POST', headers: { Origin: envGemini.ALLOWED_ORIGIN, 'X-Caudal-Token': envGemini.TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'chat', provider: 'gemini', messages: [{ role: 'user', text: 'Hola 4' }], context: {} }) }), envGemini);
   j = await r.json();
   assert.equal(r.status, 500);
-  assert.deepEqual(tried4, ['gemini-3.5-flash-lite']);
+  assert.deepEqual(tried4, ['gemini-3.8-flash']);
   assert.match(j.error, /API key not valid/);
 } finally {
   globalThis.fetch = origFetch;
@@ -322,8 +322,8 @@ try {
   assert.equal(okxUrls.includes('https://eea.okx.com/api/v5/account/balance'), true);
   assert.equal(okxUrls.includes('https://eea.okx.com/api/v5/asset/balances'), true);
   assert.equal(j.exchanges.kraken.assets.ZEUR, 120);
-  assert.equal(krakenNonces.length, 3);
-  assert.equal(krakenNonces[1] > krakenNonces[0] && krakenNonces[2] > krakenNonces[1], true);
+  assert.equal(krakenNonces.length, 4);
+  assert.equal(krakenNonces[1] > krakenNonces[0] && krakenNonces[2] > krakenNonces[1] && krakenNonces[3] > krakenNonces[2], true);
   assert.equal(j.exchanges.kraken_futures.assets.USD, 250);
   assert.deepEqual(krFutSigned, ['/api/v3/accounts', '/api/v3/openpositions']);
 
@@ -495,6 +495,84 @@ try {
   assert.equal(j.trending.some(x => x.symbol === 'USDC'), false);
   assert.equal(j.volume[0].symbol, 'BTC');
   assert.equal(j.macro.length >= 1, true);
+
+  // Verify Gemini 3.x omits temperature, sanitizes poisoned model turns, OKX returns openOrders, and Kraken retries 526 with fresh nonce
+  let kr526Hits = 0;
+  const gemPayloads = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://api.kraken.com/0/private/Balance')) {
+      kr526Hits++;
+      if (kr526Hits === 1) return new Response('SSL Error', { status: 526 });
+      return new Response(JSON.stringify({ error: [], result: { ZEUR: '50' } }), { status: 200 });
+    }
+    if (u.startsWith('https://api.kraken.com/0/private/')) {
+      return new Response(JSON.stringify({ error: [], result: {} }), { status: 200 });
+    }
+    if (u.startsWith('https://www.okx.com/api/v5/trade/orders-pending')) {
+      return new Response(JSON.stringify({
+        code: '0',
+        data: u.includes('MARGIN') ? [{ ordId: 'ord1', instId: 'BTC-USDC', instType: 'MARGIN', side: 'buy', ordType: 'limit', px: '42000', sz: '250', accFillSz: '0', tgtCcy: 'quote_ccy', lever: '10', tdMode: 'cross', cTime: '1700000000000' }] : []
+      }), { status: 200 });
+    }
+    if (u.startsWith('https://www.okx.com/api/v5/')) {
+      if (u.includes('/account/balance')) return new Response(JSON.stringify({ code: '0', data: [{ totalEq: '850', mgnRatio: '19.6', details: [{ ccy: 'BTC', eq: '0.038', cashBal: '0.038', eqUsd: '1668', liab: '0' }, { ccy: 'USDC', eq: '-818', cashBal: '0', liab: '818' }] }] }), { status: 200 });
+      return new Response(JSON.stringify({ code: '0', data: [] }), { status: 200 });
+    }
+    if (u.includes('generativelanguage.googleapis.com')) {
+      gemPayloads.push({ url: u, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK Gemini real' }] } }] }), { status: 200 });
+    }
+    throw new Error('Unexpected fetch in rev23 test: ' + u);
+  };
+  const envRev23 = {
+    ...env,
+    KRAKEN_KEY: 'kr_key', KRAKEN_SECRET: Buffer.from('kr_sec').toString('base64'),
+    OKX_KEY: 'okx_k', OKX_SECRET: 'okx_s', OKX_PASSPHRASE: 'okx_p',
+    GEMINI_API_KEY: 'gem_test_key'
+  };
+  r = await worker.fetch(new Request('https://worker.test/balances', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), envRev23);
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(kr526Hits, 2);
+  assert.equal(j.exchanges.kraken.assets.ZEUR, 50);
+  assert.equal(j.exchanges.okx.openOrders.length, 1);
+  assert.equal(j.exchanges.okx.openOrders[0].price, 42000);
+  r = await worker.fetch(new Request('https://worker.test/ai', {
+    method: 'POST',
+    headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'chat',
+      context: { summary: { netWorth: 1500 } },
+      messages: [
+        { role: 'user', text: 'hola' },
+        { role: 'assistant', text: 'Como modelo local de respaldo (debido a un error temporal)...' },
+        { role: 'user', text: '¿cómo estoy?' }
+      ]
+    })
+  }), envRev23);
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.text, 'OK Gemini real');
+  assert.equal('temperature' in gemPayloads[0].body.generationConfig, false);
+  assert.equal(gemPayloads[0].body.contents.some(c => JSON.stringify(c).includes('modelo local de respaldo')), false);
+
+  // Verify KRAKEN_PROXY_TOKEN is only sent to non-Kraken relay URLs
+  const proxyHeadersSeen = [];
+  globalThis.fetch = async (url, init) => {
+    proxyHeadersSeen.push({ url: String(url), tok: init?.headers?.['X-Proxy-Token'] || null });
+    return new Response(JSON.stringify({ error: [], result: { ZEUR: '10' } }), { status: 200 });
+  };
+  await worker.fetch(new Request('https://worker.test/balances', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), {
+    ...env, KRAKEN_KEY: 'kr_key', KRAKEN_SECRET: Buffer.from('kr_sec').toString('base64'),
+    KRAKEN_BASE: 'https://relay.example', KRAKEN_PROXY_TOKEN: 'px_123'
+  });
+  await worker.fetch(new Request('https://worker.test/balances', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), {
+    ...env, KRAKEN_KEY: 'kr_key', KRAKEN_SECRET: Buffer.from('kr_sec').toString('base64'),
+    KRAKEN_PROXY_TOKEN: 'px_123'
+  });
+  assert.equal(proxyHeadersSeen.some(x => x.url.startsWith('https://relay.example') && x.tok === 'px_123'), true);
+  assert.equal(proxyHeadersSeen.some(x => x.url.startsWith('https://api.kraken.com') && x.tok !== null), false);
 } finally {
   globalThis.fetch = origFetch;
 }

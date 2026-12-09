@@ -13,7 +13,7 @@ function vResumenMobile() {
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
   const isB = a => a.kind === 'bank' || a.kind === 'cash';
   const accs = state.accounts.slice().sort((a, b) => (isB(b) - isB(a)) || (accValue(b, nw.rows) - accValue(a, nw.rows))), assets = homeAssets(nw.rows), ders = derivRows(), cash = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), derivEq = nw.parts.deriv || 0;
-  const m = monthKey(today()), mt = monthTotals(m), s = safeToSpend(), up = upcoming(31).slice(0, 3), al = alerts().slice(0, 3);
+  const m = flowMonth || monthKey(today()), mt = monthTotals(m), s = safeToSpend(), up = upcoming(31).slice(0, 3), al = alerts().slice(0, 4);
   const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 4);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const monthWord = monthLong(m).split(' ')[0], monthCap = monthWord.replace(/^./, c => c.toUpperCase());
@@ -59,7 +59,7 @@ function vResumenMobile() {
     + (hasInv
       ? (assets.length ? '<section class="panel"><div class="section-title"><h2>Activos en vivo</h2><button type="button" data-go="inversiones">Mercados</button></div>' + assets.slice(0, 5).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '"><span class="cat-dot" style="background:' + assetColor(x.asset) + '"></span><span class="asset-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + '</b><small>' + nf(x.qty, x.qty < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('') + '</section>' : '')
       : '<section class="panel"><div class="section-title"><h2>Gastos de ' + monthWord + '</h2><button type="button" data-go="movimientos">Detalle</button></div>' + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver categorías.')) + '<div class="panel-foot">' + svgCompare(m) + '</div></section>')
-    + (al.length ? '<section class="panel"><div class="section-title"><h2>Avisos (' + al.length + ')</h2></div>' + al.map(a => '<div class="decision-line"><b>' + esc(a.txt) + '</b><button type="button" data-dismiss="' + esc(a.id) + '" aria-label="Descartar">×</button></div>').join('') + '</section>' : '')
+    + (al.length ? '<section class="panel"><div class="section-title"><h2>Avisos (' + al.length + ')</h2></div>' + al.map(renderAlertItemHTML).join('') + '</section>' : '')
     + '<section class="panel"><div class="section-title"><h2>Movimientos recientes</h2><button type="button" data-go="movimientos">Ver todos</button></div>' + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto.')) + '</section>'
     + (state.settings.gestureHint ? '<div class="gesture-hint"><span><b>Gestos con el pulgar:</b> desliza a los lados para cambiar de pestaña o abrir el menú.</span><button type="button" data-set="gestureHint" data-val="false">Entendido</button></div>' : '')
     + '</div>';
@@ -81,25 +81,7 @@ function vInvMobile() {
   if (invView === 'plan') {
     body = renderStrategyView(true);
   } else if (invView === 'derivs') {
-    const stressLiqHits = ders.filter(d => {
-      if (!d.liq || !d.mark) return false;
-      const newMark = d.mark * (1 + marketShock / 100);
-      return d.side === 'long' ? newMark <= d.liq : newMark >= d.liq;
-    });
-    const riskSpot = sum(list.filter(x => !FIAT.includes(x.asset) && assetCls(x.asset) !== 'stable').map(x => x.eur));
-    const spotShock = riskSpot * marketShock / 100;
-    const derivShock = sum(ders.map(d => d.notionalEUR * (d.side === 'short' ? -1 : 1) * marketShock / 100));
-    const stressImpact = spotShock + derivShock;
-    body = '<div class="kpi-strip">'
-      + '<div class="kpi-card"><small>PyG abierto</small><b class="' + cls(ds.totalPnlEUR) + '">' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</b></div>'
-      + '<div class="kpi-card"><small>Margen usado</small><b>' + money(ds.totalMarginEUR, { d: 0 }) + '</b></div>'
-      + '<div class="kpi-card"><small>Exposición neta</small><b class="' + cls(ds.netExposureEUR) + '">' + money(ds.netExposureEUR, { sign: true, d: 0 }) + '</b></div>'
-      + '<div class="kpi-card"><small>Menor dist. liq.</small><b class="' + (ds.minLiqDist != null && ds.minLiqDist < 12 ? 'down' : '') + '">' + (ds.minLiqDist != null ? nf(ds.minLiqDist, 1) + '\u00A0%' : '—') + '</b></div></div>'
-      + '<section class="panel"><div class="module-title"><b>Posiciones abiertas (' + ders.length + ')</b></div>'
-      + (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados abiertos', 'Conecta KuCoin/Kraken Futures o pulsa + Derivado arriba.')) + '</section>'
-      + '<section class="panel"><div class="module-title"><b>Simulador de escenario</b></div><div class="seg seg-full">' + [-20, -10, 10, 20].map(n => '<button type="button" class="' + (marketShock === n ? 'on' : '') + '" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div><div class="stat mt-10"><small>Spot (' + money(spotShock, { sign: true, d: 0 }) + ') + Derivados (' + money(derivShock, { sign: true, d: 0 }) + ')</small><b class="' + cls(stressImpact) + '">' + money(stressImpact, { sign: true, d: 0 }) + '</b></div>'
-      + (stressLiqHits.length ? '<div class="callout err mt-12"><b>Riesgo de liquidación (' + stressLiqHits.length + '):</b> ' + stressLiqHits.map(x => esc(x.instr)).join(', ') + '</div>' : '<p class="note">Ningún derivado alcanza su precio de liquidación en este escenario.</p>')
-      + '</section>';
+    body = renderDerivsView(ctx, true);
   } else if (invView === 'activos') {
     body = '<section class="panel"><div class="position-eyebrow">Cartera Spot</div><div class="position-value">' + moneyBig(total) + '</div><div class="position-status"><b class="' + cls(day) + '">' + money(day, { sign: true, d: 0 }) + '</b><span>hoy</span>' + (coverage >= 80 ? '<b class="' + cls(gain) + '">' + money(gain, { sign: true, d: 0 }) + '</b><span>FIFO</span>' : '') + '</div></section>'
       + '<section class="panel"><div class="module-title"><b>Posiciones (' + list.length + ')</b></div>' + (list.length ? list.map(holdingRow).join('') : compactEmpty('Cartera vacía', 'Importa CSV o conecta un exchange.', btn('Importar', 'data-act="import"', 'small'))) + '</section>'
@@ -172,7 +154,7 @@ function vCopilotMobile() {
   const th = getActiveChat();
   return head('Copiloto', '', btn('Resumen hoy', 'data-act="ai-run" data-id="brief"', 'ghost small') + btn(ico('plus') + 'Nuevo', 'data-act="ai-new-chat"', 'primary small'))
     + '<div class="ai-studio"><section class="ai-chat-main">'
-    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map(m => '<div class="ai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '">' + (m.role === 'user' ? esc(m.text) : renderMarkdown(m.text)) + '</div>').join('') : '<div class="empty ai-empty"><b>Hola, soy tu Copiloto</b><p class="note">Pregúntame qué posiciones tienes abiertas, cómo están tus márgenes o revisa tus gastos.</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Pensando…</div>' : '') + '</div>'
+    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map((m, i) => renderAIMsgHTML(m, i)).join('') : '<div class="empty ai-empty"><b>Hola, soy tu Copiloto</b><p class="note">Pregúntame qué posiciones tienes abiertas, cómo están tus márgenes o revisa tus gastos.</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Pensando…</div>' : '') + '</div>'
     + (!th.msgs.length ? '<div class="ai-suggestions">'
       + '<button type="button" class="chip" data-chat-ask="¿Qué posiciones abiertas tengo y cómo están mis márgenes?">Posiciones y márgenes</button>'
       + '<button type="button" class="chip" data-chat-ask="Resumen de mi mes y cuánto puedo gastar hoy">Gastos del mes</button>'

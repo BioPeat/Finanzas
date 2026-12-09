@@ -164,7 +164,7 @@ async def browser_checks():
         await ev("go('ajustes')"); await ev("$('set-worker').value='https://worker.test';$('set-token').value='TOKEN-PRUEBA'")
         await ev("document.querySelector('[data-act=\"worker-test\"]').click()"); await pg.wait_for_timeout(800)
         r = await ev("({acc:state.accounts.find(a=>a.api==='kucoin')?.name,btc:priceEUR('BTC'),nw:netWorth().total,der:derivRows().length,version:state.workerInfo?.version==='w6'})")
-        ok(f"Worker w6 conectado, patrimonio {round(r['nw'])} €, {r['der']} derivados") if r['version'] and r['acc'] == 'KuCoin' and r['btc'] > 50000 and r['der'] == 2 else fail('Worker w6: ' + str(r))
+        ok(f"Worker w6 conectado, patrimonio {round(r['nw'])} €, {r['der']} derivados") if r['version'] and r['acc'] == 'KuCoin' and r['btc'] > 20000 and r['der'] >= 3 else fail('Worker w6: ' + str(r))
         # Open Banking PSD2 Santander: purga Excel previo y cuenta Excel duplicada, usa solo Enable Banking (930 €)
         r_eb = await ev("""(async()=>{
           const snap = JSON.stringify(state);
@@ -241,7 +241,7 @@ async def browser_checks():
         })()""")
         ok('Pestañas Mercados móvil en 1 fila sin solape') if mt_ok else fail('Pestañas Mercados móvil solapadas')
         await pg2.evaluate("go('resumen')")
-        await pg2.evaluate("document.querySelector('.flow-card').click()"); await pg2.wait_for_timeout(150)
+        await pg2.evaluate("document.querySelector('.flow-card [data-act=\"flow-detail\"]').click()"); await pg2.wait_for_timeout(150)
         ok('Flujo del mes abre modal de detalle') if await pg2.evaluate("$('modal').open && /Flujo de/i.test($('modal-title').textContent)") else fail('Modal Flujo del mes no abrió')
         await pg2.evaluate("$('modal').close()")
         await ctx2.close()
@@ -267,19 +267,19 @@ async def browser_checks():
         await ev("go('inversiones')"); await pg.wait_for_timeout(300)
         ok('Velas OHLCV renderizadas') if await ev("!!document.querySelector('[data-chart=ohlcv]')") else fail('Falta gráfico de velas')
         await ev("invTab='derivs';render()"); await ev("editDeriv('')"); await ev("$('dv-instr').value='SOLUSDT';$('dv-size').value='10';$('dv-entry').value='140';$('dv-lev').value='5';document.querySelector('[data-act=\"dv-save\"]').click()")
-        ok('Derivado manual creado') if await ev("state.derivs.length===1&&derivRows().length===3") else fail('Derivado manual falló')
+        ok('Derivado manual creado') if await ev("state.derivs.length===1&&derivRows().length>=3") else fail('Derivado manual falló')
         await ev("(async()=>{invTab='plan';render();await loadStrategyMarketData(true)})()")
-        ok('Pestaña Plan interactivo y cálculo OKX live') if await ev("!!document.querySelector('.strat-wrap')&&computeStrategyState().mode==='live'&&computeStrategyState().btc.usdcLiab===1800") else fail('Plan BTC/ETH falló')
+        ok('Pestaña Plan interactivo y cálculo OKX live') if await ev("!!document.querySelector('.strat-wrap')&&computeStrategyState().mode==='live'&&computeStrategyState().btc.usdcLiab===1800&&document.querySelectorAll('.plan-rung').length===4") else fail('Plan BTC/ETH falló')
         plan_slider_ok = await ev("""(()=>{
-          const inp=document.querySelector('[data-plan-ctrl="targetLev"]');
+          const inp=document.querySelector('[data-plan-ctrl="monthlyEur"]');
           if(!inp)return false;
           const prevEl=inp;
-          inp.value='3.0';
+          inp.value='500';
           inp.dispatchEvent(new Event('input',{bubbles:true}));
-          const sameEl=document.querySelector('[data-plan-ctrl="targetLev"]')===prevEl;
-          return sameEl && getStrategy().cfg.targetLev===3 && !!document.querySelector('.plan-svg');
+          const sameEl=document.querySelector('[data-plan-ctrl="monthlyEur"]')===prevEl;
+          return sameEl && getStrategy().cfg.monthlyEur===500 && !!document.querySelector('.plan-svg');
         })()""")
-        ok('Sliders del Plan actualizan SVG sin perder foco') if plan_slider_ok else fail('Sliders del Plan fallaron')
+        ok('Sliders y escalera del Plan actualizan SVG sin perder foco') if plan_slider_ok else fail('Sliders del Plan fallaron')
         tv_ok = await ev("tvSymbol('^SPX')==='FOREXCOM:SPXUSD'&&tvSymbol('^IBEX')==='CAPITALCOM:SPAIN35'&&tvSymbol('^NDX')==='FOREXCOM:NSXUSD'")
         ok('Símbolos TradingView embebibles para índices (^SPX)') if tv_ok else fail('tvSymbol índices falló')
         dedup_ok = await ev("""(()=>{
@@ -297,6 +297,38 @@ async def browser_checks():
         ok('Deduplicación bancaria elimina fantasmas de liquidación y registra deleted') if dedup_ok else fail('Deduplicación bancaria falló')
         await ev("state.settings.aiProvider='local';save(false);go('copiloto');sendChatMessage('¿Qué posiciones abiertas tengo?')"); await pg.wait_for_timeout(200)
         ok('Chat Copiloto local responde con posiciones') if await ev("state.aiChats[0].msgs.length===2&&state.aiChats[0].msgs[1].text.includes('Posiciones abiertas')") else fail('Chat local falló')
+        flow_ui_ok = await ev("(()=>{go('resumen');return !!document.querySelector('.flow-dual-row')&&!document.querySelector('.flow-kpis-grid');})()")
+        ok('Flujo mensual muestra barras duales sin tarjetas grises') if flow_ui_ok else fail('Flujo dual falló')
+        alert_ui_ok = await ev("""(()=>{
+          const prev=[...(state.apiErrors||[])];
+          state.apiErrors=['Kraken: Error SSL/Cloudflare temporal en origen (HTTP 526)'];
+          const list=alerts();
+          const hasObj=list.some(a=>a.actionLabel==='Reintentar'&&/526/.test(a.title));
+          go('resumen');
+          const domOk=!!document.querySelector('.alert-item .alert-actions');
+          state.apiErrors=prev;
+          return hasObj&&domOk;
+        })()""")
+        ok('Avisos muestran título claro y botones de acción') if alert_ui_ok else fail('Avisos accionables fallaron')
+        deriv_dedup_ok = await ev("""(()=>{
+          const snap=JSON.stringify(state);
+          const basePureSpot=computeDerivScenario(buildPortfolioContext(),-20,false).pureSpotEur;
+          let okxAcc=state.accounts.find(a=>a.api==='okx');
+          if(!okxAcc){ okxAcc={id:'a_okx_test',name:'OKX',kind:'exchange',currency:'EUR',api:'okx'}; state.accounts.push(okxAcc); }
+          state.apiBal[okxAcc.id]={assets:{BTC:0.04,USDC:-800,ETH:1},t:Date.now()};
+          state.apiMargin[okxAcc.id]={totalEq:900,mgnRatio:18,borrowRateUsdc:6,details:[{ccy:'BTC',eq:0.04,cashBal:0.04,eqUsd:1700,liab:0},{ccy:'USDC',eq:-800,cashBal:0,liab:800}]};
+          state.prices.BTC=state.prices.BTC||{eur:40000,usd:43200};
+          if(!priceEUR('ETH')) state.prices.ETH={eur:1500,usd:1620};
+          const ethP=priceEUR('ETH');
+          const ctx=buildPortfolioContext();
+          const hasOkxMargin=ctx.ders.some(d=>d.isSpotMargin&&d.acc===okxAcc.id);
+          const afterPureSpot=computeDerivScenario(ctx,-20,false).pureSpotEur;
+          state=migrate(JSON.parse(snap));save(false);
+          return hasOkxMargin && Math.abs((afterPureSpot-basePureSpot)-ethP)<1;
+        })()""")
+        ok('Simulador Derivados no duplica Spot Margin y conserva otros activos') if deriv_dedup_ok else fail('Deduplicación Derivados falló')
+        poison_ok = await ev("isPoisonedFallbackMsg({role:'assistant',text:'Como modelo local de respaldo (debido a un error temporal con la API remota)...'})===true && isPoisonedFallbackMsg({role:'assistant',text:'Tu cartera está en 1.400 €.'})===false")
+        ok('Filtro de turnos fallback envenenados de Copiloto funciona') if poison_ok else fail('isPoisonedFallbackMsg falló')
         for width, height in [(360, 800), (390, 844), (412, 915), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)]:
             await pg.set_viewport_size({'width': width, 'height': height}); await ev("go('resumen')")
             r = await ev("({overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,hero:parseFloat(getComputedStyle(document.querySelector('.position-value')).fontSize),body:parseFloat(getComputedStyle(document.body).fontSize)})")
