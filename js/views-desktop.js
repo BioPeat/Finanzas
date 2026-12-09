@@ -684,7 +684,7 @@ function vMovsDesktop() {
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const byDay = {}; for (const t of rows.slice(0, 500)) (byDay[t.date] = byDay[t.date] || []).push(t);
   const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
-  const tseg = [['out', 'Gastos'], ['in', 'Ingresos'], ['', 'Todo'], ['int', 'Internos']];
+  const tseg = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']];
   const recs = recurring().slice(0, 5), otrosCount = state.tx.filter(t => t.cat === 'otros').length;
   const canReapply = otrosCount > 0 && state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros');
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')

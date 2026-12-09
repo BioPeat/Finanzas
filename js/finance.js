@@ -11,8 +11,21 @@ const CATS = [
   ['otros', 'Otros gastos', 'expense', '--k-otros'], ['inversion', 'Inversión (a exchanges o brokers)', 'internal', '--k-inversion'], ['interno', 'Entre tus cuentas', 'internal', '--k-interno']
 ].map(([id, name, kind, color]) => ({ id, name, kind, color }));
 
-const catById = id => CATS.find(c => c.id === id) || CATS.find(c => c.id === 'otros');
+const CAT_MAP = new Map(CATS.map(c => [c.id, c]));
+const CAT_OTROS = CAT_MAP.get('otros');
+const catById = id => CAT_MAP.get(id) || CAT_OTROS;
 const catColor = id => 'var(' + catById(id).color + ')';
+
+// Caché acotada a un lote de render/actualización (nunca devuelve datos obsoletos fuera del lote)
+let _calcBatchDepth = 0, _calcCache = null;
+function beginCalcBatch() { if (++_calcBatchDepth === 1) _calcCache = Object.create(null); }
+function endCalcBatch() { if (_calcBatchDepth > 0 && --_calcBatchDepth === 0) _calcCache = null; }
+function invalidateCalcCache() { if (_calcCache) _calcCache = Object.create(null); }
+function calcMemo(key, fn) {
+  if (!_calcCache) return fn();
+  if (Object.prototype.hasOwnProperty.call(_calcCache, key)) return _calcCache[key];
+  return (_calcCache[key] = fn());
+}
 
 const RULES_BASE = [
   [/N[OÓ]MINA|TR NOMINA|PAGO DE N[OÓ]MINA/, 'nomina'],
@@ -125,34 +138,39 @@ function trackedAssets() {
 
 // ===== Cartera, saldos y derivados en tiempo real =====
 function bankBalance(a) {
-  if (a.ebUid && a.useApi !== false) {
-    const cur = a.currency || 'EUR';
-    const apiVal = state.apiBal?.[a.id]?.assets?.[cur];
-    if (apiVal != null && isFinite(apiVal)) return +apiVal;
-    if (a.ebBal != null && isFinite(a.ebBal)) return +a.ebBal;
-  }
-  const txs = state.tx.filter(t => t.acc === a.id).sort((x, y) => x.date.localeCompare(y.date) || ((y.ord ?? 0) - (x.ord ?? 0)));
-  if (!txs.length) return +a.manualBal || 0;
-  let base = null, idx = -1;
-  for (let i = txs.length - 1; i >= 0; i--) if (txs[i].bal != null && isFinite(txs[i].bal)) { base = txs[i].bal; idx = i; break; }
-  if (base == null) return (+a.manualBal || 0) + sum(txs.map(t => t.amount));
-  return base + sum(txs.slice(idx + 1).map(t => t.amount));
+  return calcMemo('bb:' + a.id, () => {
+    if (a.ebUid && a.useApi !== false) {
+      const cur = a.currency || 'EUR';
+      const apiVal = state.apiBal?.[a.id]?.assets?.[cur];
+      if (apiVal != null && isFinite(apiVal)) return +apiVal;
+      if (a.ebBal != null && isFinite(a.ebBal)) return +a.ebBal;
+    }
+    const txs = state.tx.filter(t => t.acc === a.id).sort((x, y) => x.date.localeCompare(y.date) || ((y.ord ?? 0) - (x.ord ?? 0)));
+    if (!txs.length) return +a.manualBal || 0;
+    let base = null, idx = -1;
+    for (let i = txs.length - 1; i >= 0; i--) if (txs[i].bal != null && isFinite(txs[i].bal)) { base = txs[i].bal; idx = i; break; }
+    if (base == null) return (+a.manualBal || 0) + sum(txs.map(t => t.amount));
+    return base + sum(txs.slice(idx + 1).map(t => t.amount));
+  });
 }
 function positionRows() {
-  const rows = [];
-  for (const a of state.accounts) {
-    if (a.kind === 'bank' || a.kind === 'cash') { rows.push({ acc: a.id, asset: a.currency || 'EUR', qty: bankBalance(a), bank: true }); continue; }
-    const api = state.apiBal[a.id]; let q = {};
-    if (api && api.assets && a.useApi !== false) q = { ...api.assets };
-    else for (const l of state.ledger) if (l.acc === a.id) q[l.asset] = (q[l.asset] || 0) + l.change;
-    for (const [asset, qty] of Object.entries(q)) if (Math.abs(qty) > 1e-9) rows.push({ acc: a.id, asset, qty });
-  }
-  for (const r of rows) { const p = priceEUR(r.asset); r.eur = r.qty * p; r.isDebt = r.qty < 0; r.priced = !!p || r.asset === 'EUR'; const c = assetCls(r.asset); r.cls = c === 'fiat' ? 'cash' : c; }
-  return rows;
+  return calcMemo('posRows', () => {
+    const rows = [];
+    for (const a of state.accounts) {
+      if (a.kind === 'bank' || a.kind === 'cash') { rows.push({ acc: a.id, asset: a.currency || 'EUR', qty: bankBalance(a), bank: true }); continue; }
+      const api = state.apiBal[a.id]; let q = {};
+      if (api && api.assets && a.useApi !== false) q = { ...api.assets };
+      else for (const l of state.ledger) if (l.acc === a.id) q[l.asset] = (q[l.asset] || 0) + l.change;
+      for (const [asset, qty] of Object.entries(q)) if (Math.abs(qty) > 1e-9) rows.push({ acc: a.id, asset, qty });
+    }
+    for (const r of rows) { const p = priceEUR(r.asset); r.eur = r.qty * p; r.isDebt = r.qty < 0; r.priced = !!p || r.asset === 'EUR'; const c = assetCls(r.asset); r.cls = c === 'fiat' ? 'cash' : c; }
+    return rows;
+  });
 }
 function accValue(a, rows) { return sum(rows.filter(r => r.acc === a.id).map(r => r.eur)); }
 
 function derivRows() {
+  return calcMemo('derivRows', () => {
   const out = [], usdFx = fx('USD') || 1.08;
   for (const d of state.derivs.filter(d => !d.closeDate)) {
     const sym = d.markSym || baseSym(d.instr);
@@ -190,7 +208,7 @@ function derivRows() {
     const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 8 ? 'danger' : liqDistPct < 18 ? 'warn' : 'ok';
     out.push({ id: p.id || ('api_' + p.symbol), instr: p.symbol, markSym: sym, type: p.type || 'perpetuo', side, size, entry: +p.entry || 0, mark, lev: +p.lev || null, margin, marginEUR, notionalEUR, pnl, pnlEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, api: true, acc: p.acc, exchange: p.exchange || accById(p.acc)?.api || '', inBalance: true, liq, liqDistPct, riskLevel, funding: +p.funding || 0, quote: p.quote || 'USD' });
   }
-  const cbCache = costBasis();
+  let cbCache = null;
   const mmrBuf = Math.min(0.4, (state.strategy?.cfg?.mmrBufferPct ?? 5) / 100);
   for (const a of state.accounts) {
     const mgn = state.apiMargin?.[a.id];
@@ -217,6 +235,7 @@ function derivRows() {
     const marginEUR = equityUsd / usdFx;
     const notionalEUR = notionalUsd / usdFx;
     const lev = equityUsd > 0 && notionalUsd > 0 ? +(notionalUsd / equityUsd).toFixed(2) : 1;
+    if (!cbCache) cbCache = costBasis();
     const cb = cbCache[sym];
     const cfgEntry = sym === (state.strategy?.cfg?.activeAsset || 'BTC') ? (+state.strategy?.cfg?.entryPriceUsd || 0) : 0;
     const hasRealCost = cfgEntry > 0 || (cb && cb.qty > 0 && cb.cost > 0);
@@ -259,6 +278,7 @@ function derivRows() {
     });
   }
   return out;
+  });
 }
 function derivSummary() {
   const rows = derivRows();
@@ -273,11 +293,13 @@ function derivSummary() {
 }
 
 function netWorth() {
-  const rows = positionRows(), parts = {};
-  for (const r of rows) parts[r.cls] = (parts[r.cls] || 0) + r.eur;
-  const dv = sum(derivRows().filter(d => !d.inBalance).map(d => (+d.marginEUR || 0) + d.pnlEUR));
-  if (dv) parts.deriv = (parts.deriv || 0) + dv;
-  return { total: sum(Object.values(parts)), parts, rows, unpriced: rows.filter(r => !r.priced && Math.abs(r.qty) > 0) };
+  return calcMemo('netWorth', () => {
+    const rows = positionRows(), parts = {};
+    for (const r of rows) parts[r.cls] = (parts[r.cls] || 0) + r.eur;
+    const dv = sum(derivRows().filter(d => !d.inBalance).map(d => (+d.marginEUR || 0) + d.pnlEUR));
+    if (dv) parts.deriv = (parts.deriv || 0) + dv;
+    return { total: sum(Object.values(parts)), parts, rows, unpriced: rows.filter(r => !r.priced && Math.abs(r.qty) > 0) };
+  });
 }
 function investmentSummary() {
   const rows = positionRows().filter(r => !r.bank), value = sum(rows.map(r => r.eur)), by = {};
@@ -384,24 +406,28 @@ function invSeries(days) {
 
 // ===== Flujo mensual, previsiones y alertas =====
 function monthTotals(m = monthKey(today())) {
-  const t = state.tx.filter(x => monthKey(x.date) === m && !isInternal(x));
-  const inc = sum(t.filter(x => x.amount > 0 && catById(x.cat).kind === 'income').map(x => x.amount));
-  const exp = -sum(t.filter(x => x.amount < 0).map(x => x.amount));
-  const byCat = {}; for (const x of t) if (x.amount < 0) byCat[x.cat] = (byCat[x.cat] || 0) - x.amount;
-  return { inc, exp, save: inc - exp, rate: inc ? (inc - exp) / inc * 100 : null, byCat, n: t.length };
+  return calcMemo('mt:' + m, () => {
+    const t = state.tx.filter(x => monthKey(x.date) === m && !isInternal(x));
+    const inc = sum(t.filter(x => x.amount > 0 && catById(x.cat).kind === 'income').map(x => x.amount));
+    const exp = -sum(t.filter(x => x.amount < 0).map(x => x.amount));
+    const byCat = {}; for (const x of t) if (x.amount < 0) byCat[x.cat] = (byCat[x.cat] || 0) - x.amount;
+    return { inc, exp, save: inc - exp, rate: inc ? (inc - exp) / inc * 100 : null, byCat, n: t.length };
+  });
 }
 function lastMonths(n) { const m = monthKey(today()), out = []; for (let i = n - 1; i >= 0; i--) out.push(monthAdd(m, -i)); return out; }
 const REC_EXCLUDE = new Set(['super', 'restaurantes', 'combustible', 'compras', 'movilidad', 'efectivo', 'otros']);
 function recurring() {
-  const by = {};
-  for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) { const k = merchantOf(t.desc); (by[k] = by[k] || []).push(t); }
-  const out = [];
-  for (const [k, ts] of Object.entries(by)) {
-    const months = new Set(ts.map(t => monthKey(t.date))); if (months.size < 2) continue;
-    const amts = ts.map(t => -t.amount).sort((a, b) => a - b), med = amts[Math.floor(amts.length / 2)];
-    if (amts.every(a => Math.abs(a - med) <= Math.max(2, med * 0.15)) && ts.length <= months.size + 1) out.push({ name: k, amount: med, months: months.size, last: ts.map(t => t.date).sort().at(-1), cat: ts[0].cat });
-  }
-  return out.sort((a, b) => b.amount - a.amount);
+  return calcMemo('recurring', () => {
+    const by = {};
+    for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) { const k = merchantOf(t.desc); (by[k] = by[k] || []).push(t); }
+    const out = [];
+    for (const [k, ts] of Object.entries(by)) {
+      const months = new Set(ts.map(t => monthKey(t.date))); if (months.size < 2) continue;
+      const amts = ts.map(t => -t.amount).sort((a, b) => a - b), med = amts[Math.floor(amts.length / 2)];
+      if (amts.every(a => Math.abs(a - med) <= Math.max(2, med * 0.15)) && ts.length <= months.size + 1) out.push({ name: k, amount: med, months: months.size, last: ts.map(t => t.date).sort().at(-1), cat: ts[0].cat });
+    }
+    return out.sort((a, b) => b.amount - a.amount);
+  });
 }
 const isLiquid = r => r.bank || r.cls === 'cash' || r.cls === 'stable';
 function liquidity() { return sum(netWorth().rows.filter(isLiquid).map(r => r.eur)); }
@@ -449,7 +475,25 @@ function safeToSpend() {
   return { per: Math.min(monthRoom, capByBal) / left, left, floor, f };
 }
 function topMerchants(m, n = 5) { const by = {}; for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) { const k = merchantOf(x.desc); by[k] = by[k] || { name: k, total: 0, n: 0, cat: x.cat }; by[k].total -= x.amount; by[k].n++; } return Object.values(by).sort((a, b) => b.total - a.total).slice(0, n); }
-function dailySpend(m) { const out = {}; for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) out[x.date] = (out[x.date] || 0) - x.amount; return out; }
+function dailySpend(m) {
+  return calcMemo('ds:' + m, () => {
+    const out = {};
+    for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) out[x.date] = (out[x.date] || 0) - x.amount;
+    return out;
+  });
+}
+function dailyFlow(m) {
+  return calcMemo('df:' + m, () => {
+    const out = {};
+    for (const x of state.tx) {
+      if (monthKey(x.date) !== m || isInternal(x)) continue;
+      const d = out[x.date] || (out[x.date] = { inc: 0, exp: 0 });
+      if (x.amount < 0) d.exp -= x.amount;
+      else if (x.amount > 0 && catById(x.cat).kind === 'income') d.inc += x.amount;
+    }
+    return out;
+  });
+}
 function goalSaved(g) { if (g.acc) { const a = accById(g.acc); if (a) return sum(positionRows().filter(r => r.acc === a.id).map(r => r.eur)); } return +g.saved || 0; }
 
 function describeApiAlert(raw) {
@@ -599,7 +643,13 @@ function taxCompute() {
   }
   return { years, lots, gaps, missingPrice: [...missingPrice] };
 }
-function costBasis() { const r = taxCompute(), out = {}; for (const [a, ls] of Object.entries(r.lots)) { const q = sum(ls.map(l => l.qty)); out[a] = { qty: q, cost: sum(ls.map(l => l.qty * l.cpu)), missing: ls.some(l => l.missing && l.qty > 1e-9) }; } return out; }
+function costBasis() {
+  return calcMemo('costBasis', () => {
+    const r = taxCompute(), out = {};
+    for (const [a, ls] of Object.entries(r.lots)) { const q = sum(ls.map(l => l.qty)); out[a] = { qty: q, cost: sum(ls.map(l => l.qty * l.cpu)), missing: ls.some(l => l.missing && l.qty > 1e-9) }; }
+    return out;
+  });
+}
 function balancesAt(date) { const out = {}; for (const l of state.ledger) if (l.t.slice(0, 10) <= date) { const k = l.acc + '|' + l.asset; out[k] = (out[k] || 0) + l.change; } return out; }
 async function modelo721(year) {
   const d = year + '-12-31', b = balancesAt(d), rows = [];

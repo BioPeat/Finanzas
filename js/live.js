@@ -2,6 +2,8 @@
 "use strict";
 
 let pricesBusy = false, liveWS = null, liveConnected = false, liveReconnectTimer = 0, lastWSRestart = 0;
+const pendingLiveTicks = new Map();
+let liveFlushTimer = 0, liveFlushRaf = 0;
 
 function startLiveStream() {
   if (typeof WebSocket !== 'function' || navigator.onLine === false || window.__NO_LIVE_WS__) return;
@@ -44,28 +46,64 @@ function startLiveStream() {
 }
 function stopLiveStream() {
   clearTimeout(liveReconnectTimer);
+  clearTimeout(liveFlushTimer); liveFlushTimer = 0;
+  if (liveFlushRaf) { cancelAnimationFrame(liveFlushRaf); liveFlushRaf = 0; }
+  pendingLiveTicks.clear();
   if (liveWS) { try { liveWS.onclose = null; liveWS.close(); } catch (e) { } liveWS = null; }
   liveConnected = false;
 }
+function flushLiveDOM() {
+  liveFlushTimer = 0; liveFlushRaf = 0;
+  if (!pendingLiveTicks.size) return;
+  const ticks = new Map(pendingLiveTicks);
+  pendingLiveTicks.clear();
+  const useBatch = typeof beginCalcBatch === 'function';
+  if (useBatch) beginCalcBatch();
+  try {
+    const syms = new Set();
+    for (const [sym, t] of ticks) {
+      syms.add(sym);
+      const { eur, chg, prevEur } = t;
+      const dir = prevEur && Math.abs(eur - prevEur) / prevEur > 0.0001 ? (eur > prevEur ? 'tick-up' : 'tick-down') : '';
+      const priceEls = document.querySelectorAll('[data-live-price="' + sym + '"]');
+      for (const el of priceEls) {
+        el.innerHTML = money(eur, { d: eur < 1 ? 4 : 2 });
+        if (dir) {
+          el.classList.remove('tick-up', 'tick-down');
+          requestAnimationFrame(() => el.classList.add(dir));
+        }
+      }
+      if (chg != null) {
+        for (const el of document.querySelectorAll('[data-live-chg="' + sym + '"]')) {
+          el.textContent = pct(chg); el.className = 'num ' + cls(chg);
+        }
+      }
+    }
+    const nwEls = document.querySelectorAll('[data-live-nw]');
+    if (nwEls.length) {
+      const nwHtml = moneyBig(netWorth().total);
+      for (const el of nwEls) el.innerHTML = nwHtml;
+    }
+    if (document.querySelector('[data-live-dpnl]')) {
+      for (const d of derivRows()) {
+        if (syms.has(d.markSym)) {
+          const pEl = document.querySelector('[data-live-dpnl="' + d.id + '"]');
+          if (pEl) { pEl.innerHTML = money(d.pnlEUR, { sign: true }); pEl.className = 'num ' + cls(d.pnlEUR); }
+        }
+      }
+    }
+  } finally {
+    if (useBatch) endCalcBatch();
+  }
+}
 function patchLiveDOM(sym, eur, chg, prevEur) {
-  const dir = prevEur && Math.abs(eur - prevEur) / prevEur > 0.0001 ? (eur > prevEur ? 'tick-up' : 'tick-down') : '';
-  for (const el of document.querySelectorAll('[data-live-price="' + sym + '"]')) {
-    el.innerHTML = money(eur, { d: eur < 1 ? 4 : 2 });
-    if (dir) { el.classList.remove('tick-up', 'tick-down'); void el.offsetWidth; el.classList.add(dir); }
-  }
-  if (chg != null) {
-    for (const el of document.querySelectorAll('[data-live-chg="' + sym + '"]')) {
-      el.textContent = pct(chg); el.className = 'num ' + cls(chg);
-    }
-  }
-  for (const el of document.querySelectorAll('[data-live-nw]')) {
-    el.innerHTML = moneyBig(netWorth().total);
-  }
-  for (const d of derivRows()) {
-    if (d.markSym === sym) {
-      const pEl = document.querySelector('[data-live-dpnl="' + d.id + '"]');
-      if (pEl) { pEl.innerHTML = money(d.pnlEUR, { sign: true }); pEl.className = 'num ' + cls(d.pnlEUR); }
-    }
+  const prev = pendingLiveTicks.get(sym);
+  pendingLiveTicks.set(sym, { eur, chg, prevEur: prev ? prev.prevEur : prevEur });
+  if (!liveFlushTimer && !liveFlushRaf) {
+    liveFlushTimer = setTimeout(() => {
+      liveFlushTimer = 0;
+      liveFlushRaf = requestAnimationFrame(flushLiveDOM);
+    }, 400);
   }
 }
 const firedAlertsToday = new Set();

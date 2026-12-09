@@ -35,7 +35,6 @@ function go(v, f) {
   if (f) filt = { ...filt, day: '', ...f };
   else if (v === 'movimientos' && view !== 'movimientos') {
     filt.day = ''; filt.cat = ''; filt.acc = ''; filt.q = '';
-    if (!filt.type) filt.type = 'out';
   }
   if (v !== 'cuentas') activeAccId = '';
   view = v;
@@ -115,17 +114,23 @@ function renderNav() {
 }
 
 function render() {
-  const th = state.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : state.settings.theme;
-  document.documentElement.dataset.theme = th;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
-  document.body.classList.toggle('hide-amounts', !!state.settings.hide);
-  document.body.dataset.view = view;
-  renderNav();
-  if (!narrow()) renderDesktopTopbar();
-  if ($('ai-drawer')?.classList.contains('open')) renderAIDrawer();
-  const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vMas }[view] || vResumen;
-  $('main').innerHTML = f();
-  afterRender();
+  const useBatch = typeof beginCalcBatch === 'function';
+  if (useBatch) beginCalcBatch();
+  try {
+    const th = state.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : state.settings.theme;
+    document.documentElement.dataset.theme = th;
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
+    document.body.classList.toggle('hide-amounts', !!state.settings.hide);
+    document.body.dataset.view = view;
+    renderNav();
+    if (!narrow()) renderDesktopTopbar();
+    if ($('ai-drawer')?.classList.contains('open')) renderAIDrawer();
+    const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vMas }[view] || vResumen;
+    $('main').innerHTML = f();
+    afterRender();
+  } finally {
+    if (useBatch) endCalcBatch();
+  }
 }
 
 // ===== PWA =====
@@ -419,34 +424,53 @@ function gPoint(e) {
   const t = e.touches?.[0] || e.changedTouches?.[0] || e;
   return { x: t.clientX, y: t.clientY, id: t.identifier ?? e.pointerId ?? 0 };
 }
+let _gestureMoveBound = false;
+const _onTouchMove = e => gestureMove(e, true);
+const _onPointerMove = e => gestureMove(e, false);
+function bindGestureMove() {
+  if (_gestureMoveBound) return;
+  _gestureMoveBound = true;
+  document.addEventListener('touchmove', _onTouchMove, { passive: false });
+  document.addEventListener('pointermove', _onPointerMove, { passive: false });
+}
+function unbindGestureMove() {
+  if (!_gestureMoveBound) return;
+  _gestureMoveBound = false;
+  document.removeEventListener('touchmove', _onTouchMove);
+  document.removeEventListener('pointermove', _onPointerMove);
+}
 function gestureStart(e, isTouch = false) {
   if (isTouch) lastTouchTs = Date.now();
   else if (Date.now() - lastTouchTs < 500) return;
   if (innerWidth >= 1024 || e.isPrimary === false || (e.pointerType === 'mouse' && e.buttons === 0)) return;
-  if (e.touches && e.touches.length > 1) { gesture = null; return; }
+  if (e.touches && e.touches.length > 1) { gesture = null; unbindGestureMove(); return; }
   const pt = gPoint(e), target = e.target instanceof Element ? e.target : document.body;
   if ($('modal')?.open) {
     if (!target.closest('input,select,textarea,.tv-frame') && (target.closest('.dlg-h') || ($('modal-body')?.scrollTop || 0) <= 2)) {
       gesture = { mode: 'sheet', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '' };
+      bindGestureMove();
     }
     return;
   }
   if ($('mobile-drawer')?.classList.contains('open')) {
-    gesture = { mode: 'drawer', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '' };
+    gesture = { mode: 'drawer', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', drawerW: $('mobile-drawer')?.offsetWidth || 320 };
+    bindGestureMove();
     return;
   }
   if (target.closest('input,select,textarea,[type=range],.tabs,.ichart,.m-carousel,.scroll,.months,.wl-strip,.catgrid,.quick-cats,.ai-suggestions,.tv-frame,.tbl,[data-no-swipe]') || hasScrollableParent(target)) return;
   if (pt.x <= 48) {
-    gesture = { mode: 'edge', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '' };
+    gesture = { mode: 'edge', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', drawerW: $('mobile-drawer')?.offsetWidth || 320 };
+    bindGestureMove();
     return;
   }
   const onTopbar = !!target.closest('.topbar');
-  gesture = { mode: onTopbar ? 'edge' : 'page', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', onTopbar };
+  gesture = { mode: onTopbar ? 'edge' : 'page', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', onTopbar, drawerW: $('mobile-drawer')?.offsetWidth || 320 };
+  bindGestureMove();
 }
 function gestureMove(e, isTouch = false) {
   if (isTouch) lastTouchTs = Date.now();
   else if (Date.now() - lastTouchTs < 500) return;
-  if (!gesture) return;
+  if (!gesture) { unbindGestureMove(); return; }
   const pt = gPoint(e);
   if (gesture.id != null && pt.id != null && pt.id !== gesture.id) return;
   const dx = pt.x - gesture.x, dy = pt.y - gesture.y;
@@ -459,8 +483,8 @@ function gestureMove(e, isTouch = false) {
     } else {
       gesture.locked = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
     }
-    if (gesture.locked === 'v' && gesture.mode !== 'sheet') { gesture = null; return; }
-    if (gesture.locked === 'x' && gesture.mode === 'sheet') { gesture = null; return; }
+    if (gesture.locked === 'v' && gesture.mode !== 'sheet') { gesture = null; unbindGestureMove(); return; }
+    if (gesture.locked === 'x' && gesture.mode === 'sheet') { gesture = null; unbindGestureMove(); return; }
   }
   if (gesture.locked === 'v' && gesture.mode !== 'sheet') return;
 
@@ -471,7 +495,7 @@ function gestureMove(e, isTouch = false) {
     if (dx <= 0) return;
     if (e.cancelable) e.preventDefault();
     gesture.swiped = true;
-    const d = $('mobile-drawer'), w = d.offsetWidth || 320, x = Math.min(w, dx);
+    const d = $('mobile-drawer'), w = gesture.drawerW || 320, x = Math.min(w, dx);
     d.classList.add('gesture'); $('drawer-scrim').classList.add('gesture', 'open');
     d.style.transform = 'translateX(' + (-w + x) + 'px)';
     $('drawer-scrim').style.opacity = String(x / w * 0.9);
@@ -480,7 +504,7 @@ function gestureMove(e, isTouch = false) {
     if (dx >= 0) return;
     if (e.cancelable) e.preventDefault();
     gesture.swiped = true;
-    const d = $('mobile-drawer'), w = d.offsetWidth || 320, x = Math.max(-w, dx);
+    const d = $('mobile-drawer'), w = gesture.drawerW || 320, x = Math.max(-w, dx);
     d.classList.add('gesture'); $('drawer-scrim').classList.add('gesture');
     d.style.transform = 'translateX(' + x + 'px)';
     $('drawer-scrim').style.opacity = String(Math.max(0, 1 + x / w));
@@ -505,6 +529,7 @@ function gestureMove(e, isTouch = false) {
 function gestureEnd(e, isTouch = false) {
   if (isTouch) lastTouchTs = Date.now();
   else if (Date.now() - lastTouchTs < 500) return;
+  unbindGestureMove();
   if (!gesture) return;
   const pt = gPoint(e);
   if (gesture.id != null && pt.id != null && pt.id !== gesture.id) return;
@@ -978,11 +1003,9 @@ document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { if (!e.target.closest('#drop')) { e.preventDefault(); if (e.dataTransfer?.files?.length) importFiles([...e.dataTransfer.files]); } });
 $('modal-close').onclick = () => { $('modal').close(); $('modal').classList.remove('asset-dialog'); };
 document.addEventListener('touchstart', e => gestureStart(e, true), { passive: true });
-document.addEventListener('touchmove', e => gestureMove(e, true), { passive: false });
 document.addEventListener('touchend', e => gestureEnd(e, true), { passive: true });
 document.addEventListener('touchcancel', e => gestureEnd(e, true), { passive: true });
 document.addEventListener('pointerdown', e => gestureStart(e, false), { passive: true });
-document.addEventListener('pointermove', e => gestureMove(e, false), { passive: false });
 document.addEventListener('pointerup', e => gestureEnd(e, false), { passive: true });
 document.addEventListener('pointercancel', e => gestureEnd(e, false), { passive: true });
 document.addEventListener('keydown', e => {

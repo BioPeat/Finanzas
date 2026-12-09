@@ -231,6 +231,18 @@ async def browser_checks():
         await pg2.evaluate("closeDrawer()")
         await pg2.evaluate("""(()=>{const fire=(t,x,y)=>document.dispatchEvent(new PointerEvent(t,{bubbles:true,pointerId:8,pointerType:'touch',isPrimary:true,clientX:x,clientY:y}));fire('pointerdown',260,320);fire('pointermove',140,322);fire('pointerup',140,322)})()""")
         ok('Gesto horizontal cambia de pestaña') if await pg2.evaluate("view==='movimientos'") else fail('Gesto swipe entre pestañas falló')
+        mv_io = await pg2.evaluate("""(()=>{
+          const barsInc = document.querySelectorAll('[data-chart="days"] rect[fill="var(--up)"]').length;
+          const barsExp = document.querySelectorAll('[data-chart="days"] rect[fill*="var(--down)"]').length;
+          const dataInc = (CHARTS.days?.data || []).some(d => d[1] > 0);
+          const dataExp = (CHARTS.days?.data || []).some(d => d[2] > 0);
+          document.querySelector('[data-movview="cal"]')?.click();
+          const calInc = document.querySelectorAll('.cal-day .cal-inc').length;
+          const calExp = document.querySelectorAll('.cal-day .cal-exp').length;
+          document.querySelector('[data-movview="list"]')?.click();
+          return { barsInc, barsExp, dataInc, dataExp, calInc, calExp };
+        })()""")
+        ok('Movimientos muestra ingresos y gastos en barras y calendario') if mv_io['barsInc'] > 0 and mv_io['barsExp'] > 0 and mv_io['dataInc'] and mv_io['dataExp'] and mv_io['calInc'] > 0 and mv_io['calExp'] > 0 else fail('Movimientos ingresos/gastos barras+calendario: ' + str(mv_io))
         await pg2.evaluate("go('inversiones')")
         mt_ok = await pg2.evaluate("""(()=>{
           const btns=[...document.querySelectorAll('.market-tabs button')];

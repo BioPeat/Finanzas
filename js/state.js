@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 25, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 26, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -177,19 +177,26 @@ function migrate(o) {
   if (!s.settings.deviceId) s.settings.deviceId = 'dev_' + uid();
   return s;
 }
+let _lastAutoBackupKey = '', _lastAutoBackupTs = 0;
 function autoBackup(force = false) {
   try {
     if (!state.accounts.length && !state.tx.length && !state.ledger.length) return;
-    const key = 'caudal_backup_' + today();
+    const key = 'caudal_backup_' + today(), now = Date.now();
+    if (!force && _lastAutoBackupKey === key && now - _lastAutoBackupTs < 6 * 3600e3) return;
     let shouldWrite = force || !localStorage.getItem(key);
     if (!shouldWrite) {
       try {
         const prev = JSON.parse(localStorage.getItem(key));
-        if (!prev?.created || Date.now() - prev.created > 6 * 3600e3) shouldWrite = true;
+        const created = prev?.created || 0;
+        if (!created || now - created > 6 * 3600e3) shouldWrite = true;
+        else { _lastAutoBackupKey = key; _lastAutoBackupTs = created; }
       } catch (e) { shouldWrite = true; }
     }
-    if (shouldWrite) localStorage.setItem(key, JSON.stringify({ created: Date.now(), version: APP_VERSION, data: syncPayload() }));
-    Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse().slice(7).forEach(k => localStorage.removeItem(k));
+    if (shouldWrite) {
+      localStorage.setItem(key, JSON.stringify({ created: now, version: APP_VERSION, data: syncPayload() }));
+      _lastAutoBackupKey = key; _lastAutoBackupTs = now;
+      Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse().slice(7).forEach(k => localStorage.removeItem(k));
+    }
   } catch (e) { }
 }
 function backupInfo() { try { const keys = Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse(); return { count: keys.length, last: keys[0]?.slice(14) || '', key: keys[0] || '' }; } catch (e) { return { count: 0, last: '', key: '' }; } }
@@ -205,6 +212,7 @@ function restoreAutomaticBackup() {
 }
 function save(sync = true) {
   state.updated = Date.now();
+  if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
   try { localStorage.setItem(STORE, JSON.stringify(state)); autoBackup(); } catch (e) { toast('No se pudo guardar: el navegador está lleno. Exporta una copia.'); }
   if (sync) scheduleSync();
 }

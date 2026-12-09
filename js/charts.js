@@ -1,7 +1,7 @@
 // ===== Estado de interfaz y gráficos interactivos SVG (propios, sin librerías) =====
 "use strict";
 
-let filt = { q: '', m: '', cat: '', acc: '', type: 'out', day: '' };
+let filt = { q: '', m: '', cat: '', acc: '', type: '', day: '' };
 let range = '1M', invView = 'resumen', invTab = 'spot', marketShock = -10, lastView = '';
 let selectedSymbol = 'BTC', chartMode = 'candles', chartInterval = '1d', movView = 'list', radarTab = 'mine';
 let activeAccId = '', activeChatId = '', flowMonth = '', derivIncludePlan = true, taxBusy = false, taxExtra = 0, m721 = null;
@@ -137,19 +137,51 @@ function svgCompare(m) {
 }
 
 function svgDays(m) {
-  const ds = dailySpend(m), n = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), w = narrow() ? 360 : 720, h = narrow() ? 88 : 98, vals = Object.values(ds).filter(v => v > 0), max = Math.max(1, ...vals, 0), bw = w / n, t = today();
-  const avg = vals.length ? sum(vals) / vals.length : 0;
-  const avgY = avg > 0 ? Math.max(4, Math.min(h - 4, h - (avg / max) * h)) : null;
+  const df = dailyFlow(m), n = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), w = narrow() ? 360 : 720, h = narrow() ? 92 : 104, bw = w / n, t = today();
+  const incVals = [], expVals = [];
+  for (let d = 1; d <= n; d++) {
+    const k = m + '-' + String(d).padStart(2, '0'), row = df[k];
+    if (row?.inc > 0) incVals.push(row.inc);
+    if (row?.exp > 0) expVals.push(row.exp);
+  }
+  const maxInc = Math.max(0, ...incVals), maxExp = Math.max(0, ...expVals);
+  const max = Math.max(1, maxInc, maxExp);
+  const avgExp = expVals.length ? sum(expVals) / expVals.length : 0;
+  const avgY = avgExp > 0 ? Math.max(4, Math.min(h - 4, h - (avgExp / max) * h)) : null;
   const data = []; let bars = '';
   for (let d = 1; d <= n; d++) {
-    const k = m + '-' + String(d).padStart(2, '0'), v = ds[k] || 0, bh = v ? Math.max(6, v / max * h) : 2, sel = filt.day === k, isPeak = v > 0 && v === max; data.push([k, v]);
-    const fill = sel ? 'var(--ink)' : k > t ? 'var(--panel2)' : isPeak ? 'var(--brand)' : v ? 'color-mix(in srgb,var(--brand) 45%,var(--panel))' : 'var(--panel3)';
-    bars += '<g data-day="' + k + '" data-i="' + (d - 1) + '" style="cursor:pointer"><rect x="' + ((d - 1) * bw) + '" y="0" width="' + bw + '" height="' + h + '" fill="transparent"/><rect x="' + ((d - 1) * bw + bw * 0.2) + '" y="' + (h - bh) + '" width="' + (bw * 0.6) + '" height="' + bh + '" rx="' + Math.min(2, bw * 0.25) + '" fill="' + fill + '"/></g>';
+    const k = m + '-' + String(d).padStart(2, '0'), row = df[k] || { inc: 0, exp: 0 };
+    const inc = row.inc || 0, exp = row.exp || 0, sel = filt.day === k;
+    data.push([k, inc, exp]);
+    const x0 = (d - 1) * bw;
+    let inner = '<rect x="' + x0 + '" y="0" width="' + bw + '" height="' + h + '" fill="' + (sel ? 'var(--panel3)' : 'transparent') + '"' + (sel ? ' rx="3" opacity="0.65"' : '') + '/>';
+    if (inc > 0 && exp > 0) {
+      const hi = Math.max(5, inc / max * h), he = Math.max(5, exp / max * h);
+      const expFill = sel ? 'var(--ink)' : exp === maxExp ? 'var(--down)' : 'color-mix(in srgb,var(--down) 62%,var(--panel))';
+      inner += '<rect x="' + (x0 + bw * 0.08) + '" y="' + (h - hi) + '" width="' + (bw * 0.4) + '" height="' + hi + '" rx="' + Math.min(2, bw * 0.18) + '" fill="var(--up)"/>';
+      inner += '<rect x="' + (x0 + bw * 0.52) + '" y="' + (h - he) + '" width="' + (bw * 0.4) + '" height="' + he + '" rx="' + Math.min(2, bw * 0.18) + '" fill="' + expFill + '"/>';
+    } else if (inc > 0) {
+      const hi = Math.max(5, inc / max * h);
+      inner += '<rect x="' + (x0 + bw * 0.2) + '" y="' + (h - hi) + '" width="' + (bw * 0.6) + '" height="' + hi + '" rx="' + Math.min(2, bw * 0.25) + '" fill="var(--up)"/>';
+    } else if (exp > 0) {
+      const he = Math.max(5, exp / max * h);
+      const expFill = sel ? 'var(--ink)' : exp === maxExp ? 'var(--down)' : 'color-mix(in srgb,var(--down) 62%,var(--panel))';
+      inner += '<rect x="' + (x0 + bw * 0.2) + '" y="' + (h - he) + '" width="' + (bw * 0.6) + '" height="' + he + '" rx="' + Math.min(2, bw * 0.25) + '" fill="' + expFill + '"/>';
+    } else {
+      inner += '<rect x="' + (x0 + bw * 0.22) + '" y="' + (h - 2) + '" width="' + (bw * 0.56) + '" height="2" rx="1" fill="' + (k > t ? 'var(--panel2)' : 'var(--panel3)') + '"/>';
+    }
+    bars += '<g data-day="' + k + '" data-i="' + (d - 1) + '" style="cursor:pointer">' + inner + '</g>';
   }
-  const avgLine = avgY != null ? '<line x1="0" x2="' + w + '" y1="' + avgY.toFixed(1) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--ink3)" stroke-width="1" stroke-dasharray="3 4" opacity="0.65" pointer-events="none"/>' : '';
+  const avgLine = avgY != null ? '<line x1="0" x2="' + w + '" y1="' + avgY.toFixed(1) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--ink3)" stroke-width="1" stroke-dasharray="3 4" opacity="0.55" pointer-events="none"/>' : '';
   CHARTS.days = { type: 'days', data, w, n };
-  return '<div class="days-meta"><span>Gasto por día</span><span class="num">' + (avg > 0 ? 'Media ' + fmtChartMoney(avg, 0) + ' · ' : '') + 'Máx ' + fmtChartMoney(max, 0) + '</span></div>'
-    + '<div class="ichart" data-chart="days"><svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="height:' + h + 'px" role="img" aria-label="Gasto por día">' + avgLine + bars + '</svg><div class="tip" hidden></div></div><div class="axis"><span>1</span><span>15</span><span>' + n + '</span></div>';
+  const metaParts = [];
+  if (maxInc > 0) metaParts.push('<span class="up money">+' + fmtChartMoney(maxInc, 0) + '</span>');
+  if (maxExp > 0) metaParts.push('<span class="down money">−' + fmtChartMoney(maxExp, 0) + '</span>');
+  const metaRight = metaParts.length ? 'Máx ' + metaParts.join(' · ') : 'Sin actividad';
+  return '<div class="days-meta"><span>Ingresos y gastos por día</span><span class="num">' + metaRight + '</span></div>'
+    + '<div class="ichart" data-chart="days"><svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="height:' + h + 'px" role="img" aria-label="Ingresos y gastos por día">' + avgLine + bars + '</svg><div class="tip" hidden></div></div>'
+    + '<div class="axis"><span>1</span><span>15</span><span>' + n + '</span></div>'
+    + '<div class="legend"><span><i style="background:var(--up)"></i>Ingresos</span><span><i style="background:var(--down)"></i>Gastos</span></div>';
 }
 
 function svgMonths(months) {
@@ -160,18 +192,30 @@ function svgMonths(months) {
 }
 
 function spendCalendarHTML(m) {
-  const ds = dailySpend(m), y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1;
+  const df = dailyFlow(m), y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1;
   const firstDow = (new Date(y, mo, 1).getDay() + 6) % 7; // lunes = 0
   const daysInMonth = new Date(y, mo + 1, 0).getDate();
-  const max = Math.max(1, ...Object.values(ds));
+  const maxExp = Math.max(1, ...Object.values(df).map(r => r.exp || 0));
   let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => '<div class="cal-head">' + d + '</div>').join('');
   for (let i = 0; i < firstDow; i++) cells += '<div></div>';
   for (let d = 1; d <= daysInMonth; d++) {
-    const k = m + '-' + String(d).padStart(2, '0'), v = ds[k] || 0, ratio = v / max;
-    const lvl = !v ? '' : ratio > 0.65 ? 'lvl3' : ratio > 0.28 ? 'lvl2' : 'lvl1';
-    cells += '<button type="button" class="cal-day ' + lvl + (filt.day === k ? ' sel' : '') + '" data-day="' + k + '"><span>' + d + '</span>' + (v ? '<small class="money">' + nf(v, 0) + '€</small>' : '') + '</button>';
+    const k = m + '-' + String(d).padStart(2, '0'), row = df[k] || { inc: 0, exp: 0 };
+    const inc = row.inc || 0, exp = row.exp || 0, ratio = exp / maxExp;
+    const expLvl = !exp ? '' : ratio > 0.65 ? 'lvl3' : ratio > 0.28 ? 'lvl2' : 'lvl1';
+    const clsDay = inc > 0 && exp > 0 ? ('mix ' + expLvl) : inc > 0 ? 'inc-only' : expLvl;
+    const titleParts = [];
+    if (inc > 0) titleParts.push('+' + nf(inc, 2) + ' €');
+    if (exp > 0) titleParts.push('−' + nf(exp, 2) + ' €');
+    const titleAttr = titleParts.length ? ' title="' + esc(titleParts.join(' · ')) + '"' : '';
+    cells += '<button type="button" class="cal-day ' + clsDay + (filt.day === k ? ' sel' : '') + '" data-day="' + k + '"' + titleAttr + '>'
+      + '<span>' + d + '</span>'
+      + (inc > 0 ? '<small class="money cal-inc">+' + nf(inc, 0) + '€</small>' : '')
+      + (exp > 0 ? '<small class="money cal-exp">−' + nf(exp, 0) + '€</small>' : '')
+      + '</button>';
   }
-  return '<div class="cal-grid">' + cells + '</div><div class="cal-legend"><span>Menor gasto</span><i class="cal-sw"></i><i class="cal-sw lvl1"></i><i class="cal-sw lvl2"></i><i class="cal-sw lvl3"></i><span>Mayor gasto</span></div><p class="note">Toca cualquier día para filtrar sus movimientos debajo.</p>';
+  return '<div class="cal-grid">' + cells + '</div>'
+    + '<div class="cal-legend"><i class="cal-sw inc-only"></i><span>Ingresos</span><span class="cal-sep">·</span><span>Gastos</span><i class="cal-sw lvl1"></i><i class="cal-sw lvl2"></i><i class="cal-sw lvl3"></i></div>'
+    + '<p class="note">Toca cualquier día para filtrar sus ingresos y gastos debajo.</p>';
 }
 
 function donut(entries, { id = 'cats', label = 'Gastado', total } = {}) {
@@ -189,16 +233,23 @@ function allocBar(parts) {
 function bindCharts(root = document) {
   for (const el of root.querySelectorAll('.ichart:not([data-b])')) {
     el.dataset.b = '1'; const C = CHARTS[el.dataset.chart], tip = el.querySelector('.tip'), svg = el.querySelector('svg'); if (!C) continue;
-    const at = ev => { const rc = svg.getBoundingClientRect(); return Math.max(0, Math.min(1, (ev.clientX - rc.left) / rc.width)); };
-    const cur = cx => { const c = svg.querySelector('.cur'); if (c) { c.setAttribute('x1', cx); c.setAttribute('x2', cx); c.setAttribute('visibility', 'visible'); } };
+    let cachedRect = null, rafId = 0, lastClientX = 0;
+    const curLine = svg.querySelector('.cur');
+    const cdot = C.type === 'line' ? el.querySelector('.cdot') : null;
+    const barsG = (C.type !== 'line' && C.type !== 'candles' && C.type !== 'cmp' && C.type !== 'days') ? [...svg.querySelectorAll('g[data-i]')] : null;
+    const at = clientX => {
+      if (!cachedRect) cachedRect = svg.getBoundingClientRect();
+      return cachedRect.width ? Math.max(0, Math.min(1, (clientX - cachedRect.left) / cachedRect.width)) : 0;
+    };
+    const cur = cx => { if (curLine) { curLine.setAttribute('x1', cx); curLine.setAttribute('x2', cx); curLine.setAttribute('visibility', 'visible'); } };
     const place = f => { tip.style.left = Math.max(14, Math.min(86, f * 100)) + '%'; tip.hidden = false; };
-    const show = ev => {
-      const x = at(ev);
+    const paint = clientX => {
+      const x = at(clientX);
       if (C.type === 'line') {
         let i = Math.round(x * (C.pts.length - 1));
         if (C.span > 0) { const targetT = C.t0 + x * C.span; let bestD = Infinity; C.ts.forEach((t, idx) => { const d = Math.abs(t - targetT); if (d < bestD) { bestD = d; i = idx; } }); }
         const p = C.pts[i]; cur(C.X(i));
-        const dot = el.querySelector('.cdot'); if (dot) { dot.style.left = (C.X(i) / C.w * 100) + '%'; dot.style.top = (C.Yv(p[1]) / (C.h + 4) * 100) + '%'; }
+        if (cdot) { cdot.style.left = (C.X(i) / C.w * 100) + '%'; cdot.style.top = (C.Yv(p[1]) / (C.h + 4) * 100) + '%'; }
         const d0 = p[1] - C.pts[0][1];
         tip.innerHTML = '<span class="money">' + fmtChartMoney(p[1], 0) + '</span><small>' + fmtDate(p[0], { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + fmtChartMoney(d0, 0, true) + '</small>';
         place(C.X(i) / C.w);
@@ -216,22 +267,39 @@ function bindCharts(root = document) {
         tip.innerHTML = '<span class="money">Día ' + (i + 1) + ': ' + (a != null ? fmtChartMoney(a, 0) : '—') + '</span><small>Mes pasado: ' + (b != null ? fmtChartMoney(b, 0) : '—') + '</small>';
         place(C.X(i) / C.w);
       } else if (C.type === 'days') {
-        const i = Math.min(C.n - 1, Math.floor(x * C.n)), d = C.data[i];
-        tip.innerHTML = '<span class="money">' + fmtChartMoney(d[1], 2) + '</span><small>' + fmtDate(d[0], { weekday: 'short', day: 'numeric', month: 'short' }) + '</small>';
+        const i = Math.min(C.n - 1, Math.floor(x * C.n)), d = C.data[i], inc = d[1] || 0, exp = d[2] || 0;
+        const headTxt = inc > 0 && exp > 0
+          ? '<span class="money"><span class="up">+' + fmtChartMoney(inc, 2) + '</span> · <span class="down">−' + fmtChartMoney(exp, 2) + '</span></span>'
+          : inc > 0 ? '<span class="money up">+' + fmtChartMoney(inc, 2) + '</span>'
+          : exp > 0 ? '<span class="money down">−' + fmtChartMoney(exp, 2) + '</span>'
+          : '<span>Sin movimientos</span>';
+        const subTxt = fmtDate(d[0], { weekday: 'short', day: 'numeric', month: 'short' }) + (inc > 0 && exp > 0 ? ' · neto ' + fmtChartMoney(inc - exp, 2, true) : '');
+        tip.innerHTML = headTxt + '<small>' + subTxt + '</small>';
         place((i + 0.5) / C.n);
       } else {
         const i = Math.min(C.data.length - 1, Math.floor(x * C.data.length)), d = C.data[i];
         tip.innerHTML = '<span class="money">' + fmtChartMoney(d.inc, 0, true) + ' · −' + fmtChartMoney(d.exp, 0) + '</span><small>' + monthLong(d.m) + ' · ' + (d.inc - d.exp >= 0 ? 'ahorro ' : '') + fmtChartMoney(d.inc - d.exp, 0) + '</small>';
         place((i + 0.5) / C.data.length);
-        svg.querySelectorAll('g[data-i]').forEach(g => g.style.opacity = +g.dataset.i === i ? 1 : 0.45);
+        if (barsG) for (const g of barsG) g.style.opacity = +g.dataset.i === i ? 1 : 0.45;
       }
     };
-    const hide = () => {
-      tip.hidden = true; svg.querySelectorAll('g[data-i]').forEach(g => g.style.opacity = 1);
-      const c = svg.querySelector('.cur'); if (c) c.setAttribute('visibility', 'hidden');
-      if (C.type === 'line') { const dot = el.querySelector('.cdot'); if (dot) { dot.style.left = '100%'; dot.style.top = (C.Yv(C.pts.at(-1)[1]) / (C.h + 4) * 100) + '%'; } }
+    const show = ev => {
+      lastClientX = ev.clientX;
+      if (ev.type === 'pointerdown' || !cachedRect) cachedRect = svg.getBoundingClientRect();
+      if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; paint(lastClientX); });
     };
-    el.addEventListener('pointermove', show); el.addEventListener('pointerdown', show); el.addEventListener('pointerleave', hide); el.addEventListener('pointercancel', hide);
+    const hide = () => {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      cachedRect = null;
+      tip.hidden = true; if (barsG) for (const g of barsG) g.style.opacity = 1;
+      if (curLine) curLine.setAttribute('visibility', 'hidden');
+      if (cdot) { cdot.style.left = '100%'; cdot.style.top = (C.Yv(C.pts.at(-1)[1]) / (C.h + 4) * 100) + '%'; }
+    };
+    el.addEventListener('pointerenter', () => { cachedRect = svg.getBoundingClientRect(); }, { passive: true });
+    el.addEventListener('pointermove', show, { passive: true });
+    el.addEventListener('pointerdown', show, { passive: true });
+    el.addEventListener('pointerleave', hide, { passive: true });
+    el.addEventListener('pointercancel', hide, { passive: true });
   }
   for (const el of root.querySelectorAll('.donut:not([data-b])')) {
     el.dataset.b = '1'; const C = CHARTS[el.dataset.chart]; if (!C) continue;

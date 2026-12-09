@@ -193,7 +193,19 @@ function pickKeeperTx(a, b) {
   if (sa !== sb) return sa > sb ? [a, b] : [b, a];
   return String(b.date || '') >= String(a.date || '') ? [b, a] : [a, b];
 }
+let _dupCacheKey = '', _dupCacheRes = null;
 function findBankDuplicatePairs(txList, onlyAccId = '') {
+  const isDefaultState = !onlyAccId && typeof state !== 'undefined' && txList === state.tx;
+  if (isDefaultState) {
+    const key = txList.length + '|' + (state.updated || 0) + '|' + (txList[0]?.id || '') + '|' + (txList[txList.length - 1]?.id || '');
+    if (key === _dupCacheKey && _dupCacheRes) return _dupCacheRes;
+    const res = _findBankDuplicatePairsRaw(txList, '');
+    _dupCacheKey = key; _dupCacheRes = res;
+    return res;
+  }
+  return _findBankDuplicatePairsRaw(txList, onlyAccId);
+}
+function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
   const list = (txList || []).filter(t => !onlyAccId || t.acc === onlyAccId);
   const byGroup = new Map();
   for (const t of list) {
