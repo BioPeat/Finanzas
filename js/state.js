@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 26, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 27, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -130,7 +130,7 @@ const PAL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'v
 
 const LISTS = ['accounts', 'tx', 'ledger', 'derivs', 'rules', 'goals', 'aiNotes', 'priceAlerts', 'aiChats'];
 const MAPS = ['assets', 'costs', 'budgets', 'dismissed', 'watchlist'];
-const SHARED = ['show', 'theme', 'hide', 'lowBal', 'autoMinutes', 'taxYear', 'aiProvider', 'aiModel', 'aiShareDetails'];
+const SHARED = ['show', 'theme', 'hide', 'lowBal', 'autoMinutes', 'taxYear', 'aiProvider', 'aiModel', 'aiShareDetails', 'ownNames', 'notOwnNames'];
 const LOCAL_ONLY = ['worker', 'workerFallback', 'workerMirrors', 'token', 'sync', 'lastSync', 'lastRemote', 'lastPush', 'pushed', 'deviceId', 'syncRetries'];
 
 function defaults() {
@@ -149,7 +149,7 @@ function defaults() {
     strategy: null,
     rules: [], budgets: {}, dismissed: {}, watchlist: {}, market: {},
     deleted: {}, stamps: {},
-    settings: { show: 'EUR', theme: 'light', hide: false, lowBal: 100, worker: '', workerFallback: '', workerMirrors: [], token: '', sync: '', lastSync: 0, lastRemote: 0, lastPush: 0, pushed: 0, autoMinutes: 15, taxYear: 0, gestureHint: true, aiProvider: 'auto', aiModel: '', aiShareDetails: false, deviceId: 'dev_' + uid(), syncRetries: 0 }
+    settings: { show: 'EUR', theme: 'light', hide: false, lowBal: 100, worker: '', workerFallback: '', workerMirrors: [], token: '', sync: '', lastSync: 0, lastRemote: 0, lastPush: 0, pushed: 0, autoMinutes: 15, taxYear: 0, gestureHint: true, aiProvider: 'auto', aiModel: '', aiShareDetails: false, ownNames: '', notOwnNames: '', deviceId: 'dev_' + uid(), syncRetries: 0 }
   };
 }
 

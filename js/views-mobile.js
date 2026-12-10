@@ -77,6 +77,9 @@ function vMovsMobile() {
   const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
   const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
   const byCat = {}; for (const t of base) if (t.amount < 0) byCat[t.cat] = (byCat[t.cat] || 0) - t.amount;
+  // Con «Internos» el desglose muestra los traspasos (Inversión / Entre tus cuentas), no los gastos
+  if (filt.type === 'int') { for (const k of Object.keys(byCat)) delete byCat[k]; for (const t of state.tx) if ((!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0) { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; } }
+  const catTot = filt.type === 'int' ? intMoved : exp;
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const byDay = {}; for (const t of rows.slice(0, 250)) (byDay[t.date] = byDay[t.date] || []).push(t);
   const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
@@ -92,12 +95,13 @@ function vMovsMobile() {
     (otrosCount ? btn(ico('brain') + 'Clasificar ' + otrosCount, 'data-act="ai-cat" title="Clasificar con IA los movimientos en «Otros gastos»"', 'ghost small') : '')
     + btn(ico('upload'), 'data-act="import" aria-label="Importar extracto" title="Importar extracto"', 'ghost iconbtn'))
     + '<div class="months mb-10">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>'
+    + selfTransferCalloutHTML(filt.m)
     + '<div class="grid">'
     + '<section class="panel"><div class="mov-hero-head mb-10"><div><small class="muted">' + heroLbl + (filt.m ? ' en ' + monthLong(filt.m).split(' ')[0] : '') + '</small><div class="big mt-4">' + moneyBig(heroVal) + '</div>' + (filt.m && prevExp && filt.type !== 'in' && filt.type !== 'int' ? '<div class="position-status mt-4"><span class="pill ' + (exp <= prevExp ? 'up' : 'down') + '">' + (exp <= prevExp ? '▼ ' : '▲ ') + nf(Math.abs((exp - prevExp) / prevExp * 100), 0, 0) + '\u00A0%</span><span>vs.\u00A0' + MONTHS[+monthAdd(filt.m, -1).slice(5) - 1] + ' (' + money(prevExp, { d: 0 }) + ')</span></div>' : '') + '</div>'
     + (filt.m ? '<div class="seg"><button type="button" data-movview="list" aria-pressed="' + (movView === 'list') + '">Barras</button><button type="button" data-movview="cal" aria-pressed="' + (movView === 'cal') + '">Cal.</button></div>' : '') + '</div>'
     + '<div class="flow-number cols-2 mb-12"><span><small>Ingresos</small><b class="up">' + money(inc, { sign: inc > 0, d: 0 }) + '</b></span><span><small>Te queda</small><b class="' + cls(inc - exp) + '">' + money(inc - exp, { sign: true, d: 0 }) + '</b></span></div>'
     + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m)) : svgMonths(months.slice(0, 8).reverse())) + '</section>'
-    + (cats.length ? '<section class="panel"><div class="module-title"><b>Categorías</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>' + cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, exp, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') + '</section>' : '')
+    + (cats.length ? '<section class="panel"><div class="module-title"><b>' + (filt.type === 'int' ? 'Traspasos por tipo' : 'Categorías') + '</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>' + cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') + '</section>' : '')
     + '<section class="panel"><div class="search mb-10">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio o concepto…"></div>'
     + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mb-10"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
     + '<div class="seg seg-full mb-10">' + [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']].map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'

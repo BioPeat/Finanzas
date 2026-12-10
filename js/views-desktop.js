@@ -200,15 +200,15 @@ function derivCardHTML(d) {
     + (d.isSpotMargin
       ? '<div><small>Colateral</small><b>' + nf(d.size, d.size < 1 ? 5 : 2) + ' ' + esc(d.markSym) + '</b></div>'
         + '<div><small>Deuda USDC</small><b>' + nf(d.debtUsd || 0, 0) + '\u00A0$</b></div>'
-        + '<div><small>Capital / MMR</small><b>' + money(d.marginEUR, { d: 0 }) + (d.mgnRatio != null ? ' <span class="faint">(' + nf(d.mgnRatio * 100, 0) + '%)</span>' : '') + '</b></div>'
+        + '<div><small>Capital propio</small><b>' + money(d.marginEUR, { d: 0 }) + '</b>' + (d.mgnRatio != null ? '<small class="faint" title="Margen OKX: capital ajustado / margen de mantenimiento">Margen ' + nf(d.mgnRatio, d.mgnRatio >= 10 ? 0 : 1) + '× el mínimo</small>' : '') + '</div>'
       : '<div><small>Entrada</small><b>' + nf(d.entry, d.entry < 10 ? 4 : 2) + qUnit + '</b></div>'
         + '<div><small>Actual</small><b>' + (d.mark ? nf(d.mark, d.mark < 10 ? 4 : 2) + qUnit : '—') + '</b></div>'
         + '<div><small>Margen / ROI</small><b>' + (d.marginEUR ? money(d.marginEUR, { d: 0 }) : '—') + (d.roiPct != null ? ' <span class="' + cls(d.roiPct) + '">(' + pct(d.roiPct, 1) + ')</span>' : '') + '</b></div>')
     + '</div>'
     + (d.liq ? '<div class="deriv-liq"><div class="deriv-liq-head"><span class="muted">Liq. est. <b>' + nf(d.liq, d.liq < 10 ? 4 : 2) + qUnit + '</b></span><span class="deriv-liq-dist" style="color:' + col + '">' + (d.liqDistPct != null ? 'Aguanta −' + nf(d.liqDistPct, 1) + '\u00A0% · ' + (d.liqDistPct < 10 ? 'Riesgo' : d.liqDistPct < 20 ? 'Ajustado' : 'Holgado') : '') + '</span></div><div class="liq-meter"><i style="width:' + meterW + '%;background:' + col + '"></i></div></div>' : '')
     + '<div class="deriv-foot">'
-    + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small'))) + btn('Gráfico', 'data-select-sym="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
-    + '<a class="btn ghost small" href="' + esc(exchangeTradeURL(d.exchange, d.instr)) + '" target="_blank" rel="noopener noreferrer">Exchange ' + ico('ext') + '</a>'
+    + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small'))) + btn(ico('candles') + 'Gráfico', 'data-deriv-chart="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
+    + (EXCH[d.exchange] || ['okx', 'okx_eth', 'kucoin', 'kraken', 'kraken_futures', 'binance', 'bybit'].includes(d.exchange) ? '<a class="btn ghost small" href="' + esc(exchangeTradeURL(d.exchange, d.instr)) + '" target="_blank" rel="noopener noreferrer">' + esc(String(EXCH[d.exchange] || d.exchange).split(' ')[0]) + ' ' + ico('ext') + '</a>' : '')
     + '</div></article>';
 }
 const OPK = { trade: 'Compra/venta', deposit: 'Depósito', withdraw: 'Retirada', fee: 'Comisión', reward: 'Recompensa', move: 'Interno', deriv: 'Derivados', other: 'Otro' };
@@ -523,7 +523,7 @@ function computeDerivScenario(ctx, shockPct = marketShock, includePlan = derivIn
     const delta = hitLiq ? -eqBefore : Math.max(-eqBefore, rawDelta);
     derivShock += delta;
     const distPct = (d.liq && newMark > 0) ? ((d.side === 'long' ? (newMark - d.liq) : (d.liq - newMark)) / newMark) * 100 : null;
-    posResults.push({ instr: d.instr, hitLiq, delta, distPct });
+    posResults.push({ instr: d.instr, sym: d.markSym, side: d.side, lev: d.lev, isSpotMargin: !!d.isSpotMargin, exchange: d.exchange, quote: d.quote, hitLiq, delta, distPct, distNowPct: d.liqDistPct, liq: d.liq, markNow: d.mark, newMark, eqBefore, eqAfter: Math.max(0, eqBefore + delta) });
   }
 
   let planNote = '', hitPlanLiq = false;
@@ -552,15 +552,43 @@ function computeDerivScenario(ctx, shockPct = marketShock, includePlan = derivIn
   };
 }
 
+function scenTrackHTML(p) {
+  if (!p.liq || !p.markNow) return '';
+  const unit = p.quote === 'EUR' ? ' €' : ' $', dec = p.markNow < 10 ? 2 : 0;
+  const max = Math.max(p.liq, p.markNow, p.newMark) * 1.12, pos = v => Math.max(0, Math.min(100, v / max * 100));
+  const long = p.side !== 'short', lq = pos(p.liq);
+  const zone = long ? '<i class="scn-zone" style="left:0;width:' + lq.toFixed(1) + '%"></i>' : '<i class="scn-zone" style="left:' + lq.toFixed(1) + '%;right:0"></i>';
+  return '<div class="scn-track" aria-hidden="true">' + zone
+    + '<i class="scn-mk liq" style="left:' + lq.toFixed(1) + '%"></i>'
+    + '<i class="scn-mk now" style="left:' + pos(p.markNow).toFixed(1) + '%"></i>'
+    + '<i class="scn-mk new ' + (p.hitLiq ? 'down' : '') + '" style="left:' + pos(p.newMark).toFixed(1) + '%"></i></div>'
+    + '<div class="scn-track-legend"><span><i class="dot-liq"></i>Liquidación ' + nf(p.liq, dec) + unit + '</span><span><i class="dot-now"></i>Hoy ' + nf(p.markNow, dec) + unit + '</span><span><i class="dot-new"></i>Escenario ' + nf(p.newMark, dec) + unit + '</span></div>';
+}
 function renderDerivScenarioOutHTML(ctx) {
   const sc = computeDerivScenario(ctx, marketShock, derivIncludePlan);
-  return '<div id="deriv-scen-out">'
-    + (sc.btcAfter > 0 ? '<div class="deriv-scen-btc">BTC estimado: <b>' + nf(sc.btcAfter, 0) + ' $</b> (' + (sc.shockPct >= 0 ? '+' : '') + sc.shockPct + ' %)</div>' : '')
-    + '<div class="deriv-scen-totals"><div><small>Antes</small><b>' + money(sc.totalBefore, { d: 0 }) + '</b></div><div><small>Impacto</small><b class="' + cls(sc.totalImpact) + '">' + money(sc.totalImpact, { sign: true, d: 0 }) + '</b></div><div><small>Después</small><b>' + money(sc.totalAfter, { d: 0 }) + '</b></div></div>'
-    + '<div class="deriv-scen-split"><span>Spot 1x: <b class="' + cls(sc.spotShock) + '">' + money(sc.spotShock, { sign: true, d: 0 }) + '</b></span><span>Margen y derivados: <b class="' + cls(sc.derivShock) + '">' + money(sc.derivShock, { sign: true, d: 0 }) + '</b></span></div>'
-    + (sc.posResults.length ? '<div class="deriv-scen-list">' + sc.posResults.map(p => '<div class="deriv-scen-pos"><span>' + esc(p.instr) + '</span>' + (p.hitLiq ? '<span class="tag err">LIQUIDADA</span>' : '<span class="faint">' + (p.distPct != null ? 'colchón ' + nf(p.distPct, 1) + '%' : 'sin liq.') + '</span>') + '<b class="' + cls(p.delta) + '">' + money(p.delta, { sign: true, d: 0 }) + '</b></div>').join('') + '</div>' : '')
+  const pctTot = sc.totalBefore > 0 ? sc.totalImpact / sc.totalBefore * 100 : null;
+  const tone = sc.totalImpact > 0.5 ? 'up' : sc.totalImpact < -0.5 ? 'down' : '';
+  const mv = (sc.shockPct > 0 ? 'suben' : sc.shockPct < 0 ? 'bajan' : 'no se mueven') + (sc.shockPct ? ' un ' + Math.abs(sc.shockPct) + ' %' : '');
+  const pos = sc.posResults.map(p => {
+    const status = p.hitLiq ? '<span class="tag err">Se liquida</span>' : (p.distPct != null && p.distPct < 15) ? '<span class="tag warn">Muy cerca</span>' : '<span class="tag ok">A salvo</span>';
+    const kind = p.isSpotMargin ? 'Con préstamo' : (p.side === 'short' ? 'Corto' : 'Largo');
+    return '<div class="scn-pos">'
+      + '<div class="scn-pos-head"><b>' + esc(p.instr) + '</b><span class="faint">' + kind + (p.lev ? ' · ' + nf(p.lev, 2) + '×' : '') + '</span>' + status + '</div>'
+      + scenTrackHTML(p)
+      + (p.liq ? '<div class="scn-line"><span>Caída que aguanta</span><b>' + (p.distNowPct != null ? '−' + nf(p.distNowPct, 1) + ' % hoy' : '—') + ' → ' + (p.hitLiq ? '<span class="down">liquidada</span>' : (p.distPct != null ? '−' + nf(p.distPct, 1) + ' %' : '—')) + '</b></div>' : '')
+      + '<div class="scn-line"><span>Tu capital en esta posición</span><b>' + money(p.eqBefore, { d: 0 }) + ' → ' + money(p.eqAfter, { d: 0 }) + ' <span class="' + cls(p.delta) + '">(' + money(p.delta, { sign: true, d: 0 }) + ')</span></b></div>'
+      + '</div>';
+  }).join('');
+  return '<div id="deriv-scen-out" class="scn-out">'
+    + '<p class="scn-q">Si las criptos ' + mv + (sc.btcAfter > 0 ? ', BTC pasaría de <b>' + nf(sc.btcNow, 0) + ' $</b> a <b>' + nf(sc.btcAfter, 0) + ' $</b>' : '') + '.</p>'
+    + '<div class="scn-result ' + tone + '"><small>Tu dinero en cripto y derivados</small>'
+    + '<div class="scn-flow"><span>' + money(sc.totalBefore, { d: 0 }) + '</span><span class="scn-arrow">→</span><b>' + money(sc.totalAfter, { d: 0 }) + '</b></div>'
+    + '<div class="scn-delta ' + tone + '">' + money(sc.totalImpact, { sign: true, d: 0 }) + (pctTot != null ? ' · ' + pct(pctTot, 0) : '') + '</div></div>'
+    + '<div class="scn-split"><div><small>Cripto sin préstamo (1×)</small><b class="' + cls(sc.spotShock) + '">' + money(sc.spotShock, { sign: true, d: 0 }) + '</b></div><div><small>Con préstamo y derivados</small><b class="' + cls(sc.derivShock) + '">' + money(sc.derivShock, { sign: true, d: 0 }) + '</b></div></div>'
+    + pos
     + (sc.planNote ? (sc.hitPlanLiq ? '<div class="callout err mt-8"><b>Escalera del Plan:</b> ' + esc(sc.planNote) + '</div>' : '<p class="note mt-8">' + esc(sc.planNote) + '</p>') : '')
-    + (sc.hitLiqCount ? '<div class="callout err mt-8"><b>' + sc.hitLiqCount + (sc.hitLiqCount === 1 ? ' posición liquidada' : ' posiciones liquidadas') + '</b> en este escenario.</div>' : '<p class="note mt-8">Ninguna posición abierta alcanza su precio de liquidación en este escenario.</p>')
+    + (sc.hitLiqCount ? '<div class="callout err mt-8"><b>' + sc.hitLiqCount + (sc.hitLiqCount === 1 ? ' posición se liquidaría' : ' posiciones se liquidarían') + '</b> en este escenario: perderías su capital.</div>' : '')
+    + (sc.posResults.some(p => p.isSpotMargin) ? '<p class="note mt-8">La deuda en USDC no cambia con el precio: con ' + nf(Math.max(...sc.posResults.filter(p => p.isSpotMargin).map(p => p.lev || 1)), 2) + '× tu capital se mueve unas ' + nf(Math.max(...sc.posResults.filter(p => p.isSpotMargin).map(p => p.lev || 1)), 1) + ' veces lo que se mueve el precio.</p>' : '')
     + '</div>';
 }
 
@@ -586,10 +614,11 @@ function renderDerivsView(ctx, isMobile = false) {
       : '')
     + '</section>';
 
-  const scenPanel = '<section class="panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>Simulador de escenario</b><b id="pv-derivShock" class="' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
+  const scenPanel = '<section class="panel scn-panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>¿Y si el precio cambia?</b><b id="pv-derivShock" class="scn-pill ' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
+    + '<div class="scn-scale" aria-hidden="true"><span>−60 %</span><span>0</span><span>+150 %</span></div>'
     + '<input type="range" class="deriv-shock-slider" min="-60" max="150" step="5" value="' + marketShock + '" data-deriv-shock="1">'
     + '<div class="deriv-scen-chips my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
-    + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Incluir escalera del Plan</span></label>' : '')
+    + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Avisar si en las bajadas entrarían las compras previstas del Plan</span></label>' : '')
     + renderDerivScenarioOutHTML(ctx)
     + '</section>';
 
@@ -661,6 +690,13 @@ function vInvDesktop() {
     + tabBody;
 }
 
+// Pregunta en un toque si el beneficiario de una transferencia eres tú (traspaso entre tus cuentas, no gasto)
+function selfTransferCalloutHTML(m) {
+  if (typeof selfTransferCandidates !== 'function') return '';
+  const c = selfTransferCandidates(m)[0]; if (!c) return '';
+  return '<div class="callout info self-xfer mb-12"><div><b>¿«' + esc(fmtMerchant(c.name)) + '» eres tú?</b><small>' + c.n + (c.n === 1 ? ' transferencia' : ' transferencias') + ' a ese nombre suman ' + money(c.total, { d: 0 }) + ' en gastos. Si es una cuenta tuya (banco, exchange o bróker) es un traspaso: no debe contar como gasto.</small></div>'
+    + '<div class="row">' + btn('Sí, soy yo', 'data-act="own-name-yes" data-name="' + esc(c.name) + '"', 'primary small') + btn('No', 'data-act="own-name-no" data-name="' + esc(c.name) + '"', 'ghost small') + '</div></div>';
+}
 // ===== 3. Movimientos (Escritorio) =====
 function filtered() {
   const q = filt.q.toLowerCase();
@@ -681,6 +717,9 @@ function vMovsDesktop() {
   const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
   const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
   const byCat = {}; for (const t of base) if (t.amount < 0) byCat[t.cat] = (byCat[t.cat] || 0) - t.amount;
+  // Con «Internos» el desglose muestra los traspasos (Inversión / Entre tus cuentas), no los gastos
+  if (filt.type === 'int') { for (const k of Object.keys(byCat)) delete byCat[k]; for (const t of state.tx) if ((!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0) { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; } }
+  const catTot = filt.type === 'int' ? intMoved : exp;
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const byDay = {}; for (const t of rows.slice(0, 500)) (byDay[t.date] = byDay[t.date] || []).push(t);
   const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
@@ -698,6 +737,7 @@ function vMovsDesktop() {
     + btn(ico('upload') + 'Importar', 'data-act="import"', 'ghost')
     + btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
     + '<div class="months mb-16">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + (m.slice(0, 4) !== today().slice(0, 4) ? ' ' + m.slice(2, 4) : '') + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>'
+    + selfTransferCalloutHTML(filt.m)
     + '<div class="grid">'
     + '<section class="panel span8"><div class="mov-hero-head"><div><div class="faint mov-eyebrow">' + heroLbl + ' en ' + mName + '</div><div class="big mt-4">' + moneyBig(heroVal) + '</div>'
     + (filt.m && prevExp && filt.type !== 'in' && filt.type !== 'int' ? '<div class="position-status"><span class="pill ' + (exp <= prevExp ? 'up' : 'down') + '">' + (exp <= prevExp ? '▼ ' : '▲ ') + nf(Math.abs((exp - prevExp) / prevExp * 100), 0, 0) + '\u00A0%</span><span>vs. ' + monthLong(monthAdd(filt.m, -1)).split(' ')[0] + ' (' + money(prevExp, { d: 0 }) + ')</span></div>' : '') + '</div>'
@@ -705,8 +745,8 @@ function vMovsDesktop() {
     + (filt.m ? '<div class="seg"><button type="button" data-movview="list" aria-pressed="' + (movView === 'list') + '">Barras</button><button type="button" data-movview="cal" aria-pressed="' + (movView === 'cal') + '">Calendario</button></div>' : '') + '</div></div>'
     + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m) + '<p class="note">' + (filt.day ? 'Día ' + (+filt.day.slice(8)) + ' seleccionado · toca otra vez para quitarlo' : 'Toca una barra para filtrar por día') + '</p>') : svgMonths(months.slice(0, 12).reverse()))
     + '</section>'
-    + '<aside class="panel span4"><div class="module-title"><b>Por categoría</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>'
-    + (cats.length ? cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, exp, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">Sin gastos.</p>')
+    + '<aside class="panel span4"><div class="module-title"><b>' + (filt.type === 'int' ? 'Traspasos por tipo' : 'Por categoría') + '</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>'
+    + (cats.length ? cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">' + (filt.type === 'int' ? 'Sin traspasos entre tus cuentas.' : 'Sin gastos.') + '</p>')
     + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
     + '<section class="panel span12"><div class="mov-filter-bar"><div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio, persona, concepto…" aria-label="Buscar"></div>'
     + (state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mov-acc-sel"><option value="">Todas las cuentas</option>' + state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
@@ -861,6 +901,7 @@ function vAjustes() {
     + '<div class="settings-row"><span><b>Moneda visible</b><small>No modifica los datos reales</small></span>' + seg('show', [['EUR', '€'], ['USD', '$'], ['BTC', 'BTC']]) + '</div>'
     + '<div class="settings-row"><span><b>Privacidad rápida</b><small>Difumina importes y saldos</small></span>' + seg('hide', [[false, 'Visible'], [true, 'Oculto']]) + '</div>'
     + '<div class="settings-row"><span><b>Aviso saldo bajo (€)</b><small>Alerta por cuenta bancaria</small></span><input type="number" id="set-low" value="' + (s.lowBal ?? 100) + '" class="set-low-in"></div>'
+    + '<div class="settings-row"><span><b>Tus nombres como titular</b><small>Las transferencias a o desde estos nombres son traspasos entre tus cuentas (no cuentan como gasto ni ingreso). Separa con comas.</small></span><span class="row"><input type="text" id="set-own-names" value="' + esc(s.ownNames || '') + '" placeholder="Nombre Apellido1 Apellido2" autocomplete="off">' + btn('Guardar', 'data-act="own-names-save"', 'small') + '</span></div>'
     + '</div></section>'
     + '<section class="panel span7"><h2>Sincronización entre dispositivos</h2><p data-syncstate class="muted mt-0"></p>'
     + ((s.sync && (state.syncError || syncState === 'err')) ? '<div class="callout err mb-12"><b>Sincronización detenida:</b> ' + esc(state.syncError || 'No se pudo conectar con tu servidor.') + '<div class="row mt-8">' + btn('Reintentar ahora', 'data-act="sync-now"', 'small') + '</div></div>' : '')

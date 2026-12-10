@@ -136,6 +136,17 @@ function svgCompare(m) {
     + '<div class="axis"><span>Día 1</span><span>Día ' + Math.round(N / 2) + '</span><span>Día ' + N + '</span></div></div>';
 }
 
+// Resumen legible de un día (ingresos, gastos y neto) para barras y calendario
+function dayReadoutHTML(k, row, hint = '') {
+  if (!k) return '<span class="dr-hint">' + (hint || 'Toca un día para ver sus ingresos y gastos') + '</span>';
+  const inc = row?.inc || 0, exp = row?.exp || 0, net = inc - exp;
+  const day = fmtDate(k, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (!inc && !exp) return '<span class="dr-day">' + day + '</span><span class="dr-hint">Sin ingresos ni gastos</span>';
+  return '<span class="dr-day">' + day + '</span>'
+    + '<span class="dr-item"><small>Ingresos</small><b class="dr-inc money num">' + (inc ? '+' + fmtChartMoney(inc, 2) : '0 €') + '</b></span>'
+    + '<span class="dr-item"><small>Gastos</small><b class="dr-exp money num">' + (exp ? '−' + fmtChartMoney(exp, 2) : '0 €') + '</b></span>'
+    + '<span class="dr-item"><small>Neto</small><b class="money num ' + cls(net) + '">' + fmtChartMoney(net, 2, true) + '</b></span>';
+}
 function svgDays(m) {
   const df = dailyFlow(m), n = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), w = narrow() ? 360 : 720, h = narrow() ? 92 : 104, bw = w / n, t = today();
   const incVals = [], expVals = [];
@@ -178,10 +189,12 @@ function svgDays(m) {
   if (maxInc > 0) metaParts.push('<span class="up money">+' + fmtChartMoney(maxInc, 0) + '</span>');
   if (maxExp > 0) metaParts.push('<span class="down money">−' + fmtChartMoney(maxExp, 0) + '</span>');
   const metaRight = metaParts.length ? 'Máx ' + metaParts.join(' · ') : 'Sin actividad';
+  const selRow = filt.day && filt.day.slice(0, 7) === m ? (df[filt.day] || { inc: 0, exp: 0 }) : null;
   return '<div class="days-meta"><span>Ingresos y gastos por día</span><span class="num">' + metaRight + '</span></div>'
     + '<div class="ichart" data-chart="days"><svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="height:' + h + 'px" role="img" aria-label="Ingresos y gastos por día">' + avgLine + bars + '</svg><div class="tip" hidden></div></div>'
     + '<div class="axis"><span>1</span><span>15</span><span>' + n + '</span></div>'
-    + '<div class="legend"><span><i style="background:var(--up)"></i>Ingresos</span><span><i style="background:var(--down)"></i>Gastos</span></div>';
+    + '<div class="day-readout" id="day-readout" aria-live="polite">' + dayReadoutHTML(selRow ? filt.day : '', selRow) + '</div>'
+    + '<div class="legend"><span><i style="background:var(--up)"></i>Ingresos</span><span><i style="background:var(--down)"></i>Gastos</span>' + (avgY != null ? '<span class="faint">--- gasto medio por día</span>' : '') + '</div>';
 }
 
 function svgMonths(months) {
@@ -194,28 +207,25 @@ function svgMonths(months) {
 function spendCalendarHTML(m) {
   const df = dailyFlow(m), y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1;
   const firstDow = (new Date(y, mo, 1).getDay() + 6) % 7; // lunes = 0
-  const daysInMonth = new Date(y, mo + 1, 0).getDate();
-  const maxExp = Math.max(1, ...Object.values(df).map(r => r.exp || 0));
+  const daysInMonth = new Date(y, mo + 1, 0).getDate(), t = today();
+  const short = v => v >= 10000 ? nf(v / 1000, 0) + 'k' : v >= 1000 ? nf(v / 1000, 1) + 'k' : nf(v, 0);
   let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => '<div class="cal-head">' + d + '</div>').join('');
   for (let i = 0; i < firstDow; i++) cells += '<div></div>';
   for (let d = 1; d <= daysInMonth; d++) {
     const k = m + '-' + String(d).padStart(2, '0'), row = df[k] || { inc: 0, exp: 0 };
-    const inc = row.inc || 0, exp = row.exp || 0, ratio = exp / maxExp;
-    const expLvl = !exp ? '' : ratio > 0.65 ? 'lvl3' : ratio > 0.28 ? 'lvl2' : 'lvl1';
-    const clsDay = inc > 0 && exp > 0 ? ('mix ' + expLvl) : inc > 0 ? 'inc-only' : expLvl;
-    const titleParts = [];
-    if (inc > 0) titleParts.push('+' + nf(inc, 2) + ' €');
-    if (exp > 0) titleParts.push('−' + nf(exp, 2) + ' €');
-    const titleAttr = titleParts.length ? ' title="' + esc(titleParts.join(' · ')) + '"' : '';
-    cells += '<button type="button" class="cal-day ' + clsDay + (filt.day === k ? ' sel' : '') + '" data-day="' + k + '"' + titleAttr + '>'
-      + '<span>' + d + '</span>'
-      + (inc > 0 ? '<small class="money cal-inc">+' + nf(inc, 0) + '€</small>' : '')
-      + (exp > 0 ? '<small class="money cal-exp">−' + nf(exp, 0) + '€</small>' : '')
+    const inc = row.inc || 0, exp = row.exp || 0;
+    const kind = inc > 0 && exp > 0 ? 'mix' : inc > 0 ? 'inc-only' : exp > 0 ? 'exp-only' : 'empty';
+    const label = fmtDate(k, { weekday: 'long', day: 'numeric', month: 'long' }) + (inc ? ', ingresos ' + nf(inc, 2) + ' €' : '') + (exp ? ', gastos ' + nf(exp, 2) + ' €' : '') + (!inc && !exp ? ', sin movimientos' : '');
+    cells += '<button type="button" class="cal-day ' + kind + (k === t ? ' today' : '') + (k > t ? ' future' : '') + (filt.day === k ? ' sel' : '') + '" data-day="' + k + '" aria-label="' + esc(label) + '">'
+      + '<span class="cal-n">' + d + '</span>'
+      + (inc > 0 ? '<small class="money cal-inc">+' + short(inc) + '</small>' : '')
+      + (exp > 0 ? '<small class="money cal-exp">−' + short(exp) + '</small>' : '')
       + '</button>';
   }
+  const selRow = filt.day && filt.day.slice(0, 7) === m ? (df[filt.day] || { inc: 0, exp: 0 }) : null;
   return '<div class="cal-grid">' + cells + '</div>'
-    + '<div class="cal-legend"><i class="cal-sw inc-only"></i><span>Ingresos</span><span class="cal-sep">·</span><span>Gastos</span><i class="cal-sw lvl1"></i><i class="cal-sw lvl2"></i><i class="cal-sw lvl3"></i></div>'
-    + '<p class="note">Toca cualquier día para filtrar sus ingresos y gastos debajo.</p>';
+    + '<div class="day-readout" aria-live="polite">' + dayReadoutHTML(selRow ? filt.day : '', selRow, 'Toca un día para ver el detalle y filtrar sus movimientos') + '</div>'
+    + '<div class="cal-legend"><span><b class="cal-inc">+</b> Ingresos del día</span><span><b class="cal-exp">−</b> Gastos del día</span><span class="faint">Importes en €, sin traspasos entre tus cuentas</span></div>';
 }
 
 function donut(entries, { id = 'cats', label = 'Gastado', total } = {}) {
@@ -267,15 +277,11 @@ function bindCharts(root = document) {
         tip.innerHTML = '<span class="money">Día ' + (i + 1) + ': ' + (a != null ? fmtChartMoney(a, 0) : '—') + '</span><small>Mes pasado: ' + (b != null ? fmtChartMoney(b, 0) : '—') + '</small>';
         place(C.X(i) / C.w);
       } else if (C.type === 'days') {
-        const i = Math.min(C.n - 1, Math.floor(x * C.n)), d = C.data[i], inc = d[1] || 0, exp = d[2] || 0;
-        const headTxt = inc > 0 && exp > 0
-          ? '<span class="money"><span class="up">+' + fmtChartMoney(inc, 2) + '</span> · <span class="down">−' + fmtChartMoney(exp, 2) + '</span></span>'
-          : inc > 0 ? '<span class="money up">+' + fmtChartMoney(inc, 2) + '</span>'
-          : exp > 0 ? '<span class="money down">−' + fmtChartMoney(exp, 2) + '</span>'
-          : '<span>Sin movimientos</span>';
-        const subTxt = fmtDate(d[0], { weekday: 'short', day: 'numeric', month: 'short' }) + (inc > 0 && exp > 0 ? ' · neto ' + fmtChartMoney(inc - exp, 2, true) : '');
-        tip.innerHTML = headTxt + '<small>' + subTxt + '</small>';
-        place((i + 0.5) / C.n);
+        const i = Math.min(C.n - 1, Math.floor(x * C.n)), d = C.data[i];
+        // Sin globo flotante: el detalle se escribe en una franja fija bajo la gráfica (legible en claro y oscuro, no tapa nada)
+        const ro = el.parentElement?.querySelector('.day-readout');
+        if (ro) ro.innerHTML = dayReadoutHTML(d[0], { inc: d[1] || 0, exp: d[2] || 0 });
+        el.querySelectorAll('g[data-day]').forEach(g => g.classList.toggle('hov', +g.dataset.i === i));
       } else {
         const i = Math.min(C.data.length - 1, Math.floor(x * C.data.length)), d = C.data[i];
         tip.innerHTML = '<span class="money">' + fmtChartMoney(d.inc, 0, true) + ' · −' + fmtChartMoney(d.exp, 0) + '</span><small>' + monthLong(d.m) + ' · ' + (d.inc - d.exp >= 0 ? 'ahorro ' : '') + fmtChartMoney(d.inc - d.exp, 0) + '</small>';
@@ -292,6 +298,11 @@ function bindCharts(root = document) {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       cachedRect = null;
       tip.hidden = true; if (barsG) for (const g of barsG) g.style.opacity = 1;
+      if (C.type === 'days') {
+        el.querySelectorAll('g.hov').forEach(g => g.classList.remove('hov'));
+        const ro = el.parentElement?.querySelector('.day-readout'), sel = filt.day && C.data.find(r => r[0] === filt.day);
+        if (ro) ro.innerHTML = sel ? dayReadoutHTML(sel[0], { inc: sel[1], exp: sel[2] }) : dayReadoutHTML('');
+      }
       if (curLine) curLine.setAttribute('visibility', 'hidden');
       if (cdot) { cdot.style.left = '100%'; cdot.style.top = (C.Yv(C.pts.at(-1)[1]) / (C.h + 4) * 100) + '%'; }
     };

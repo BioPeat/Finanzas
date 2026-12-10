@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-v12-26';
+const CACHE = 'finanzas-v12-27';
 const CORE = [
   './',
   'index.html',

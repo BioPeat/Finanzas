@@ -627,6 +627,30 @@ async function act(a, el) {
     }
     case 'sync-hist': await syncExchangeHistory(id); break;
     case 'prices': await refreshPrices(true); toast('Precios actualizados'); break;
+    case 'own-name-yes': {
+      const name = String(el.dataset.name || '').trim(); if (!name) break;
+      let fixed = 0;
+      change(() => {
+        const cur = String(state.settings.ownNames || '').split(/[;,\n]/).map(x => x.trim()).filter(Boolean);
+        if (!cur.some(x => normName(x) === normName(name))) cur.push(name);
+        state.settings.ownNames = cur.join(', ');
+        invalidateCalcCache();
+        fixed = reapplyRules();
+      });
+      toast(fixed + (fixed === 1 ? ' transferencia pasa' : ' transferencias pasan') + ' a «Entre tus cuentas»: ya no cuentan como gasto.', true);
+      break;
+    }
+    case 'own-name-no': {
+      const key = normName(el.dataset.name || ''); if (!key) break;
+      change(() => { const cur = String(state.settings.notOwnNames || '').split('|').filter(Boolean); if (!cur.includes(key)) cur.push(key); state.settings.notOwnNames = cur.join('|'); });
+      break;
+    }
+    case 'own-names-save': {
+      let fixed = 0;
+      change(() => { state.settings.ownNames = val('set-own-names').trim(); invalidateCalcCache(); fixed = reapplyRules(); }, 'Titulares guardados');
+      if (fixed) toast(fixed + ' movimientos reclasificados como traspaso interno', true);
+      break;
+    }
     case 'clear-filt': filt = { q: '', m: filt.m, cat: '', acc: '', type: '', day: '' }; render(); break;
     case 'add-tx': case 'quick': quickAdd(); break;
     case 'q-save': {
@@ -841,7 +865,7 @@ document.addEventListener('click', async e => {
   if (Date.now() - lastSwipe < 350) { e.preventDefault(); return; }
   const ask = e.target.closest('[data-chat-ask]');
   if (ask) { sendChatMessage(ask.dataset.chatAsk); return; }
-  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
+  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-deriv-chart],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
   if (!t) return;
   const d = t.dataset;
   if (d.act) { e.preventDefault(); await act(d.act, t); return; }
@@ -854,7 +878,12 @@ document.addEventListener('click', async e => {
   if (d.pick) { const box = t.parentElement; box.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b === t))); const h = box.nextElementSibling; if (h && h.type === 'hidden') h.value = d.pick; return; }
   if (d.goal) { editGoal(d.goal); return; }
   if (d.month != null) { if (view !== 'movimientos') go('movimientos', { m: d.month, all: !d.month, type: 'out', cat: '' }); else { filt.m = d.month; filt.all = !d.month; filt.day = ''; render(); } return; }
-  if (d.ftype != null) { filt.type = d.ftype; render(); return; }
+  if (d.ftype != null) {
+    filt.type = d.ftype;
+    // Evita combinaciones imposibles (p. ej. «Internos» + «Otros gastos»): la categoría debe pertenecer al tipo elegido
+    if (filt.cat) { const k = catById(filt.cat).kind; if ((filt.type === 'int' && k !== 'internal') || (filt.type === 'out' && k !== 'expense') || (filt.type === 'in' && k !== 'income')) filt.cat = ''; }
+    render(); return;
+  }
   if (d.range) { range = d.range; render(); return; }
   if (d.invview) { invView = d.invview; render(); if (invView === 'plan') loadStrategyMarketData(false); if (invView === 'resumen') ensureRadarFresh(); return; }
   if (d.invtab) { invTab = d.invtab; render(); if (invTab === 'plan') loadStrategyMarketData(false); if (invTab === 'radar') ensureRadarFresh(); return; }
@@ -902,6 +931,14 @@ document.addEventListener('click', async e => {
     if (inp) inp.value = String(v);
     updatePlanLiveUI(k);
     schedulePlanSave();
+    return;
+  }
+  if (d.derivChart) {
+    // Abre el gráfico de velas de la posición (pestaña con gráfico) y sube hasta él
+    selectedSymbol = d.derivChart; chartMode = 'candles';
+    if (narrow()) invView = 'resumen'; else invTab = 'spot';
+    if (view !== 'inversiones') go('inversiones'); else { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    loadOHLCV(selectedSymbol, chartInterval);
     return;
   }
   if (d.selectSym) { selectedSymbol = d.selectSym; if (view !== 'inversiones') go('inversiones'); else { render(); if (invTab === 'radar' && !narrow() && !state.market[selectedSymbol]) loadAssetIntel(selectedSymbol); else if (chartMode === 'candles') loadOHLCV(selectedSymbol, chartInterval); } return; }

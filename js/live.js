@@ -354,7 +354,12 @@ function tradingViewURL(sym) {
   return 'https://s.tradingview.com/widgetembed/?' + q;
 }
 function exchangeTradeURL(ex, sym) {
-  const s = baseSym(sym);
+  const s = baseSym(sym), q = (String(sym || '').toUpperCase().match(/(USDC|USDT|EUR|USD)$/) || [])[1] || '';
+  const pair = (s + '-' + (q || 'USDT')).toLowerCase();
+  // OKX (subcuentas BTC_CORE / ETH_ALPHA): pantalla de trading con margen del par
+  if (ex === 'okx' || ex === 'okx_eth') return 'https://www.okx.com/trade-margin/' + pair;
+  if (ex === 'bybit') return 'https://www.bybit.com/trade/usdt/' + s + 'USDT';
+  if (ex === 'kraken_futures') return 'https://futures.kraken.com/trade/futures/PF_' + (s === 'BTC' ? 'XBT' : s) + 'USD';
   if (ex === 'kucoin') return 'https://www.kucoin.com/trade/' + s + '-USDT';
   if (ex === 'kraken' || ex === 'kraken_futures') return 'https://pro.kraken.com/app/trade/' + s.toLowerCase() + '-eur';
   if (ex === 'binance') return 'https://www.binance.com/es/trade/' + s + '_USDT';

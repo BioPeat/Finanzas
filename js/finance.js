@@ -30,7 +30,7 @@ function calcMemo(key, fn) {
 const RULES_BASE = [
   [/N[OÓ]MINA|TR NOMINA|PAGO DE N[OÓ]MINA/, 'nomina'],
   [/BINANCE|KRAKEN|KUCOIN|COINBASE|BITPANDA|BIT2ME|MYINVESTOR|TRADE REPUBLIC|INDEXA|DEGIRO|INTERACTIVE BROKERS|OKX|OKEX|OKGROUP|AUX CAYES|OKCOIN|BYBIT|PAYWARD|CLEAR JUNCTION|BANKING CIRCLE|OPENPAYD|BIFINITY|TRANSACTIVE|FORIS|CRYPTO\.COM|NEXO|LEDGER|SCALABLE|XTB|ETORO|LIGHTYEAR|FREEDOM24/, 'inversion'],
-  [/TRASPASO|TRANSFERENCIA A FAVOR DE .*(PROPIA|MISMO TITULAR)|REVOLUT/, 'interno'],
+  [/TRASPASO|TRANSFERENCIA (?:INMEDIATA )?A FAVOR DE .*(PROPIA|MISMO TITULAR)|REVOLUT/, 'interno'],
   [/^BIZUM DE/, 'bizum_in'], [/^BIZUM A FAVOR/, 'bizum_out'],
   [/MERCADONA|CARREFOUR|\bDIA\b|LIDL|ALDI|ALCAMPO|EROSKI|HIPERCOR|AHORRAMAS|CONSUM|SUPERCOR|MAXIMA CHINA|ALIMENTACI/, 'super'],
   [/FARMACI|IHERB|DENTAL|CLINICA|HOSPITAL|OPTICA|SANITAS|ADESLAS/, 'salud'],
@@ -53,7 +53,7 @@ function merchantOf(desc) {
   if ((m = d.match(/^BIZUM (?:A FAVOR DE|DE) (.+?)(?: CONCEPTO|$)/))) return 'BIZUM ' + m[1].trim();
   if ((m = d.match(/^(?:COMPRA(?: INTERNET EN)?|PAGO MOVIL EN|PAGO EN) (.+?)(?:,|$)/))) return m[1].replace(/\*.*$/, '').replace(/\s\d{4,}.*$/, '').trim();
   if ((m = d.match(/^RECIBO (.+?)(?: N[ºO] RECIBO|,|$)/))) return m[1].trim();
-  if ((m = d.match(/^TRANSFERENCIA (?:DE|A FAVOR DE) (.+?)(?:, CONCEPTO|,|$)/))) return m[1].trim();
+  if ((m = d.match(/^TRANSFERENCIA (?:INMEDIATA |SEPA |NACIONAL |RECIBIDA |EMITIDA )?(?:DE|A FAVOR DE) (.+?)(?:,? CONCEPTO|,|$)/))) return m[1].trim();
   return d.split(/[,*]/)[0].slice(0, 40).trim();
 }
 function fmtMerchant(s) {
@@ -69,10 +69,36 @@ function fmtFreq(days) {
   return 'Cada ' + d + ' días';
 }
 const INIT_ADJUST_RE = /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULARIZACI[OÓ]N\s+INICIAL/i;
+// ===== Traspasos a cuentas propias (titular = tú): nunca son gasto ni ingreso =====
+const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function ownNames() {
+  return calcMemo('ownNames', () => {
+    const raw = String(state.settings.ownNames || '').split(/[;,\n]/);
+    for (const a of state.accounts) if (a.holder) raw.push(a.holder);
+    return [...new Set(raw.map(normName).filter(n => n.length >= 6))];
+  });
+}
+// Contraparte de una transferencia enviada o recibida («A FAVOR DE X» / «DE X»)
+function transferParty(desc) {
+  const d = String(desc || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const m = d.match(/^TRANSFERENCIA (?:INMEDIATA |SEPA |NACIONAL |RECIBIDA |EMITIDA )?(?:A FAVOR DE|DE) (.+?)(?:,? CONCEPTO|,|$)/);
+  return m ? m[1].trim() : '';
+}
+function sameOwner(party, n) {
+  if (!party || !n) return false;
+  if (party === n || party.startsWith(n + ' ') || n.startsWith(party + ' ')) return true;
+  const words = n.split(' ').filter(w => w.length > 2);
+  return words.length >= 2 && words.every(w => party.split(' ').includes(w));
+}
+function isSelfTransfer(t) {
+  const party = normName(transferParty(t?.desc));
+  return !!party && ownNames().some(n => sameOwner(party, n));
+}
 function categorize(t) {
   const d = String(t.desc || '').toUpperCase(), mer = merchantOf(t.desc);
   if (INIT_ADJUST_RE.test(d)) return 'interno';
   for (const r of state.rules) if (r.match && (mer === r.match || d.includes(r.match))) return r.cat;
+  if (isSelfTransfer(t)) return 'interno';
   if (/INGRESO EN CAJERO|INGRESO EN EFECTIVO/.test(d)) return 'ingresos';
   for (const [re, c] of RULES_BASE) if (re.test(d)) { if (c === 'inversion' || c === 'interno' || (catById(c).kind === 'expense' && t.amount < 0) || (catById(c).kind === 'income' && t.amount > 0)) return c; }
   if (/^TRANSFERENCIA DE/.test(d)) return 'ingresos';
@@ -82,13 +108,26 @@ const isInternal = t => catById(t.cat).kind === 'internal' || INIT_ADJUST_RE.tes
 function reapplyRules() {
   let n = 0;
   for (const t of state.tx) {
-    if (t.cat !== 'otros') continue;
+    if (t.cat !== 'otros' && !(t.cat === 'ingresos' && isSelfTransfer(t))) continue;
     const next = categorize(t);
-    if (next && next !== 'otros') { t.cat = next; n++; }
+    if (next && next !== t.cat && next !== 'otros') { t.cat = next; n++; }
   }
   return n;
 }
 
+// Beneficiarios de transferencias que aún cuentan como gasto u otros ingresos (para preguntar «¿eres tú?»)
+function selfTransferCandidates(m) {
+  const by = {}, own = ownNames(), skip = new Set(String(state.settings.notOwnNames || '').split('|').filter(Boolean));
+  for (const t of state.tx) {
+    if (m && monthKey(t.date) !== m) continue;
+    if (isInternal(t) || t.amount >= 0 || t.cat !== 'otros') continue;
+    const party = transferParty(t.desc); if (!party) continue;
+    const k = normName(party); if (!k || skip.has(k) || own.some(n => sameOwner(k, n))) continue;
+    const x = by[k] = by[k] || { name: party, key: k, total: 0, n: 0 };
+    x.total -= t.amount; x.n++;
+  }
+  return Object.values(by).sort((a, b) => b.total - a.total);
+}
 // ===== Activos, divisas y normalización =====
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
 const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD', 'USDE', 'EURC', 'EURI', 'EURT', 'USD1'];

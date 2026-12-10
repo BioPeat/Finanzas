@@ -331,6 +331,7 @@ function openImport(rows, det, fname, map) {
       let acc = accById($('imp-acc').value);
       if (!acc) { acc = { id: 'a_' + uid(), name: $('imp-name').value.trim() || defName, kind: type === 'bank' ? 'bank' : 'exchange', inst: meta.inst || F.name.split(' ')[0], currency: 'EUR', iban: meta.iban || '', fmt: det.fmt, reportsSpain: det.fmt === 'binance' }; state.accounts.push(acc); }
       if (meta.iban && !acc.iban) acc.iban = meta.iban;
+      if (meta.holder && !acc.holder) acc.holder = String(meta.holder).trim();
       if (type === 'bank') {
         const seen = new Set(state.tx.map(txKey));
         parsed.forEach((p, i) => { const t = { id: 't_' + uid() + i, acc: acc.id, date: p.date, desc: p.desc, amount: p.amount, bal: isFinite(p.bal) ? p.bal : null, ord: i, src: fname }; t.cat = categorize(t); const k = txKey(t); if (seen.has(k)) { dup++; return; } seen.add(k); state.tx.push(t); added++; });
