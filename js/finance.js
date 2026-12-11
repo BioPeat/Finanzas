@@ -248,12 +248,12 @@ function derivRows() {
     out.push({ id: p.id || ('api_' + p.symbol), instr: p.symbol, markSym: sym, type: p.type || 'perpetuo', side, size, entry: +p.entry || 0, mark, lev: +p.lev || null, margin, marginEUR, notionalEUR, pnl, pnlEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, api: true, acc: p.acc, exchange: p.exchange || accById(p.acc)?.api || '', inBalance: true, liq, liqDistPct, riskLevel, funding: +p.funding || 0, quote: p.quote || 'USD' });
   }
   let cbCache = null;
-  const mmrBuf = Math.min(0.4, (state.strategy?.cfg?.mmrBufferPct ?? 5) / 100);
+  const mmrBuf = Math.min(0.4, Math.max(0.01, (+(state.strategy?.cfg?.mmrBufferPct ?? 5) || 5) / 100));
   for (const a of state.accounts) {
     const mgn = state.apiMargin?.[a.id];
     if (!mgn) continue;
     const details = mgn.details || [];
-    const liabDet = details.filter(d => (FIAT.includes(d.ccy) || STABLE.includes(d.ccy)) && (+d.liab || 0) > 1);
+    const liabDet = details.filter(d => (FIAT.includes(d.ccy) || STABLE.includes(d.ccy)) && (+d.liab || 0) > 0);
     const debtUsd = liabDet.length ? sum(liabDet.map(d => +d.liab || 0)) : Object.values(mgn.liabs || {}).reduce((s, l) => s + (+l.liab || 0), 0);
     if (debtUsd <= 1) continue;
     const balAssets = state.apiBal?.[a.id]?.assets || {};
@@ -266,11 +266,12 @@ function derivRows() {
     }
     if (!sym || qty <= 0) continue;
     if (out.some(r => r.acc === a.id && r.type === 'margen' && r.markSym === sym)) continue;
-    const stableCash = sum(details.filter(d => STABLE.includes(d.ccy) && (+d.cashBal || 0) > 0).map(d => +d.cashBal || 0)) || Math.max(0, +balAssets.USDC || 0) + Math.max(0, +balAssets.USDT || 0);
+    const stableDetCash = sum(details.filter(d => STABLE.includes(d.ccy) && (+d.cashBal || 0) > 0).map(d => +d.cashBal || 0));
+    const stableCash = stableDetCash > 0 ? stableDetCash : (Math.max(0, +balAssets.USDC || 0) + Math.max(0, +balAssets.USDT || 0));
     const netDebtUsd = Math.max(0, debtUsd - stableCash);
     const mark = state.prices[sym]?.usd || (priceEUR(sym) ? priceEUR(sym) * usdFx : 0);
     const notionalUsd = qty * mark;
-    const equityUsd = mgn.totalEq > 0 ? +mgn.totalEq : Math.max(0, notionalUsd - netDebtUsd);
+    const equityUsd = notionalUsd > 0 ? Math.max(0, notionalUsd + stableCash - debtUsd) : (mgn.totalEq > 0 ? +mgn.totalEq : 0);
     const marginEUR = equityUsd / usdFx;
     const notionalEUR = notionalUsd / usdFx;
     const lev = equityUsd > 0 && notionalUsd > 0 ? +(notionalUsd / equityUsd).toFixed(2) : 1;

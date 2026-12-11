@@ -208,7 +208,14 @@ function derivCardHTML(d) {
     + (d.liq ? '<div class="deriv-liq"><div class="deriv-liq-head"><span class="muted">Liq. est. <b>' + nf(d.liq, d.liq < 10 ? 4 : 2) + qUnit + '</b></span><span class="deriv-liq-dist" style="color:' + col + '">' + (d.liqDistPct != null ? 'Aguanta −' + nf(d.liqDistPct, 1) + '\u00A0% · ' + (d.liqDistPct < 10 ? 'Riesgo' : d.liqDistPct < 20 ? 'Ajustado' : 'Holgado') : '') + '</span></div><div class="liq-meter"><i style="width:' + meterW + '%;background:' + col + '"></i></div></div>' : '')
     + '<div class="deriv-foot">'
     + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small'))) + btn(ico('candles') + 'Gráfico', 'data-deriv-chart="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
-    + (EXCH[d.exchange] || ['okx', 'okx_eth', 'kucoin', 'kraken', 'kraken_futures', 'binance', 'bybit'].includes(d.exchange) ? '<a class="btn ghost small" href="' + esc(exchangeTradeURL(d.exchange, d.instr)) + '" target="_blank" rel="noopener noreferrer">' + esc(String(EXCH[d.exchange] || d.exchange).split(' ')[0]) + ' ' + ico('ext') + '</a>' : '')
+    + (EXCH[d.exchange] || ['okx', 'okx_eth', 'kucoin', 'kraken', 'kraken_futures', 'binance', 'bybit'].includes(d.exchange)
+      ? (() => {
+        const lk = exchangeTradeLink(d.exchange, d.instr, d.type);
+        const lbl = String(EXCH[d.exchange] || d.exchange).split(' ')[0];
+        const tip = lk.isAppIntent ? 'Abrir en la app ' + lbl + ' (o web si no está instalada)' : 'Abrir en ' + lbl;
+        return '<a class="btn ghost small" ' + lk.attrs + ' title="' + esc(tip) + '">' + esc(lbl) + ' ' + ico('ext') + '</a>';
+      })()
+      : '')
     + '</div></article>';
 }
 const OPK = { trade: 'Compra/venta', deposit: 'Depósito', withdraw: 'Retirada', fee: 'Comisión', reward: 'Recompensa', move: 'Interno', deriv: 'Derivados', other: 'Otro' };
@@ -529,14 +536,14 @@ function computeDerivScenario(ctx, shockPct = marketShock, includePlan = derivIn
   let planNote = '', hitPlanLiq = false;
   if (includePlan && typeof computeStrategyState === 'function') {
     const s = computeStrategyState(), sim = computePlanSimulation(s);
-    const targetBtc = sim.priceUsd * (1 + shockPct / 100);
-    const filled = sim.ladder.rungs.filter(r => r.simulated && targetBtc <= r.priceUsd);
+    const targetPx = sim.priceUsd * (1 + shockPct / 100);
+    const filled = sim.ladder.rungs.filter(r => r.simulated && targetPx <= r.priceUsd);
     if (filled.length) {
       const last = filled.at(-1);
-      hitPlanLiq = last.newLiq > 0 && targetBtc <= last.newLiq;
+      hitPlanLiq = filled.some(r => r.okxStatus === 'liq') || (last.newLiq > 0 && targetPx <= last.newLiq);
       planNote = hitPlanLiq
-        ? 'Con la escalera del Plan (' + filled.length + ' escalones), a ese precio tocaría liquidación (' + nf(last.newLiq, 0) + ' $).'
-        : 'Con la escalera del Plan entrarían ' + filled.length + ' escalones (' + nf(last.cumQty, 4) + ' ' + sim.sym + ' · liq. ' + nf(last.newLiq, 0) + ' $).';
+        ? 'Con la escalera del Plan (' + filled.length + (filled.length === 1 ? ' escalón' : ' escalones') + '), a ese precio tocaría liquidación (' + nf(last.newLiq, 0) + ' $).'
+        : 'Con la escalera del Plan entrarían ' + filled.length + (filled.length === 1 ? ' escalón' : ' escalones') + ' (' + nf(last.cumQty, 4) + ' ' + sim.sym + ' · liq. ' + nf(last.newLiq, 0) + ' $).';
     }
   }
 
@@ -596,7 +603,12 @@ function renderDerivsView(ctx, isMobile = false) {
   const { ders, ds } = ctx;
   const posLbl = ds.count === 1 ? '1 posición' : ds.count + ' posiciones';
   const orders = state.apiOrders || [];
-  const planLadder = (typeof getStrategy === 'function' ? getStrategy().cfg?.ladder || [] : []).filter(r => r.enabled && r.amountUsd > 0);
+  const planCfg = typeof getStrategy === 'function' ? getStrategy().cfg : null;
+  const planSym = planCfg?.activeAsset || 'BTC';
+  const planLadder = (planCfg?.ladder || []).slice()
+    .sort((a, b) => (+b.priceUsd || 0) - (+a.priceUsd || 0))
+    .map((r, i) => ({ ...r, rungNum: i + 1 }))
+    .filter(r => r.enabled && r.amountUsd > 0);
   const kpis = '<div class="kpi-strip mb-16">'
     + '<div class="kpi-card"><small>Capital en riesgo</small><b>' + money(ds.equityEUR, { d: 0 }) + '</b><span>' + posLbl + ' · margen ' + money(ds.totalMarginEUR, { d: 0 }) + '</span></div>'
     + '<div class="kpi-card"><small>Exposición neta</small><b class="' + cls(ds.netExposureEUR) + '">' + money(ds.netExposureEUR, { sign: true, d: 0 }) + '</b><span>Bruta ' + money(ds.grossNotionalEUR, { d: 0 }) + '</span></div>'
@@ -606,10 +618,10 @@ function renderDerivsView(ctx, isMobile = false) {
   const posPanel = '<section class="panel ' + (isMobile ? '' : 'span8') + '"><div class="module-title"><b>Posiciones abiertas (' + ders.length + ')</b>' + btn(ico('plus') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>'
     + (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados ni margen abierto', 'Conecta OKX/Kraken o pulsa «+ Derivado» para registrar una posición manual.'))
     + (orders.length || planLadder.length
-      ? '<div class="deriv-orders-box mt-14"><div class="module-title"><b>Órdenes previstas del Plan (' + (orders.length || planLadder.length) + ')</b><button type="button" class="link-btn" data-go="inversiones" data-inv-plan="1">Editar en Plan ›</button></div>'
+      ? '<div class="deriv-orders-box mt-14"><div class="module-title"><b>' + (orders.length ? 'Órdenes abiertas en OKX (' + orders.length + ')' : 'Órdenes previstas del Plan (' + planLadder.length + ')') + '</b><button type="button" class="link-btn" data-go="inversiones" data-inv-plan="1">Editar en Plan ›</button></div>'
         + (orders.length
-          ? orders.slice(0, 4).map(o => '<div class="deriv-ord-line"><span class="tag ok">OKX</span><span>' + esc(o.symbol) + ' · ' + nf(o.price, 0) + ' $</span><b>' + nf(o.amountUsd, 0) + ' USDC</b></div>').join('')
-          : planLadder.slice(0, 4).map((r, i) => '<div class="deriv-ord-line"><span class="tag">Plan E' + (i + 1) + '</span><span>BTC @ ' + nf(r.priceUsd, 0) + ' $</span><b>' + nf(r.amountUsd, 0) + ' USDC</b></div>').join(''))
+          ? orders.slice(0, 6).map(o => '<div class="deriv-ord-line"><span class="tag ok">OKX</span><span>' + esc(o.symbol) + ' · ' + nf(o.price, 0) + ' $</span><b>' + nf(o.amountUsd, 0) + ' USDC</b></div>').join('')
+          : planLadder.slice(0, 6).map(r => '<div class="deriv-ord-line"><span class="tag">Plan E' + r.rungNum + '</span><span>' + esc(planSym) + ' @ ' + nf(r.priceUsd, 0) + ' $</span><b>' + nf(r.amountUsd, 0) + ' USDC</b></div>').join(''))
         + '</div>'
       : '')
     + '</section>';

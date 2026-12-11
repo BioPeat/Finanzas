@@ -76,45 +76,45 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `positionRows()` · js/finance.js:195
 - `accValue(a, rows)` · js/finance.js:209
 - `derivRows()` · js/finance.js:211
-- `derivSummary()` · js/finance.js:322
-- `netWorth()` · js/finance.js:334
-- `investmentSummary()` · js/finance.js:343
-- `snapshot()` · js/finance.js:356
-- `bankHistory(days = 365)` · js/finance.js:362
-- `reliableHistory(points)` · js/finance.js:373
-- `netSeries(days)` · js/finance.js:384
-- `changeWindow(days)` · js/finance.js:397
-- `invSeries(days)` · js/finance.js:417
-### Flujo mensual, previsiones y alertas · línea 446
-- `monthTotals(m = monthKey(today()` · js/finance.js:447
-- `lastMonths(n)` · js/finance.js:456
-- `recurring()` · js/finance.js:458
-- `liquidity()` · js/finance.js:472
-- `avgMonthlyExpense()` · js/finance.js:473
-- `cushion()` · js/finance.js:478
-- `pace()` · js/finance.js:479
-- `upcoming(days = 31)` · js/finance.js:484
-- `forecast()` · js/finance.js:497
-- `safeToSpend()` · js/finance.js:509
-- `topMerchants(m, n = 5)` · js/finance.js:516
-- `dailySpend(m)` · js/finance.js:517
-- `dailyFlow(m)` · js/finance.js:524
-- `goalSaved(g)` · js/finance.js:536
-- `describeApiAlert(raw)` · js/finance.js:538
-- `alerts()` · js/finance.js:575
-### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 610
-- `cuotaAhorro(base)` · js/finance.js:612
-- `matchTransfers(L)` · js/finance.js:613
-- `taxGroups()` · js/finance.js:622
-- `taxPrefetch(onStep)` · js/finance.js:627
-- `taxCompute()` · js/finance.js:638
-- `costBasis()` · js/finance.js:685
-- `balancesAt(date)` · js/finance.js:692
-- `modelo721(year)` · js/finance.js:693
-- `taxSummary(year, extra = 0)` · js/finance.js:699
-- `byCoin(disp)` · js/finance.js:704
-- `taxCSV(year)` · js/finance.js:705
-- `taxAIText(year)` · js/finance.js:714
+- `derivSummary()` · js/finance.js:323
+- `netWorth()` · js/finance.js:335
+- `investmentSummary()` · js/finance.js:344
+- `snapshot()` · js/finance.js:357
+- `bankHistory(days = 365)` · js/finance.js:363
+- `reliableHistory(points)` · js/finance.js:374
+- `netSeries(days)` · js/finance.js:385
+- `changeWindow(days)` · js/finance.js:398
+- `invSeries(days)` · js/finance.js:418
+### Flujo mensual, previsiones y alertas · línea 447
+- `monthTotals(m = monthKey(today()` · js/finance.js:448
+- `lastMonths(n)` · js/finance.js:457
+- `recurring()` · js/finance.js:459
+- `liquidity()` · js/finance.js:473
+- `avgMonthlyExpense()` · js/finance.js:474
+- `cushion()` · js/finance.js:479
+- `pace()` · js/finance.js:480
+- `upcoming(days = 31)` · js/finance.js:485
+- `forecast()` · js/finance.js:498
+- `safeToSpend()` · js/finance.js:510
+- `topMerchants(m, n = 5)` · js/finance.js:517
+- `dailySpend(m)` · js/finance.js:518
+- `dailyFlow(m)` · js/finance.js:525
+- `goalSaved(g)` · js/finance.js:537
+- `describeApiAlert(raw)` · js/finance.js:539
+- `alerts()` · js/finance.js:576
+### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 611
+- `cuotaAhorro(base)` · js/finance.js:613
+- `matchTransfers(L)` · js/finance.js:614
+- `taxGroups()` · js/finance.js:623
+- `taxPrefetch(onStep)` · js/finance.js:628
+- `taxCompute()` · js/finance.js:639
+- `costBasis()` · js/finance.js:686
+- `balancesAt(date)` · js/finance.js:693
+- `modelo721(year)` · js/finance.js:694
+- `taxSummary(year, extra = 0)` · js/finance.js:700
+- `byCoin(disp)` · js/finance.js:705
+- `taxCSV(year)` · js/finance.js:706
+- `taxAIText(year)` · js/finance.js:715
 
 ## js/charts.js
 ### Estado de interfaz y gráficos interactivos SVG (propios, sin librerías) · línea 1
@@ -180,7 +180,8 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `searchTickers(q)` · js/live.js:291
 - `tvSymbol(sym)` · js/live.js:337
 - `tradingViewURL(sym)` · js/live.js:352
-- `exchangeTradeURL(ex, sym)` · js/live.js:356
+- `exchangeTradeURL(ex, sym, type = '')` · js/live.js:356
+- `exchangeTradeLink(ex, sym, type = '', uaOverride = '')` · js/live.js:374
 
 ## js/connectors.js
 ### Conectores automáticos: Exchanges, Open Banking (Enable Banking), Wallets On-Chain y Worker · línea 1
@@ -224,26 +225,26 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 ### Telemetría viva multi-exchange (OKX + Kraken + Derivados manuales + Órdenes) · línea 198
 - `readOkxSubaccount(apiKey, sym, bufferPct, fallbackPrice)` · js/strategy.js:199
 - `detectExchangePositions(cfg, usdFx, ind)` · js/strategy.js:232
-- `computeStrategyState()` · js/strategy.js:361
-### Motor de escalera DCA progresiva, escudo y escenarios · línea 391
-- `planHealthForDist(liqDistPct, hasDebt)` · js/strategy.js:392
-- `computePlanSimulation(s)` · js/strategy.js:401
-### Simulador Fiscal Auto-Repay (FIFO España + DGT V0648-24) · línea 581
-- `simulateAutoRepay(s, exitPriceUsd, scope = planAutoRepayScope)` · js/strategy.js:582
-- `strategyAlerts()` · js/strategy.js:607
-- `strategySummaryForAI()` · js/strategy.js:662
-### Gráfico SVG del Plan (con algoritmo anti-colisión de etiquetas) · línea 693
-- `renderPlanPriceMapSVG(sim)` · js/strategy.js:694
-- `renderPlanScenarioHTML(sim)` · js/strategy.js:819
-- `stratSimOutputHTML(simTax)` · js/strategy.js:849
-- `renderPlanAutoRepayHTML(s, sim)` · js/strategy.js:859
-- `renderPlanLiveStageHTML(s, sim)` · js/strategy.js:871
-- `rungMetaHTML(r, targetExitUsd)` · js/strategy.js:904
-- `renderPlanLadderPanelHTML(s, sim)` · js/strategy.js:913
-- `renderPlanDetailsHTML(s, sim)` · js/strategy.js:960
-- `renderStrategyView(isMobile = false)` · js/strategy.js:979
-- `updatePlanLiveUI(changedKey = '')` · js/strategy.js:1017
-- `schedulePlanSave()` · js/strategy.js:1056
+- `computeStrategyState()` · js/strategy.js:387
+### Motor de escalera DCA progresiva, escudo y escenarios · línea 417
+- `planHealthForDist(liqDistPct, hasDebt)` · js/strategy.js:418
+- `computePlanSimulation(s)` · js/strategy.js:427
+### Simulador Fiscal Auto-Repay (FIFO España + DGT V0648-24) · línea 626
+- `simulateAutoRepay(s, exitPriceUsd, scope = planAutoRepayScope)` · js/strategy.js:627
+- `strategyAlerts()` · js/strategy.js:652
+- `strategySummaryForAI()` · js/strategy.js:707
+### Gráfico SVG del Plan (3 zonas limpias: histórico, niveles y etiquetas sin solape) · línea 738
+- `renderPlanPriceMapSVG(sim)` · js/strategy.js:739
+- `renderPlanScenarioHTML(sim)` · js/strategy.js:909
+- `stratSimOutputHTML(simTax)` · js/strategy.js:939
+- `renderPlanAutoRepayHTML(s, sim)` · js/strategy.js:949
+- `renderPlanLiveStageHTML(s, sim)` · js/strategy.js:961
+- `rungMetaHTML(r, targetExitUsd)` · js/strategy.js:1012
+- `renderPlanLadderPanelHTML(s, sim)` · js/strategy.js:1026
+- `renderPlanDetailsHTML(s, sim)` · js/strategy.js:1074
+- `renderStrategyView(isMobile = false)` · js/strategy.js:1093
+- `updatePlanLiveUI(changedKey = '')` · js/strategy.js:1131
+- `schedulePlanSave()` · js/strategy.js:1172
 
 ## js/ai.js
 ### Copiloto de IA: Chat conversacional (Gemini / Local), análisis, categorización y extracción · línea 1
@@ -286,43 +287,43 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `accCard(a, rows)` · js/views-desktop.js:178
 - `accRow(a, rows)` · js/views-desktop.js:184
 - `derivCardHTML(d)` · js/views-desktop.js:190
-- `opsTable(ops, hideAcc = false)` · js/views-desktop.js:215
-- `invDonut(list)` · js/views-desktop.js:220
-- `workerInfoHTML(i)` · js/views-desktop.js:225
-- `onboarding()` · js/views-desktop.js:233
-- `renderDesktopTopbar()` · js/views-desktop.js:242
-- `renderAIMsgHTML(m, idx)` · js/views-desktop.js:244
-- `renderAIDrawer()` · js/views-desktop.js:253
-- `renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobil)` · js/views-desktop.js:263
-### 1. Inicio Escritorio (Editorial Ledger) · línea 322
-- `vResumenDesktop()` · js/views-desktop.js:323
-### 2. Terminal de Mercados, Velas en directo y Derivados (Escritorio) · línea 370
-- `buildPortfolioContext()` · js/views-desktop.js:371
-- `portfolioMetrics(list, total)` · js/views-desktop.js:382
-- `watchlistSymbols(list)` · js/views-desktop.js:388
-- `renderRadarPanel(compact = false)` · js/views-desktop.js:392
-- `marketChartDeck(sym)` · js/views-desktop.js:481
-- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:505
-- `scenTrackHTML(p)` · js/views-desktop.js:555
-- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:567
-- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:595
-- `vInvDesktop()` · js/views-desktop.js:628
-- `selfTransferCalloutHTML(m)` · js/views-desktop.js:694
-### 3. Movimientos (Escritorio) · línea 700
-- `filtered()` · js/views-desktop.js:701
-- `vMovsDesktop()` · js/views-desktop.js:706
-### 4. Cuentas y Detalle de Cuenta · línea 761
-- `vAccountDetail(accId)` · js/views-desktop.js:762
-- `vCuentasDesktop()` · js/views-desktop.js:805
-### 5. Presupuestos y Alertas de precio · línea 822
-- `vGoalsDesktop()` · js/views-desktop.js:823
-### 6. Impuestos España · línea 845
-- `vTax()` · js/views-desktop.js:846
-### 7. Copiloto Studio (Escritorio) · línea 871
-- `vCopilotDesktop()` · js/views-desktop.js:872
-### 8. Ajustes · línea 893
-- `vAjustes()` · js/views-desktop.js:895
-- `vMasDesktop()` · js/views-desktop.js:926
+- `opsTable(ops, hideAcc = false)` · js/views-desktop.js:222
+- `invDonut(list)` · js/views-desktop.js:227
+- `workerInfoHTML(i)` · js/views-desktop.js:232
+- `onboarding()` · js/views-desktop.js:240
+- `renderDesktopTopbar()` · js/views-desktop.js:249
+- `renderAIMsgHTML(m, idx)` · js/views-desktop.js:251
+- `renderAIDrawer()` · js/views-desktop.js:260
+- `renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobil)` · js/views-desktop.js:270
+### 1. Inicio Escritorio (Editorial Ledger) · línea 329
+- `vResumenDesktop()` · js/views-desktop.js:330
+### 2. Terminal de Mercados, Velas en directo y Derivados (Escritorio) · línea 377
+- `buildPortfolioContext()` · js/views-desktop.js:378
+- `portfolioMetrics(list, total)` · js/views-desktop.js:389
+- `watchlistSymbols(list)` · js/views-desktop.js:395
+- `renderRadarPanel(compact = false)` · js/views-desktop.js:399
+- `marketChartDeck(sym)` · js/views-desktop.js:488
+- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:512
+- `scenTrackHTML(p)` · js/views-desktop.js:562
+- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:574
+- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:602
+- `vInvDesktop()` · js/views-desktop.js:640
+- `selfTransferCalloutHTML(m)` · js/views-desktop.js:706
+### 3. Movimientos (Escritorio) · línea 712
+- `filtered()` · js/views-desktop.js:713
+- `vMovsDesktop()` · js/views-desktop.js:718
+### 4. Cuentas y Detalle de Cuenta · línea 773
+- `vAccountDetail(accId)` · js/views-desktop.js:774
+- `vCuentasDesktop()` · js/views-desktop.js:817
+### 5. Presupuestos y Alertas de precio · línea 834
+- `vGoalsDesktop()` · js/views-desktop.js:835
+### 6. Impuestos España · línea 857
+- `vTax()` · js/views-desktop.js:858
+### 7. Copiloto Studio (Escritorio) · línea 883
+- `vCopilotDesktop()` · js/views-desktop.js:884
+### 8. Ajustes · línea 905
+- `vAjustes()` · js/views-desktop.js:907
+- `vMasDesktop()` · js/views-desktop.js:938
 
 ## js/views-mobile.js
 ### Vistas Móviles (Editorial Táctil) · línea 1

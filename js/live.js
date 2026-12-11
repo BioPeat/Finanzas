@@ -353,17 +353,33 @@ function tradingViewURL(sym) {
   const q = new URLSearchParams({ symbol: tvSymbol(sym), interval: 'D', theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', style: '1', locale: 'es', timezone: 'Europe/Madrid', withdateranges: '1', hide_side_toolbar: '0', allow_symbol_change: '1', save_image: '0' });
   return 'https://s.tradingview.com/widgetembed/?' + q;
 }
-function exchangeTradeURL(ex, sym) {
+function exchangeTradeURL(ex, sym, type = '') {
   const s = baseSym(sym), q = (String(sym || '').toUpperCase().match(/(USDC|USDT|EUR|USD)$/) || [])[1] || '';
-  const pair = (s + '-' + (q || 'USDT')).toLowerCase();
-  // OKX (subcuentas BTC_CORE / ETH_ALPHA): pantalla de trading con margen del par
-  if (ex === 'okx' || ex === 'okx_eth') return 'https://www.okx.com/trade-margin/' + pair;
+  const isOkx = ex === 'okx' || ex === 'okx_eth';
+  // OKX Europa (MiCA): /trade-margin/ devuelve 404 en España; Spot y Spot Margin comparten /es-es/trade-spot/<par> (USDC por defecto)
+  if (isOkx) {
+    const pair = (s + '-' + (q || 'USDC')).toLowerCase();
+    if (type === 'perpetuo' || type === 'futuro') return 'https://www.okx.com/es-es/trade-futures';
+    return 'https://www.okx.com/es-es/trade-spot/' + pair;
+  }
   if (ex === 'bybit') return 'https://www.bybit.com/trade/usdt/' + s + 'USDT';
   if (ex === 'kraken_futures') return 'https://futures.kraken.com/trade/futures/PF_' + (s === 'BTC' ? 'XBT' : s) + 'USD';
   if (ex === 'kucoin') return 'https://www.kucoin.com/trade/' + s + '-USDT';
-  if (ex === 'kraken' || ex === 'kraken_futures') return 'https://pro.kraken.com/app/trade/' + s.toLowerCase() + '-eur';
+  if (ex === 'kraken') return 'https://pro.kraken.com/app/trade/' + s.toLowerCase() + '-eur';
   if (ex === 'binance') return 'https://www.binance.com/es/trade/' + s + '_USDT';
   if (ex === 'santander') return 'https://www.bancosantander.es/particulares';
   if (ex === 'revolut') return 'https://app.revolut.com';
   return 'https://es.tradingview.com/chart/?symbol=' + encodeURIComponent(tvSymbol(s));
+}
+function exchangeTradeLink(ex, sym, type = '', uaOverride = '') {
+  const webUrl = exchangeTradeURL(ex, sym, type);
+  const ua = uaOverride || (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+  const isAndroid = /Android/i.test(ua);
+  // En Android (incl. PWA WebAPK) intent:// con scheme=okx abre directamente la app nativa OKX (Google Play o APK)
+  // y si no está instalada Chrome redirige automáticamente al fallback web operativo en España.
+  if (isAndroid && (ex === 'okx' || ex === 'okx_eth')) {
+    const intentUrl = 'intent://main#Intent;scheme=okx;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(webUrl) + ';end';
+    return { href: intentUrl, webUrl, isAppIntent: true, attrs: 'href="' + esc(intentUrl) + '" rel="noopener noreferrer"' };
+  }
+  return { href: webUrl, webUrl, isAppIntent: false, attrs: 'href="' + esc(webUrl) + '" target="_blank" rel="noopener noreferrer"' };
 }

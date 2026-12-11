@@ -294,6 +294,80 @@ async def browser_checks():
           return sameEl && getStrategy().cfg.monthlyEur===500 && !!document.querySelector('.plan-svg');
         })()""")
         ok('Sliders y escalera del Plan actualizan SVG sin perder foco') if plan_slider_ok else fail('Sliders del Plan fallaron')
+        okx_link_ok = await ev("""(()=>{
+          const web = exchangeTradeURL('okx', 'BTC/USDC', 'margen');
+          const webFut = exchangeTradeURL('okx', 'BTC/USDC', 'perpetuo');
+          const webNoQ = exchangeTradeURL('okx_eth', 'ETH', 'margen');
+          const lkDesk = exchangeTradeLink('okx', 'BTC/USDC', 'margen', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0');
+          const lkAnd = exchangeTradeLink('okx', 'BTC/USDC', 'margen', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36');
+          const lkIos = exchangeTradeLink('okx', 'BTC/USDC', 'margen', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148');
+          return web === 'https://www.okx.com/es-es/trade-spot/btc-usdc'
+            && !/trade-margin/.test(web)
+            && webFut === 'https://www.okx.com/es-es/trade-futures'
+            && webNoQ === 'https://www.okx.com/es-es/trade-spot/eth-usdc'
+            && !lkDesk.isAppIntent && lkDesk.href === web && /target="_blank"/.test(lkDesk.attrs)
+            && !lkIos.isAppIntent && lkIos.href === web
+            && lkAnd.isAppIntent && lkAnd.href.startsWith('intent://main#Intent;scheme=okx;')
+            && lkAnd.href.includes('S.browser_fallback_url=' + encodeURIComponent(web))
+            && !/target="_blank"/.test(lkAnd.attrs);
+        })()""")
+        ok('Botón OKX usa URL operativa en España y Android Intent con fallback web') if okx_link_ok else fail('Enlace/Intent OKX falló')
+        plan_math_ok = await ev(r"""(()=>{
+          const snap = JSON.stringify(state);
+          let okxAcc = state.accounts.find(a => a.api === 'okx');
+          if (!okxAcc) { okxAcc = { id: 'a_okx_m', name: 'OKX BTC_CORE', kind: 'exchange', currency: 'EUR', api: 'okx' }; state.accounts.push(okxAcc); }
+          let krAcc = state.accounts.find(a => a.api === 'kraken');
+          if (!krAcc) { krAcc = { id: 'a_kr_m', name: 'Kraken', kind: 'exchange', currency: 'EUR', api: 'kraken' }; state.accounts.push(krAcc); }
+          state.ledger = [];
+          state.prices.BTC = { usd: 46899, eur: 46899 / 1.076, chg: -1.5 };
+          state.prices.EURUSD = { rate: 1.076 };
+          // Añadir BTC spot en Kraken para verificar que NO contamina la liquidación Spot Margin de OKX
+          state.apiBal[krAcc.id] = { assets: { BTC: 0.02, ETH: 0.3 }, ts: Date.now() };
+          state.apiBal[okxAcc.id] = { assets: { BTC: 0.03806, USDC: -818.61 }, ts: Date.now() };
+          state.apiMargin[okxAcc.id] = { totalEq: 966.37, adjEq: 966.37, mmr: 17, mgnRatio: 56.8, borrowRateUsdc: 5.5, liabs: { USDC: { liab: 818.61, interest: 0.2 } }, details: [{ ccy: 'BTC', eq: 0.03806, cashBal: 0.03806, liab: 0 }, { ccy: 'USDC', eq: -818.61, cashBal: 0, liab: 818.61 }] };
+          const st = getStrategy();
+          st.cfg.activeAsset = 'BTC'; st.cfg.entryPriceUsd = 0; st.cfg.mmrBufferPct = 5; st.cfg.monthlyEur = 475; st.cfg.applyMonthlyShield = true; st.cfg.targetExitUsd = 80000; st.cfg.okxSelectorLev = 5;
+          // Orden desordenado adrede para validar ordenación consistente Plan/Mapa/Derivados
+          st.cfg.ladder = [
+            { id: 'r2', priceUsd: 42000, amountUsd: 1500, enabled: true, note: '' },
+            { id: 'r1', priceUsd: 44000, amountUsd: 800, enabled: true, note: '' }
+          ];
+          save(false);
+          const s = computeStrategyState();
+          const sim = computePlanSimulation(s);
+          const dr = derivRows().find(d => d.isSpotMargin && d.acc === okxAcc.id);
+          const e1 = sim.ladder.rungs[0], e2 = sim.ladder.rungs[1];
+          // Verificar que con selector 5x E2 (5.20x efectivo) pide 10x, y con 10x pasa a OK
+          const need10xAt5x = e2.okxStatus === 'need10x';
+          st.cfg.okxSelectorLev = 10;
+          const sim10 = computePlanSimulation(computeStrategyState());
+          const okAt10x = sim10.ladder.rungs[1].okxStatus === 'ok';
+          // Verificar coherencia Plan vs Derivados y renderizado del Mapa sin solape ni signos rotos
+          invTab = 'plan'; render();
+          const planTxt = document.querySelector('.strat-wrap')?.innerText || '';
+          const svgTexts = [...document.querySelectorAll('.plan-svg text')].map(el => ({ t: el.textContent, y: parseFloat(el.getAttribute('y') || '0') })).sort((a, b) => a.y - b.y);
+          const svgNoOverlap = svgTexts.length >= 5 && svgTexts.every((x, i) => i === 0 || (x.y - svgTexts[i - 1].y) >= 16);
+          invTab = 'derivs'; render();
+          const ordLines = [...document.querySelectorAll('.deriv-ord-line')].map(el => el.innerText.replace(/\s+/g, ' ').trim());
+          const checks = {
+            dr: !!dr,
+            qty: Math.abs(sim.real.qty - 0.03806) < 1e-6 && Math.abs((dr?.size || 0) - sim.real.qty) < 1e-6,
+            debt: Math.abs(sim.real.debtUsd - 818.61) < 0.1 && Math.abs((dr?.debtUsd || 0) - sim.real.debtUsd) < 0.1,
+            liq: Math.abs(sim.real.liqUsd - 22640.4) < 5 && Math.abs((dr?.liq || 0) - sim.real.liqUsd) < 1,
+            order: e1.priceUsd === 44000 && e1.rungNum === 1 && e2.priceUsd === 42000 && e2.rungNum === 2,
+            e1: Math.abs(e1.cumQty - 0.05623) < 0.0002 && Math.abs(e1.newLiq - 30302) < 10,
+            e2: Math.abs(e2.cumQty - 0.09191) < 0.0002 && Math.abs(sim.ladder.finalAvgEntryUsd - 44444) < 5 && Math.abs(sim.ladder.finalLiqUsd - 35716) < 10 && Math.abs(sim.ladder.lowestCushionPct - 15.0) < 0.2,
+            shield: Math.abs(sim.shield.activeLiqUsd - 29862) < 25,
+            sel: need10xAt5x && okAt10x,
+            svg: svgNoOverlap && !planTxt.includes('−−') && !planTxt.includes('+-'),
+            ords: ordLines.length >= 2 && /Plan E1.*44\.000/.test(ordLines[0]) && /Plan E2.*42\.000/.test(ordLines[1])
+          };
+          const okRes = Object.values(checks).every(Boolean);
+          const diag = okRes ? null : { checks, real: { q: sim.real.qty, d: sim.real.debtUsd, l: sim.real.liqUsd, e: sim.real.entryUsd }, dr: { q: dr?.size, d: dr?.debtUsd, l: dr?.liq }, avg: sim.ladder.finalAvgEntryUsd, fLiq: sim.ladder.finalLiqUsd, sh: sim.shield.activeLiqUsd, ordLines, svgN: svgTexts.length };
+          state = migrate(JSON.parse(snap)); save(false);
+          return { ok: okRes, diag };
+        })()""")
+        ok('Fórmulas Plan, Mapa SVG sin solape y coherencia Plan/Derivados') if plan_math_ok['ok'] else fail('Fórmulas Plan/Mapa/Derivados fallaron: ' + str(plan_math_ok['diag']))
         tv_ok = await ev("tvSymbol('^SPX')==='FOREXCOM:SPXUSD'&&tvSymbol('^IBEX')==='CAPITALCOM:SPAIN35'&&tvSymbol('^NDX')==='FOREXCOM:NSXUSD'")
         ok('Símbolos TradingView embebibles para índices (^SPX)') if tv_ok else fail('tvSymbol índices falló')
         dedup_ok = await ev("""(()=>{
