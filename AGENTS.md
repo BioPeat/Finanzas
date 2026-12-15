@@ -16,6 +16,7 @@ Mejorar la app real sin perder datos ni degradar privacidad, claridad o fiabilid
 ## Arquitectura
 - `index.html` + `css/app.css` + `js/*.js`: estado, finanzas, gráficos, importadores, tiempo real, conectores, Copiloto y vistas PC/móvil.
 - `worker.js` w6: CORS/origen, precios, exchanges, mercado, Enable Banking, on-chain, IA y KV `CAUDAL`.
+- Proxy de respaldo Netlify (`C:\Users\drami\finanzas-proxy`, repo `BioPeat/finanzas-proxy`): Edge Function anti-bloqueos (`netlify/edge-functions/proxy.js`) que reenvía peticiones al Worker de Cloudflare cuando alguna red bloquea `.workers.dev`.
 - `sw.js`: caché PWA (`finanzas-v12-*`), actualización y modo sin conexión.
 - `manifest.json`: identidad PWA estable.
 - `actualizar.html`: aplica parches propuestos por IA en una copia y los valida.
@@ -34,7 +35,7 @@ Mejorar la app real sin perder datos ni degradar privacidad, claridad o fiabilid
 3. Mantén las modificaciones centradas en la tarea y en la función original; no añadas parches que reasignen funciones.
 4. Consulta documentación externa vigente (Context7 `context7-mcp` o plugin de Cloudflare) solo cuando una librería, API externa o versión concreta lo justifique (Playwright, Cloudflare Workers/KV, APIs externas); evítalo en código vanilla interno.
 5. Verifica de menor a mayor coste con `.agents/skills/verificar-cambios/SKILL.md`: sintaxis y chequeo estático (`check-static.mjs`) → `tests/worker_smoke.mjs` → `tests/smoke.py` + revisión visual 390×844 y 1440×900 en claro y oscuro según riesgo y antes de cerrar una entrega funcional.
-6. Actualiza versión/revisión, comentarios, contexto, mapa, pruebas y guía si cambia el uso; si se modificó `worker.js` y todas las pruebas pasan con `TODO OK`, despliega automáticamente el Worker en Cloudflare vía MCP `cloudflare_cloudflare` antes de cerrar.
+6. Actualiza versión/revisión, comentarios, contexto, mapa, pruebas y guía si cambia el uso; si se modificó `worker.js` y todas las pruebas pasan con `TODO OK`, despliega automáticamente el Worker en Cloudflare vía MCP `cloudflare_cloudflare` antes de cerrar. Si el cambio afecta a CORS, cabeceras (`X-Caudal-Token`, etc.), métodos o rutas del Worker, revisa y actualiza también `C:\Users\drami\finanzas-proxy` (`netlify/edge-functions/proxy.js`) y haz commit/push para que Netlify redespliegue el respaldo.
 7. Cierra con un resumen breve: archivos cambiados, comprobaciones ejecutadas con su resultado real (separando probado vs pendiente) y riesgos pendientes.
 
 ## Decisiones técnicas y comandos comprobados
