@@ -7,13 +7,16 @@ function resetWorkerRoute() { activeWorkerBase = ''; }
 function workerEndpoints() {
   const raw = [activeWorkerBase, state.settings.worker, state.settings.workerFallback, ...(Array.isArray(state.settings.workerMirrors) ? state.settings.workerMirrors : [])];
   const seen = new Set(), out = [];
-  for (const u of raw) { const n = normBase(u); if (n && !seen.has(n)) { seen.add(n); out.push(n); } }
+  for (const u of raw) {
+    const n = normBase(u);
+    if (n && !seen.has(n) && (typeof isSafeWorkerUrl !== 'function' || isSafeWorkerUrl(n))) { seen.add(n); out.push(n); }
+  }
   return out;
 }
 function rememberWorkerMirrors(info) {
   if (!info || !Array.isArray(info.mirrors)) return;
   const main = normBase(state.settings.worker);
-  const next = [...new Set(info.mirrors.map(normBase).filter(u => u && u !== main))];
+  const next = [...new Set(info.mirrors.map(normBase).filter(u => u && u !== main && (typeof isSafeWorkerUrl !== 'function' || isSafeWorkerUrl(u))))];
   const cur = Array.isArray(state.settings.workerMirrors) ? state.settings.workerMirrors : [];
   if (JSON.stringify(cur) !== JSON.stringify(next)) {
     state.settings.workerMirrors = next;

@@ -408,7 +408,7 @@ function openAIImportModal(opts = {}) {
   modal('Importador inteligente con Gemini IA', '<p class="muted">' + (opts.pdfHint ? 'Pega aquí el texto copiado de tu PDF o sube una captura de pantalla de tu banco/bróker para que Gemini extraiga movimientos o posiciones.' : opts.imageBase64 ? 'Captura cargada (' + esc(opts.fileName || 'imagen') + '). Pulsa Analizar con Gemini IA para detectar cuentas, movimientos o posiciones.' : 'Pega texto o tabla de cualquier banco, bróker o app y Gemini lo convertirá en movimientos limpios.') + '</p>'
     + (opts.imageBase64 ? '<div class="callout info" style="margin-bottom:10px">Imagen lista para análisis multimodal con Gemini (' + esc(opts.imageMime) + ').</div>' : '')
     + '<label class="f wide">Texto del extracto (opcional si subiste imagen)<textarea id="ai-imp-txt" placeholder="Pega aquí las líneas de tu extracto bancario o cartera…">' + esc(opts.text || '') + '</textarea></label>'
-    + '<div class="row" style="margin-top:12px"><button class="btn ai" type="button" id="ai-imp-go">' + ico('brain') + 'Analizar con Gemini IA</button><button class="btn" type="button" onclick="$(\'file-in\').click()">Elegir otro archivo</button></div>'
+    + '<div class="row" style="margin-top:12px"><button class="btn ai" type="button" id="ai-imp-go">' + ico('brain') + 'Analizar con Gemini IA</button><button class="btn" type="button" data-act="import">Elegir otro archivo</button></div>'
     + '<div id="ai-imp-res" style="margin-top:14px"></div>');
   $('ai-imp-go').onclick = async () => {
     const btnEl = $('ai-imp-go'); btnEl.disabled = true; btnEl.textContent = 'Analizando con IA…';

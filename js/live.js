@@ -1,7 +1,7 @@
 // ===== Datos en directo (WebSocket, precios, velas OHLCV, técnico, radar y TradingView) =====
 "use strict";
 
-let pricesBusy = false, liveWS = null, liveConnected = false, liveReconnectTimer = 0, lastWSRestart = 0;
+let pricesBusy = false, liveWS = null, liveReconnectTimer = 0, lastWSRestart = 0;
 const pendingLiveTicks = new Map();
 let liveFlushTimer = 0, liveFlushRaf = 0;
 
@@ -15,34 +15,30 @@ function startLiveStream() {
     if (liveWS) { liveWS.onclose = null; liveWS.close(); liveWS = null; }
     const ws = new WebSocket('wss://stream.binance.com:9443/stream?streams=' + streams);
     liveWS = ws;
-    ws.onopen = () => {
-      liveConnected = true;
-      $$('.live-dot').forEach(d => d.classList.add('on'));
-    };
+    ws.onopen = () => { };
     ws.onmessage = ev => {
       try {
         const msg = JSON.parse(ev.data), d = msg.data; if (!d || !d.s) return;
         const rawSym = d.s, last = +d.c, open = +d.o;
         if (!isFinite(last) || last <= 0) return;
-        if (rawSym === 'EURUSDT') { state.prices.EURUSD = { rate: last, ts: Date.now() }; return; }
+        if (rawSym === 'EURUSDT') { state.prices.EURUSD = { rate: last, ts: Date.now() }; if (typeof invalidateCalcCache === 'function') invalidateCalcCache(); return; }
         const sym = rawSym.replace(/USDT$/, '');
         const prevEur = state.prices[sym]?.eur || 0;
         const eurusdRate = fx('USD') || 1.08;
         const eur = last / eurusdRate;
         const chg = open ? ((last / open - 1) * 100) : (state.prices[sym]?.chg ?? null);
         state.prices[sym] = { usd: last, eur, chg, ts: Date.now() };
+        if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
         patchLiveDOM(sym, eur, chg, prevEur);
         checkPriceAlertsLive(sym, eur);
       } catch (e) { }
     };
-    ws.onerror = () => { liveConnected = false; };
+    ws.onerror = () => { };
     ws.onclose = () => {
-      liveConnected = false;
-      $$('.live-dot').forEach(d => d.classList.remove('on'));
       clearTimeout(liveReconnectTimer);
       if (document.visibilityState === 'visible') liveReconnectTimer = setTimeout(startLiveStream, 12000);
     };
-  } catch (e) { liveConnected = false; }
+  } catch (e) { }
 }
 function stopLiveStream() {
   clearTimeout(liveReconnectTimer);
@@ -50,7 +46,6 @@ function stopLiveStream() {
   if (liveFlushRaf) { cancelAnimationFrame(liveFlushRaf); liveFlushRaf = 0; }
   pendingLiveTicks.clear();
   if (liveWS) { try { liveWS.onclose = null; liveWS.close(); } catch (e) { } liveWS = null; }
-  liveConnected = false;
 }
 function flushLiveDOM() {
   liveFlushTimer = 0; liveFlushRaf = 0;

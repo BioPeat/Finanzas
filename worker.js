@@ -971,7 +971,7 @@ async function callAIProvider(env, { provider, model, system, contents, maxToken
       const body = { contents: useContents, generationConfig: genCfg };
       if (system) body.systemInstruction = { parts: [{ text: system }] };
       try {
-        const r = await getJSON('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY), { method: 'POST', timeout: i < order.length - 1 ? fastMs : finalMs, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const r = await getJSON('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', { method: 'POST', timeout: i < order.length - 1 ? fastMs : finalMs, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body) });
         text = (r.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
         GEMINI_COOLDOWN.delete(m);
         model = m;
@@ -1047,7 +1047,39 @@ function cors(req, env, revealError = false) {
   const origin = (req.headers.get('Origin') || '').replace(/\/$/, ''), allowedList = parseAllowedOrigins(env);
   const matched = origin && allowedList.find(a => a.toLowerCase() === origin.toLowerCase());
   const exposed = (revealError && origin) ? origin : (matched || allowedList[0] || '*');
-  return { 'Access-Control-Allow-Origin': exposed, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET,PUT,POST,OPTIONS', 'Access-Control-Allow-Headers': 'X-Caudal-Token,Content-Type', 'Access-Control-Max-Age': '86400', 'Cache-Control': 'no-store' };
+  return {
+    'Access-Control-Allow-Origin': exposed, Vary: 'Origin',
+    'Access-Control-Allow-Methods': 'GET,PUT,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'X-Caudal-Token,Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'
+  };
+}
+const _authFails = new Map();
+function clientIp(req) {
+  return (req.headers.get('CF-Connecting-IP') || req.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || 'unknown';
+}
+function checkAuthRateLimit(ip) {
+  if (!ip || ip === 'unknown') return true;
+  const now = Date.now(), rec = _authFails.get(ip);
+  if (!rec || now - rec.ts > 60e3) return true;
+  return rec.n < 15;
+}
+function recordAuthFail(ip) {
+  if (!ip || ip === 'unknown') return;
+  const now = Date.now(), rec = _authFails.get(ip);
+  if (!rec || now - rec.ts > 60e3) _authFails.set(ip, { n: 1, ts: now });
+  else rec.n++;
+  if (_authFails.size > 500) { for (const [k, v] of _authFails) if (now - v.ts > 60e3) _authFails.delete(k); }
+}
+async function readBoundedJSON(req, maxBytes = 256 * 1024) {
+  const text = await req.text();
+  if (text.length > maxBytes) { const e = Error('Cuerpo demasiado grande'); e.status = 413; throw e; }
+  return JSON.parse(text || '{}');
 }
 
 const VAULT_ALLOWLIST = [
@@ -1180,10 +1212,15 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     const url = new URL(req.url);
     if (!env.TOKEN || String(env.TOKEN).length < 20) return respond({ error: 'Falta TOKEN o es demasiado corto (mínimo 20 caracteres).' }, 500);
+    const ip = clientIp(req);
+    if (!checkAuthRateLimit(ip)) {
+      return new Response(JSON.stringify({ error: 'Demasiados intentos fallidos. Espera 1 minuto.' }), { status: 429, headers: { ...H, 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' } });
+    }
     const tok = req.headers.get('X-Caudal-Token') || '';
     const isSyncPath = /^\/sync\/[a-f0-9]{20,64}$/.test(url.pathname);
     const allowedOk = allowedList.length > 0 && !!origin && originAllowed;
     if (!(await checkToken(tok, env, origin, allowedOk, isSyncPath))) {
+      recordAuthFail(ip);
       return respond({ error: 'TOKEN no coincide. En Ajustes → Vincular otro dispositivo abre el enlace desde tu sesión principal o introduce el TOKEN configurado en Cloudflare.' }, 401);
     }
     let _effEnv = null;
@@ -1254,14 +1291,18 @@ export default {
       if (url.pathname === '/bank/auth' && req.method === 'POST') {
         const effEnv = await getEffEnv();
         const psuHeaders = ebPsuHeaders(req);
-        const b = JSON.parse(await req.text());
+        const b = await readBoundedJSON(req, 64 * 1024);
+        const redir = String(b.redirectUrl || '').trim();
+        if (!/^https:\/\//i.test(redir) || (allowedList.length && !allowedList.some(a => redir.toLowerCase().startsWith(a.toLowerCase())))) {
+          return respond({ error: 'redirectUrl no permitida' }, 400);
+        }
         const country = (b.country || 'ES').toUpperCase();
         const valid = await resolveEbValidUntil(effEnv, b.aspspName, country, +b.maxValidSec || 0, psuHeaders);
-        const r = await ebReq(effEnv, '/auth', { method: 'POST', headers: psuHeaders, body: JSON.stringify({ access: { balances: true, transactions: true, valid_until: valid }, aspsp: { name: b.aspspName, country }, psu_type: 'personal', redirect_url: b.redirectUrl, state: b.state || String(Date.now()) }) });
+        const r = await ebReq(effEnv, '/auth', { method: 'POST', headers: psuHeaders, body: JSON.stringify({ access: { balances: true, transactions: true, valid_until: valid }, aspsp: { name: b.aspspName, country }, psu_type: 'personal', redirect_url: redir, state: b.state || String(Date.now()) }) });
         return respond(r);
       }
       if (url.pathname === '/bank/session' && req.method === 'POST') {
-        const b = JSON.parse(await req.text());
+        const b = await readBoundedJSON(req, 64 * 1024);
         const ses = await ebReq(await getEffEnv(), '/sessions', { method: 'POST', headers: ebPsuHeaders(req), body: JSON.stringify({ code: b.code }) });
         if (ses && !ses.accounts?.length && Array.isArray(ses.accounts_data)) ses.accounts = ses.accounts_data;
         return respond(ses);
@@ -1269,7 +1310,7 @@ export default {
       if (url.pathname === '/bank/sync' && req.method === 'POST') {
         const effEnv = await getEffEnv();
         const psuHeaders = ebPsuHeaders(req);
-        const b = JSON.parse(await req.text()), accounts = [], errors = [];
+        const b = await readBoundedJSON(req, 256 * 1024), accounts = [], errors = [];
         await Promise.all((b.accounts || []).map(async acc => {
           try {
             const df = acc.dateFrom ?? b.dateFrom ?? '';

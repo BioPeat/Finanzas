@@ -26,7 +26,6 @@ const vInv = () => narrow() ? vInvMobile() : vInvDesktop();
 const vCuentas = () => narrow() ? vCuentasMobile() : vCuentasDesktop();
 const vCopilot = () => narrow() ? vCopilotMobile() : vCopilotDesktop();
 const vGoals = () => vGoalsDesktop();
-const vMas = () => vMasDesktop();
 
 function go(v, f) {
   closeDrawer();
@@ -36,7 +35,9 @@ function go(v, f) {
   else if (v === 'movimientos' && view !== 'movimientos') {
     filt.day = ''; filt.cat = ''; filt.acc = ''; filt.q = '';
   }
+  if (v === 'movimientos') movLimit = narrow() ? 60 : 120;
   if (v !== 'cuentas') activeAccId = '';
+  if (old === v && !f) return;
   view = v;
   render();
   window.scrollTo({ top: 0 });
@@ -83,32 +84,50 @@ function sideAccountsHTML() {
 }
 function drawerNav() { return sideNav(); }
 
+let _tabsBuilt = false, _drawerAlerts = -1, _verPainted = false;
+function updateChromeIcons() {
+  const dark = document.documentElement.dataset.theme !== 'light', hid = !!state.settings.hide;
+  const themeLbl = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro', tIco = dark ? 'sun' : 'moon';
+  const hideLbl = hid ? 'Mostrar importes' : 'Ocultar importes', hIco = hid ? 'eyeoff' : 'eye';
+  for (const id of ['theme-side', 'theme-top']) {
+    const el = $(id); if (!el) continue;
+    if (el.dataset.ico !== tIco) { el.innerHTML = ico(tIco); el.dataset.ico = tIco; }
+    el.title = themeLbl; el.setAttribute('aria-label', themeLbl);
+  }
+  for (const id of ['hide-side', 'hide-top']) {
+    const el = $(id); if (!el) continue;
+    if (el.dataset.ico !== hIco) { el.innerHTML = ico(hIco); el.dataset.ico = hIco; }
+    el.title = hideLbl; el.setAttribute('aria-label', hideLbl); el.setAttribute('aria-pressed', String(hid));
+  }
+}
 function renderNav() {
   if (!narrow()) {
     $('nav-side').innerHTML = sideNav() + sideAccountsHTML();
   } else {
-    if ($('nav-drawer')) $('nav-drawer').innerHTML = drawerNav();
-    $('nav-tabs').innerHTML = TABS.map(([id, n, i]) => '<button type="button" data-go="' + id + '"' + (view === id ? ' aria-current="page"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>').join('');
+    const alCount = (state.priceAlerts || []).filter(x => x.active).length;
+    const dr = $('nav-drawer');
+    if (dr) {
+      if (_drawerAlerts !== alCount || !dr.childElementCount) { dr.innerHTML = drawerNav(); _drawerAlerts = alCount; }
+      else for (const b of dr.querySelectorAll('[data-go]')) {
+        if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      }
+    }
+    const nt = $('nav-tabs');
+    if (!_tabsBuilt) {
+      nt.innerHTML = TABS.map(([id, n, i]) => '<button type="button" data-go="' + id + '"' + (view === id ? ' aria-current="page"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>').join('');
+      _tabsBuilt = true;
+    } else {
+      for (const b of nt.children) {
+        if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      }
+    }
   }
-  const dark = document.documentElement.dataset.theme !== 'light', hid = !!state.settings.hide;
-  const themeLbl = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
-  const hideLbl = hid ? 'Mostrar importes' : 'Ocultar importes';
-  for (const id of ['theme-side', 'theme-top', 'theme-top-desktop']) {
-    const el = $(id); if (!el) continue;
-    el.innerHTML = ico(dark ? 'sun' : 'moon');
-    el.title = themeLbl;
-    el.setAttribute('aria-label', themeLbl);
+  updateChromeIcons();
+  if (!_verPainted) {
+    if ($('ver-side')) $('ver-side').textContent = APP_VERSION;
+    if ($('ver-drawer')) $('ver-drawer').textContent = APP_VERSION;
+    _verPainted = true;
   }
-  for (const id of ['hide-side', 'hide-top', 'hide-top-desktop']) {
-    const el = $(id); if (!el) continue;
-    el.innerHTML = ico(hid ? 'eyeoff' : 'eye');
-    el.title = hideLbl;
-    el.setAttribute('aria-label', hideLbl);
-    el.setAttribute('aria-pressed', String(hid));
-  }
-  if ($('ver-side')) $('ver-side').textContent = APP_VERSION;
-  if ($('ver-badge')) $('ver-badge').textContent = APP_VERSION;
-  if ($('ver-drawer')) $('ver-drawer').textContent = APP_VERSION;
   if ($('mobile-title')) $('mobile-title').textContent = (VIEWS.find(x => x[0] === view) || ['', 'Finanzas'])[1];
   paintSync();
 }
@@ -123,9 +142,7 @@ function render() {
     document.body.classList.toggle('hide-amounts', !!state.settings.hide);
     document.body.dataset.view = view;
     renderNav();
-    if (!narrow()) renderDesktopTopbar();
-    if ($('ai-drawer')?.classList.contains('open')) renderAIDrawer();
-    const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vMas }[view] || vResumen;
+    const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vAjustes }[view] || vResumen;
     $('main').innerHTML = f();
     afterRender();
   } finally {
@@ -325,7 +342,7 @@ function assetIntelHTML(sym) {
   const t = calcTechnical((d.series || []).map(x => +x[1]));
   return '<section style="margin-top:16px"><div class="module-title"><b>Lectura técnica diaria</b></div><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">'
     + '<div class="stat"><small>RSI 14</small><b>' + nf(t.rsi, 0) + '</b></div><div class="stat"><small>SMA 20</small><b>' + nf(t.sma20 || 0, 2) + '</b></div><div class="stat"><small>SMA 50</small><b>' + nf(t.sma50 || 0, 2) + '</b></div><div class="stat"><small>Volatilidad</small><b>' + nf(t.vol, 0) + ' %</b></div><div class="stat"><small>Máx. caída</small><b class="down">' + nf(t.dd, 0) + ' %</b></div></div><p class="note">' + esc(t.trend) + '</p></section>'
-    + (d.news?.length ? '<section style="margin-top:14px"><div class="module-title"><b>Noticias recientes</b></div>' + d.news.slice(0, 6).map(n => '<a class="account-line" href="' + esc(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') + '</section>' : '');
+    + (d.news?.length ? '<section style="margin-top:14px"><div class="module-title"><b>Noticias recientes</b></div>' + d.news.slice(0, 6).map(n => '<a class="account-line" href="' + safeHref(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') + '</section>' : '');
 }
 
 function assetDetail(sym) {
@@ -382,14 +399,7 @@ function openCommandPalette() {
   setTimeout(() => $('cmd-in')?.focus(), 40);
 }
 
-// ===== Drawer móvil, Drawer IA y Gestos =====
-function toggleAIDrawer(force) {
-  const d = $('ai-drawer'), b = $('ai-drawer-backdrop'); if (!d || !b) return;
-  const open = force != null ? force : !d.classList.contains('open');
-  d.classList.toggle('open', open); b.classList.toggle('open', open);
-  d.setAttribute('aria-hidden', String(!open));
-  if (open) renderAIDrawer();
-}
+// ===== Drawer móvil y Gestos =====
 function resetDrawerGesture() { const d = $('mobile-drawer'), s = $('drawer-scrim'); if (!d) return; d.classList.remove('gesture'); s.classList.remove('gesture'); d.style.transform = ''; s.style.opacity = ''; }
 function openDrawer() { const d = $('mobile-drawer'), s = $('drawer-scrim'); if (!d) return; resetDrawerGesture(); d.classList.add('open'); s.classList.add('open'); d.setAttribute('aria-hidden', 'false'); document.querySelector('[data-act=drawer]')?.setAttribute('aria-expanded', 'true'); }
 function closeDrawer() { const d = $('mobile-drawer'), s = $('drawer-scrim'); if (!d) return; resetDrawerGesture(); d.classList.remove('open'); s.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); document.querySelector('[data-act=drawer]')?.setAttribute('aria-expanded', 'false'); }
@@ -410,15 +420,9 @@ function hideSwipePill() {
   if (swipePillEl) swipePillEl.classList.remove('on');
 }
 function hasScrollableParent(el) {
-  let cur = el;
-  while (cur && cur !== document.body && cur !== $('main')) {
-    if (cur.scrollWidth > cur.clientWidth + 6) {
-      const ov = getComputedStyle(cur).overflowX;
-      if (ov === 'auto' || ov === 'scroll') return true;
-    }
-    cur = cur.parentElement;
-  }
-  return false;
+  // Sin getComputedStyle() para evitar layout forced reflow en cada touchstart
+  const box = el.closest?.('.scroll, .table-wrap, .months, .wl-strip, .ai-suggestions');
+  return !!(box && box.scrollWidth > box.clientWidth + 6);
 }
 function gPoint(e) {
   const t = e.touches?.[0] || e.changedTouches?.[0] || e;
@@ -566,8 +570,6 @@ async function act(a, el) {
   switch (a) {
     case 'drawer': openDrawer(); break;
     case 'drawer-close': closeDrawer(); break;
-    case 'ai-drawer-toggle': toggleAIDrawer(); break;
-    case 'ai-drawer-close': toggleAIDrawer(false); break;
     case 'cmd-open': openCommandPalette(); break;
     case 'connect-hub': openConnectHub(el.dataset.tab); break;
     case 'bank-connect': await openBankConnectModal(); break;
@@ -593,8 +595,6 @@ async function act(a, el) {
       break;
     }
     case 'ai-import': openAIImportModal({}); break;
-    case 'ai-copy': if (state.aiNotes[0]) copyText(state.aiNotes[0].text, 'Análisis copiado'); break;
-    case 'ai-delete': change(() => { state.aiNotes = state.aiNotes.filter(x => x.id !== id); }, 'Análisis eliminado'); break;
     case 'ai-settings': change(() => { state.settings.aiProvider = val('set-ai-provider'); state.settings.aiModel = val('set-ai-model').trim(); state.settings.aiShareDetails = !!$('set-ai-details')?.checked; }, 'Copiloto configurado'); break;
     case 'asset-intel': try { await loadAssetIntel(id); } catch (e) { toast(e.message); } break;
     case 'market-radar': try { await loadRadar(false); } catch (e) { toast(e.message); } break;
@@ -651,7 +651,13 @@ async function act(a, el) {
       if (fixed) toast(fixed + ' movimientos reclasificados como traspaso interno', true);
       break;
     }
-    case 'clear-filt': filt = { q: '', m: filt.m, cat: '', acc: '', type: '', day: '' }; render(); break;
+    case 'clear-filt': filt = { q: '', m: filt.m, cat: '', acc: '', type: '', day: '' }; movLimit = narrow() ? 60 : 120; render(); break;
+    case 'mov-more': {
+      movLimit += 80;
+      const box = $('mov-list');
+      if (box) box.innerHTML = renderMovsListHTML(filtered(), !narrow());
+      break;
+    }
     case 'add-tx': case 'quick': quickAdd(); break;
     case 'q-save': {
       const amt = Math.abs(numv('q-amt') || 0);
@@ -701,8 +707,24 @@ async function act(a, el) {
       download('Movimientos_' + (filt.m || 'todos') + '.csv', csv, 'text/csv;charset=utf-8');
       toast(rows.length + ' movimientos exportados a CSV'); break;
     }
-    case 'theme': change(() => { state.settings.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; }); break;
-    case 'hide': change(() => { state.settings.hide = !state.settings.hide; }); break;
+    case 'theme': {
+      const th = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      state.settings.theme = th;
+      document.documentElement.dataset.theme = th;
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
+      updateChromeIcons();
+      if (view === 'ajustes') $$('[data-set="theme"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === th)));
+      saveDeferred(false);
+      break;
+    }
+    case 'hide': {
+      state.settings.hide = !state.settings.hide;
+      document.body.classList.toggle('hide-amounts', !!state.settings.hide);
+      updateChromeIcons();
+      if (view === 'ajustes') $$('[data-set="hide"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === String(state.settings.hide))));
+      saveDeferred(false);
+      break;
+    }
     case 'menu': go('ajustes'); break;
     case 'forecast': {
       const f = forecast();
@@ -788,9 +810,7 @@ async function act(a, el) {
     case 'copy-token': { const t = val('set-token'); if (!t) return toast('Primero genera o pega un TOKEN nuevo.'); await copyText(t, 'TOKEN nuevo copiado. Pégalo como secreto TOKEN en Cloudflare.'); break; }
     case 'copy-worker': try { const r = await fetch('worker.js', { cache: 'no-store' }); if (!r.ok) throw 0; await copyText(await r.text(), 'Código del Worker copiado.'); } catch (e) { toast('No encuentro worker.js junto a la app.'); } break;
     case 'worker-test': {
-      state.settings.worker = val('set-worker').trim().replace(/\/+$/, '');
-      if ($('set-worker-fallback')) state.settings.workerFallback = val('set-worker-fallback').trim().replace(/\/+$/, '');
-      if (val('set-token').trim()) state.settings.token = val('set-token').trim();
+      if (!readWorkerInputs(true)) break;
       if (typeof resetWorkerRoute === 'function') resetWorkerRoute();
       save(false);
       $('worker-res').innerHTML = '<p class="muted">Probando conexión…</p>';
@@ -802,17 +822,13 @@ async function act(a, el) {
     case 'sync-on': state.settings.sync = randKey(32); state.settings.lastSync = 0; state.settings.lastRemote = 0; state.settings.lastPush = 0; state.settings.pushed = -1; save(false); await syncNow(true); render(); break;
     case 'sync-off': state.settings.sync = ''; save(false); render(); break;
     case 'sync-now': {
-      if ($('set-worker')?.value.trim()) state.settings.worker = $('set-worker').value.trim().replace(/\/+$/, '');
-      if ($('set-worker-fallback')) state.settings.workerFallback = $('set-worker-fallback').value.trim().replace(/\/+$/, '');
-      if ($('set-token')?.value.trim()) state.settings.token = $('set-token').value.trim();
+      if (!readWorkerInputs(false)) break;
       save(false);
       if (!syncOn()) { go('ajustes'); toast('Activa la sincronización en Ajustes.'); break; }
       await syncNow(true); if (workerEndpoints().length) syncBalances(); break;
     }
     case 'pair-copy': {
-      if ($('set-worker')?.value.trim()) state.settings.worker = $('set-worker').value.trim().replace(/\/+$/, '');
-      if ($('set-worker-fallback')) state.settings.workerFallback = $('set-worker-fallback').value.trim().replace(/\/+$/, '');
-      if ($('set-token')?.value.trim()) state.settings.token = $('set-token').value.trim();
+      if (!readWorkerInputs(false)) break;
       if (!state.settings.sync) state.settings.sync = randKey(32);
       state.settings.pushed = -1; save(false);
       copyText(pairLink(), 'Enlace copiado. Subiendo copia cifrada para el móvil…');
@@ -820,9 +836,7 @@ async function act(a, el) {
       break;
     }
     case 'pair-share': {
-      if ($('set-worker')?.value.trim()) state.settings.worker = $('set-worker').value.trim().replace(/\/+$/, '');
-      if ($('set-worker-fallback')) state.settings.workerFallback = $('set-worker-fallback').value.trim().replace(/\/+$/, '');
-      if ($('set-token')?.value.trim()) state.settings.token = $('set-token').value.trim();
+      if (!readWorkerInputs(false)) break;
       if (!state.settings.sync) state.settings.sync = randKey(32);
       state.settings.pushed = -1; save(false);
       navigator.share({ title: 'Finanzas', text: 'Vincular Finanzas', url: pairLink() }).catch(() => { });
@@ -992,7 +1006,16 @@ document.addEventListener('input', e => {
     if (out) out.outerHTML = renderDerivScenarioOutHTML(buildPortfolioContext());
     return;
   }
-  if (t.id === 'f-q') { filt.q = t.value; clearTimeout(t._tm); t._tm = setTimeout(() => { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); }
+  if (t.id === 'f-q') {
+    filt.q = t.value;
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => {
+      movLimit = narrow() ? 60 : 120;
+      const box = $('mov-list');
+      if (box) box.innerHTML = renderMovsListHTML(filtered(), !narrow());
+      else { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+    }, 100);
+  }
   if (t.id === 'strat-sim-price') {
     const v = toNum(t.value);
     if (v > 0) {
@@ -1046,7 +1069,7 @@ document.addEventListener('pointerdown', e => gestureStart(e, false), { passive:
 document.addEventListener('pointerup', e => gestureEnd(e, false), { passive: true });
 document.addEventListener('pointercancel', e => gestureEnd(e, false), { passive: true });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeDrawer(); toggleAIDrawer(false); }
+  if (e.key === 'Escape') closeDrawer();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target?.matches?.('[role=button][data-act]')) { e.preventDefault(); act(e.target.dataset.act, e.target); }
 });
@@ -1066,6 +1089,22 @@ function refreshAll(force) {
   startLiveStream();
 }
 
+function readWorkerInputs(allowEmpty) {
+  const wEl = $('set-worker'), fEl = $('set-worker-fallback'), tEl = $('set-token');
+  if (wEl) {
+    const w = wEl.value.trim().replace(/\/+$/, '');
+    if (w && !isSafeWorkerUrl(w)) { toast('La dirección del Worker debe usar https://'); return false; }
+    if (allowEmpty || w) state.settings.worker = w;
+  }
+  if (fEl) {
+    const fb = fEl.value.trim().replace(/\/+$/, '');
+    if (fb && !isSafeWorkerUrl(fb)) { toast('La URL de respaldo debe usar https://'); return false; }
+    state.settings.workerFallback = fb;
+  }
+  if (tEl && tEl.value.trim()) state.settings.token = tEl.value.trim();
+  return true;
+}
+
 function init() {
   const paired = readPair();
   addEventListener('hashchange', () => {
@@ -1074,19 +1113,15 @@ function init() {
     if (VIEWS.some(v => v[0] === ch) && view !== ch) go(ch);
   });
   try {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { });
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('sw.js').then(r => r && r.update()).catch(() => { });
     }
   } catch (e) { }
   const h = location.hash.slice(1); if (VIEWS.some(v => v[0] === h) || h === 'mas') view = h;
   if (h === 'quick') view = 'resumen';
-  if ((state.settings._dedupedRev || 0) < 22 && typeof dedupeBankTransactions === 'function') {
-    const cleaned = dedupeBankTransactions(state, { markDeleted: true, onlyEb: true });
-    state.settings._dedupedRev = 22;
-    if (cleaned > 0) { state.dirty = (state.dirty || 0) + 1; save(); } else save(false);
-  }
-  filt.m = state.tx.map(t => monthKey(t.date)).sort().at(-1) || '';
-  ready = true; snapshot(); autoBackup(); render();
+  let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }
+  filt.m = maxM;
+  ready = true; snapshot(); render(); scheduleAutoBackup();
   document.body.dataset.ready = 'true';
   if (state.accounts.length) refreshPrices();
   startLiveStream();
@@ -1107,8 +1142,8 @@ function init() {
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshAll(); else stopLiveStream(); });
   addEventListener('online', () => refreshAll());
-  addEventListener('focus', () => { if (syncOn()) syncNow(); });
-  setInterval(() => { if (document.visibilityState === 'visible' && syncOn()) syncNow(); paintSync(); }, 60e3);
+  addEventListener('focus', () => { if (syncOn() && !syncRetryTimer) syncNow(); });
+  setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncRetryTimer) syncNow(); paintSync(); }, 60e3);
   setInterval(() => { if (document.visibilityState !== 'visible') return; if (workerEndpoints().length) syncBalances(); else if (state.accounts.length) refreshPrices(); snapshot(); }, Math.max(5, +state.settings.autoMinutes || 15) * 60e3);
 }
 init();

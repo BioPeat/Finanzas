@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 28, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 29, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -17,8 +17,24 @@ function monthAdd(m, n) { const [y, mm] = m.split('-').map(Number), d = new Date
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 const monthName = m => MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(2, 4);
 const monthLong = m => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
-function fmtDate(s, o = { day: 'numeric', month: 'short' }) { return new Date(String(s).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES', o); }
-function nf(n, d = 2, min = d) { return Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' }); }
+const _nfCache = Object.create(null), DAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+function fmtDate(s, o) {
+  const str = String(s || '');
+  const y = +str.slice(0, 4), m = +str.slice(5, 7), d = +str.slice(8, 10);
+  if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+    if (!o || (o.day === 'numeric' && o.month === 'short' && !o.weekday && !o.year)) return d + ' ' + MONTHS[m - 1];
+    if (o.weekday === 'short' && o.day === 'numeric' && o.month === 'short' && !o.year && y > 1900) {
+      return DAYS_SHORT[new Date(y, m - 1, d).getDay()] + ', ' + d + ' ' + MONTHS[m - 1];
+    }
+  }
+  return new Date(str.slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES', o || { day: 'numeric', month: 'short' });
+}
+function nf(n, d = 2, min = d) {
+  const k = d + ':' + min;
+  let f = _nfCache[k];
+  if (!f) f = _nfCache[k] = new Intl.NumberFormat('es-ES', { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' });
+  return f.format(Number(n || 0));
+}
 function money(eur, opts = {}) {
   const cur = opts.cur || state.settings.show; let v = eur, s;
   if (opts.d === 0 && Math.abs(eur) < 10 && eur !== 0) opts = { ...opts, d: 2 };
@@ -210,11 +226,48 @@ function restoreAutomaticBackup() {
     state.dirty = (state.dirty || 0) + 1; save(); render(); toast('Copia automática recuperada y mezclada.');
   } catch (e) { toast('No se pudo recuperar: ' + e.message); }
 }
+let _saveDefTimer = 0, _backupDefTimer = 0;
+function persistState(silent = false) {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(state));
+    return true;
+  } catch (e) {
+    // Recuperación ante QuotaExceededError: purga cachés regenerables y backups viejos antes de rendirse
+    try {
+      const bks = Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort();
+      for (const k of bks.slice(0, Math.max(1, bks.length - 1))) localStorage.removeItem(k);
+      state.ohlcv = {}; state.hist = {}; state.market = {};
+      localStorage.setItem(STORE, JSON.stringify(state));
+      return true;
+    } catch (e2) {
+      if (!silent) toast('No se pudo guardar: el navegador está lleno. Exporta una copia.');
+      return false;
+    }
+  }
+}
+function scheduleAutoBackup() {
+  if (_backupDefTimer) return;
+  const run = () => { _backupDefTimer = 0; autoBackup(); };
+  _backupDefTimer = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 1500);
+}
 function save(sync = true) {
+  if (_saveDefTimer) { clearTimeout(_saveDefTimer); _saveDefTimer = 0; }
   state.updated = Date.now();
   if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
-  try { localStorage.setItem(STORE, JSON.stringify(state)); autoBackup(); } catch (e) { toast('No se pudo guardar: el navegador está lleno. Exporta una copia.'); }
+  if (persistState()) scheduleAutoBackup();
   if (sync) scheduleSync();
+}
+function saveDeferred(sync = false) {
+  state.updated = Date.now();
+  if (_saveDefTimer) clearTimeout(_saveDefTimer);
+  _saveDefTimer = setTimeout(() => { _saveDefTimer = 0; persistState(true); if (sync) scheduleSync(); }, 180);
+}
+if (typeof addEventListener === 'function') {
+  addEventListener('pagehide', () => { if (_saveDefTimer) { clearTimeout(_saveDefTimer); _saveDefTimer = 0; persistState(true); } });
+}
+function stateCoreJson() {
+  const { ohlcv, hist, market, ...core } = state;
+  return JSON.stringify(core);
 }
 function stampChanges(before) {
   const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 });
@@ -233,16 +286,16 @@ function stampChanges(before) {
   state.dirty = (state.dirty || 0) + 1;
 }
 function change(fn, msg) {
-  const before = JSON.stringify(state);
-  try { fn(); } catch (e) { state = migrate(JSON.parse(before)); toast(e.message); return false; }
+  const before = stateCoreJson(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
+  try { fn(); } catch (e) { state = migrate(Object.assign(JSON.parse(before), caches)); toast(e.message); return false; }
   stampChanges(JSON.parse(before));
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
   save(); render(); if (msg) toast(msg, true); return true;
 }
 function undo() {
   const b = undoStack.pop(); if (!b) return;
-  const cur = JSON.parse(JSON.stringify(state));
-  state = migrate(JSON.parse(b));
+  const cur = JSON.parse(stateCoreJson()), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
+  state = migrate(Object.assign(JSON.parse(b), caches));
   for (const k of LOCAL_ONLY) state.settings[k] = cur.settings[k];
   for (const k of LISTS) for (const x of state[k]) if (x.id && cur.deleted[x.id]) delete cur.deleted[x.id];
   state.deleted = { ...cur.deleted, ...state.deleted };
@@ -309,29 +362,32 @@ async function syncNow(manual = false) {
   clearTimeout(syncRetryTimer); syncRetryTimer = 0;
   syncBusy = true; syncState = 'busy'; paintSync();
   try {
-    const S = state.settings, id = await syncId();
-    const keep = {}; for (const k of LOCAL_ONLY) keep[k] = S[k];
+    const id = await syncId();
     let changed = false, conflictCurrent = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const r = conflictCurrent || await api('/sync/' + id).catch(e => { if (e.status === 404 || /404|no hay copia/i.test(e.message)) return null; throw e; });
       conflictCurrent = null;
-      if (r && r.data && (r.updated || 0) > (keep.lastRemote || 0)) {
+      if (r && r.data && (r.updated || 0) > (state.settings.lastRemote || 0)) {
         const remote = migrate(await decrypt(r.data));
-        state = migrate(mergeStates(state, remote)); Object.assign(state.settings, keep);
-        keep.lastRemote = r.updated;
+        // Captura LOCAL_ONLY justo antes de fusionar para no pisar cambios locales concurrentes
+        const liveKeep = {}; for (const k of LOCAL_ONLY) liveKeep[k] = state.settings[k];
+        state = migrate(mergeStates(state, remote)); Object.assign(state.settings, liveKeep);
         state.settings.lastRemote = r.updated; changed = true;
+        if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
         if (typeof filt === 'object' && filt && (!filt.m || !state.tx.some(t => monthKey(t.date) === filt.m)) && state.tx.length) {
-          filt.m = state.tx.map(t => monthKey(t.date)).sort().at(-1) || '';
+          let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }
+          filt.m = maxM;
         }
+        // Persiste el merge remoto de inmediato para no perderlo si el PUT posterior falla
+        persistState(true);
       }
       const needPush = !r || (state.dirty || 0) !== (state.settings.pushed || 0);
       if (!needPush) break;
       const pushing = state.dirty || 0;
       const baseUpdated = (r && r.updated) || 0;
-      const up = Math.max(Date.now(), baseUpdated + 1, (keep.lastRemote || 0) + 1);
+      const up = Math.max(Date.now(), baseUpdated + 1, (state.settings.lastRemote || 0) + 1);
       try {
-        await api('/sync/' + id, { method: 'PUT', body: JSON.stringify({ updated: up, baseUpdated, device: S.deviceId, data: await encrypt(syncPayload()) }) });
-        keep.lastRemote = up;
+        await api('/sync/' + id, { method: 'PUT', body: JSON.stringify({ updated: up, baseUpdated, device: state.settings.deviceId, data: await encrypt(syncPayload()) }) });
         state.settings.lastRemote = up; state.settings.lastPush = up; state.settings.pushed = pushing;
         break;
       } catch (putErr) {
@@ -343,7 +399,7 @@ async function syncNow(manual = false) {
       }
     }
     state.settings.lastSync = Date.now(); state.settings.syncRetries = 0; state.syncError = '';
-    localStorage.setItem(STORE, JSON.stringify(state));
+    persistState(true);
     syncState = 'ok'; if (changed && ready) render(); if (manual) toast(changed ? 'Sincronizado: hay datos nuevos del otro dispositivo' : 'Sincronizado');
   } catch (e) {
     const rawMsg = String(e.message || e);
@@ -363,12 +419,6 @@ function paintSync() {
   const clsDot = !on ? '' : syncState === 'busy' ? 'busy' : syncState === 'err' || syncState === 'off' ? 'err' : t ? 'ok' : '';
   const txt = !on ? 'Solo local' : syncState === 'busy' ? 'Sincronizando…' : syncState === 'err' ? 'Reintentar sync' : syncState === 'off' ? 'Sin conexión' : 'Al día ' + ago(t);
   for (const id of ['sync-side', 'sync-drawer']) if ($(id)) $(id).innerHTML = '<span class="dot ' + clsDot + '"></span>' + txt;
-  const topLabel = !on ? 'Local' : syncState === 'busy' ? 'Sync…' : syncState === 'err' ? 'Error' : syncState === 'off' ? 'Offline' : 'Sync';
-  for (const id of ['sync-top', 'sync-top-desktop']) if ($(id)) {
-    $(id).className = 'sync-pill ' + clsDot;
-    $(id).innerHTML = '<span class="dot ' + clsDot + '"></span><span>' + topLabel + '</span>';
-    $(id).title = txt;
-  }
   $$('[data-syncstate]').forEach(e => e.innerHTML = '<span class="row" style="gap:8px"><span class="dot ' + clsDot + '"></span>' + txt + (syncState === 'err' && state.syncError ? ' · <span class="down">' + esc(state.syncError) + '</span>' : '') + '</span>');
 }
 function pairLink() {
@@ -377,16 +427,29 @@ function pairLink() {
   if (Array.isArray(state.settings.workerMirrors) && state.settings.workerMirrors.length) p.m = state.settings.workerMirrors;
   return location.origin + location.pathname + '#pair=' + b64u(new TextEncoder().encode(JSON.stringify(p)));
 }
+function isSafeWorkerUrl(u) {
+  const s = String(u || '').trim();
+  if (!s) return false;
+  try {
+    const p = new URL(s);
+    if (p.protocol === 'https:') return true;
+    return p.protocol === 'http:' && (p.hostname === '127.0.0.1' || p.hostname === 'localhost');
+  } catch { return false; }
+}
 function readPair() {
   const m = location.hash.match(/#pair=([\w-]+)/); if (!m) return false;
   history.replaceState(null, '', location.pathname + location.search);
   try {
-    const o = JSON.parse(new TextDecoder().decode(ub64(m[1]))); if (!o.s || (!o.w && !o.f)) throw 0;
+    const o = JSON.parse(new TextDecoder().decode(ub64(m[1])));
+    const w = isSafeWorkerUrl(o.w) ? o.w.replace(/\/$/, '') : '';
+    const f = isSafeWorkerUrl(o.f) ? o.f.replace(/\/$/, '') : '';
+    const mirrors = Array.isArray(o.m) ? o.m.filter(isSafeWorkerUrl).map(u => u.replace(/\/$/, '')) : [];
+    if (!o.s || (!w && !f)) throw 0;
     const hasLocal = !!(state.accounts.length || state.tx.length || state.ledger.length || (state.dirty || 0) > 0);
     Object.assign(state.settings, {
-      worker: o.w || '',
-      workerFallback: o.f || '',
-      workerMirrors: Array.isArray(o.m) ? o.m : [],
+      worker: w,
+      workerFallback: f,
+      workerMirrors: mirrors,
       token: o.t || '',
       sync: o.s,
       lastSync: 0, lastRemote: 0, lastPush: 0,
@@ -395,7 +458,7 @@ function readPair() {
     });
     if (typeof resetWorkerRoute === 'function') resetWorkerRoute();
     state.syncError = '';
-    localStorage.setItem(STORE, JSON.stringify(state));
+    persistState(true);
     setTimeout(async () => {
       await syncNow(true);
       if (ready) render();
@@ -423,8 +486,3 @@ function assetColor(sym) {
   let h = 0; for (const c of String(sym || '')) h = (h * 31 + c.charCodeAt(0)) % 997;
   return PAL[h % PAL.length];
 }
-function catInitials(c) {
-  const M = { super: 'SP', suscripciones: 'SB', restaurantes: 'RE', hogar: 'HO', combustible: 'CB', movilidad: 'MV', transporte: 'TR', compras: 'CM', salud: 'SL', deporte: 'DP', cuidado: 'CP', ocio: 'OC', bizum_out: 'BZ', bizum_in: 'BZ', nomina: 'NM', ingresos: 'IN', efectivo: 'EF', comisiones: 'CS', otros: 'OT', inversion: 'IV', interno: 'IT' };
-  return M[c.id] || c.name.split(/\s+/)[0].slice(0, 2).toUpperCase();
-}
-function initials(s) { const w = String(s || '').replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü0-9 ]/g, ' ').trim().split(/\s+/).filter(x => x.length > 1); return ((w[0] || '?')[0] + ((w[1] || '')[0] || '')).toUpperCase(); }

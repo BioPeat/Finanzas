@@ -11,10 +11,9 @@ function vResumenMobile() {
   const nw = netWorth(), inv = investmentSummary(), ds = derivSummary(), ser = netSeries(rangeDays()), pts = ser.pts;
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
-  const m = flowMonth || monthKey(today()), mt = monthTotals(m), s = safeToSpend(), up = upcoming(31).slice(0, 3), al = alerts();
+  const m = flowMonth || monthKey(today()), mt = monthTotals(m), up = upcoming(31).slice(0, 3), al = alerts();
   const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 4);
   const monthWord = monthLong(m).split(' ')[0], monthCap = monthWord.replace(/^./, c => c.toUpperCase());
-  const cush = cushion(), avgExp = avgMonthlyExpense();
 
   return '<div class="mobile-home v12-mobile claridad">'
     + '<section class="mobile-hero">'
@@ -26,7 +25,7 @@ function vResumenMobile() {
     + '</section>'
     + changeGridHTML('section', 'aria-label="Cambios reales"')
     + moneySplitHTML(nw, inv, ds)
-    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, true)
+    + renderFlowCard(m, monthCap, mt, up, true)
     + alertsHTML(al, 3)
     + '<section class="panel"><div class="section-title"><h2>Últimos movimientos</h2><button type="button" data-go="movimientos">Ver todos</button></div>' + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto.')) + '</section>'
     + (state.settings.gestureHint ? '<div class="gesture-hint"><span><b>Consejo:</b> desliza a los lados para cambiar de pestaña.</span><button type="button" data-set="gestureHint" data-val="false">Entendido</button></div>' : '')
@@ -35,7 +34,7 @@ function vResumenMobile() {
 
 function vInvMobile() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
-  const wl = watchlistSymbols(list), trends = state.market._trends?.rows || [];
+  const wl = watchlistSymbols(list);
   const tabs = '<div class="market-tabs" role="tablist">'
     + [['resumen', 'Directo'], ['activos', 'Cartera', list.length], ['derivs', 'Derivados', ders.length], ['plan', 'Plan']].map(([k, n, c]) => '<button type="button" data-invview="' + k + '" aria-pressed="' + (invView === k) + '"><span>' + n + '</span>' + (c ? '<span class="tab-n">' + c + '</span>' : '') + '</button>').join('')
     + '</div>';
@@ -69,26 +68,10 @@ function vMovsMobile() {
     return head('Movimientos', 'Ingresos y gastos')
       + '<div class="panel"><div class="empty"><b>Aún no hay movimientos</b>Importa tu extracto de Santander o conecta Open Banking.<div class="row mt-12 center">' + btn(ico('upload') + 'Importar', 'data-act="import"', 'primary') + '</div></div></div>';
   }
-  const months = [...new Set(state.tx.map(t => monthKey(t.date)))].sort().reverse();
-  if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
-  const rows = filtered(), base = state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && !isInternal(t));
-  const inc = sum(base.filter(t => t.amount > 0 && catById(t.cat).kind === 'income').map(t => t.amount)), exp = -sum(base.filter(t => t.amount < 0).map(t => t.amount));
-  const intMoved = sum(state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0).map(t => -t.amount));
-  const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
-  const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
-  const byCat = {}; for (const t of base) if (t.amount < 0) byCat[t.cat] = (byCat[t.cat] || 0) - t.amount;
-  // Con «Internos» el desglose muestra los traspasos (Inversión / Entre tus cuentas), no los gastos
-  if (filt.type === 'int') { for (const k of Object.keys(byCat)) delete byCat[k]; for (const t of state.tx) if ((!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0) { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; } }
-  const catTot = filt.type === 'int' ? intMoved : exp;
-  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
-  const byDay = {}; for (const t of rows.slice(0, 250)) (byDay[t.date] = byDay[t.date] || []).push(t);
-  const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
-  const otrosCount = state.tx.filter(t => t.cat === 'otros').length;
-  const bankAccs = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash');
+  const { months, rows, inc, exp, heroLbl, heroVal, catTot, cats, maxCat, prevExp, otrosCount, canReapply, dupCount, bankAccs } = buildMovsContext();
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
-    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '')
-    + (otrosCount && state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros') ? '<button type="button" class="chip" data-act="reapply-rules">Aplicar reglas</button>' : '');
-  const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
+    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + esc(filt.day) + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '')
+    + (canReapply ? '<button type="button" class="chip" data-act="reapply-rules">Aplicar reglas</button>' : '');
   const dupBanner = dupCount ? '<div class="callout warn mb-10"><span><b>' + dupCount + (dupCount === 1 ? ' duplicado' : ' duplicados') + '</b> de banco.</span>' + btn('Limpiar', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 
   return head('Movimientos', '',
@@ -103,11 +86,11 @@ function vMovsMobile() {
     + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m)) : svgMonths(months.slice(0, 8).reverse())) + '</section>'
     + (cats.length ? '<section class="panel"><div class="module-title"><b>' + (filt.type === 'int' ? 'Traspasos por tipo' : 'Categorías') + '</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>' + cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') + '</section>' : '')
     + '<section class="panel"><div class="search mb-10">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio o concepto…"></div>'
-    + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mb-10"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
+    + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mb-10"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
     + '<div class="seg seg-full mb-10">' + [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']].map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
     + (activeBadges ? '<div class="row mb-10">' + activeBadges + '</div>' : '')
     + dupBanner
-    + (rows.length ? Object.entries(byDay).map(([d, ts]) => '<div class="day"><span>' + fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }) + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('')).join('') + (rows.length > 250 ? '<p class="note trunc-note">Mostrando 250 de ' + rows.length + ' movimientos. Filtra para acotar.</p>' : '') : '<div class="empty">Nada con estos filtros.' + btn('Limpiar', 'data-act="clear-filt"', 'small') + '</div>')
+    + '<div id="mov-list">' + renderMovsListHTML(rows, false) + '</div>'
     + '</section></div>';
 }
 

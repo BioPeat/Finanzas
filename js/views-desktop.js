@@ -246,8 +246,10 @@ function onboarding() {
     + '<section class="panel span5"><h2>Arrastra aquí tus extractos</h2><div class="drop" id="drop" data-act="import">' + ico('upload', 'class="drop-ico"') + '<b>Excel, CSV, OFX, QIF o captura de pantalla</b><span class="faint">Santander, Revolut, KuCoin, Kraken, Binance, Trade Republic…</span></div><p class="note">Todo se procesa primero en tu navegador. Si el formato no es estándar, Gemini IA puede extraerlo automáticamente.</p></section></div>';
 }
 
-function renderDesktopTopbar() {}
-
+function safeHref(u) {
+  const s = String(u || '').trim();
+  return /^https?:\/\//i.test(s) ? esc(s) : '#';
+}
 function renderAIMsgHTML(m, idx) {
   if (m.role === 'user') return '<div class="ai-msg user">' + esc(m.text) + '</div>';
   const warnBanner = m.isFallback
@@ -257,17 +259,7 @@ function renderAIMsgHTML(m, idx) {
   return '<div class="ai-msg assistant">' + warnBanner + renderMarkdown(m.text) + '</div>';
 }
 
-function renderAIDrawer() {
-  const el = $('ai-drawer'); if (!el) return;
-  const th = getActiveChat();
-  const prov = state.settings.aiProvider === 'local' ? 'Local' : state.settings.worker ? 'Gemini / Worker' : 'Local';
-  el.innerHTML = '<div class="ai-drawer-head"><div><b>Copiloto</b><small class="faint">' + esc(prov) + ' · posiciones y márgenes</small></div><div class="row">' + btn('Pantalla completa', 'data-go="copiloto"', 'ghost small') + '<button class="iconbtn" type="button" data-act="ai-drawer-close" aria-label="Cerrar IA">' + ico('x') + '</button></div></div>'
-    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map((m, i) => renderAIMsgHTML(m, i)).join('') : '<div class="empty"><b>Pregunta lo que quieras</b><p class="note">Ejemplo: «¿Qué posiciones abiertas y márgenes tengo?», «¿Cuánto llevo gastado este mes?»</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos en tiempo real…</div>' : '') + '</div>'
-    + (!th.msgs.length ? '<div class="ai-suggestions"><button type="button" class="chip" data-chat-ask="¿Qué posiciones abiertas tengo y cómo están mis márgenes y liquidación?">Posiciones y márgenes</button><button type="button" class="chip" data-chat-ask="Hazme un resumen de mi patrimonio, liquidez y gastos de este mes.">Resumen hoy</button></div>' : '')
-    + '<form class="ai-composer" data-chat-form><input type="text" placeholder="Pregunta al Copiloto…" aria-label="Pregunta al Copiloto"><button class="btn primary small" type="submit">' + ico('send') + '</button></form>';
-}
-
-function renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, isMobile = false, extraHTML = '') {
+function renderFlowCard(m, monthCap, mt, up, isMobile = false, extraHTML = '') {
   const maxBar = Math.max(1, mt.inc, mt.exp);
   const incW = mt.inc > 0 ? Math.max(4, Math.min(100, (mt.inc / maxBar) * 100)) : 0;
   const expW = mt.exp > 0 ? Math.max(4, Math.min(100, (mt.exp / maxBar) * 100)) : 0;
@@ -335,7 +327,7 @@ function vResumenDesktop() {
   const nw = netWorth(), inv = investmentSummary(), ds = derivSummary(), ser = netSeries(rangeDays()), pts = ser.pts;
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
-  const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), s = safeToSpend(), al = alerts(), up = upcoming(31).slice(0, 3);
+  const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), al = alerts(), up = upcoming(31).slice(0, 3);
   const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 6);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const assets = homeAssets(nw.rows), ders = derivRows();
@@ -343,7 +335,6 @@ function vResumenDesktop() {
   const monthCap = monthWord.replace(/^./, c => c.toUpperCase());
   const yearNum = m.slice(0, 4);
   const hasInv = assets.length > 0 || Math.abs(inv.value) >= 1 || ders.length > 0 || Math.abs(nw.parts.deriv || 0) >= 1;
-  const cush = cushion(), avgExp = avgMonthlyExpense();
 
   const assetRows = assets.slice(0, 6).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '">' + assetAvatar(x.asset, x.eur < 0, 'sm') + '<span class="asset-main"><b>' + esc(x.eur < 0 ? 'Préstamo ' + x.asset : (state.assets[x.asset]?.name || x.asset)) + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null && x.eur >= 0 ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('');
   const colExtra = hasInv
@@ -365,7 +356,7 @@ function vResumenDesktop() {
     + '<div class="position-chart">' + svgLine(pts, { id: 'nw', h: 200 }) + '</div>'
     + '<div class="panel-foot">' + changeGridHTML('div') + '</div>'
     + '</section>'
-    + renderFlowCard(m, monthCap, mt, s, cush, avgExp, up, false)
+    + renderFlowCard(m, monthCap, mt, up, false)
     + (al.length ? '<div class="span12">' + alertsHTML(al, 4) + '</div>' : '')
     + '<section class="panel span6 home-col-tx"><div class="module-title"><b>Movimientos recientes</b><button type="button" class="link-btn" data-go="movimientos">Ver todos</button></div>'
     + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto bancario.'))
@@ -639,7 +630,7 @@ function renderDerivsView(ctx, isMobile = false) {
 
 function vInvDesktop() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
-  const wl = watchlistSymbols(list), trends = state.market._trends?.rows || [];
+  const wl = watchlistSymbols(list);
   const refreshBtn = btn(ico('sync'), state.settings.worker ? 'data-act="refresh" aria-label="Actualizar" title="Actualizar"' : 'data-act="prices" aria-label="Actualizar precios" title="Actualizar precios"', 'iconbtn');
   const primaryAct = invTab === 'derivs'
     ? btn(ico('plus') + 'Derivado', 'data-act="add-deriv"', 'primary')
@@ -647,17 +638,6 @@ function vInvDesktop() {
       ? btn(ico('sync') + 'Actualizar radar', 'data-act="market-radar"', 'primary')
       : btn(ico('plus') + 'Operación', 'data-act="add-op"', 'primary');
   const acts = refreshBtn + primaryAct;
-
-  const stressLiqHits = ders.filter(d => {
-    if (!d.liq || !d.mark) return false;
-    const newMark = d.mark * (1 + marketShock / 100);
-    return d.side === 'long' ? newMark <= d.liq : newMark >= d.liq;
-  });
-  const riskSpot = sum(list.filter(x => !FIAT.includes(x.asset) && assetCls(x.asset) !== 'stable').map(x => x.eur));
-  const spotShock = riskSpot * marketShock / 100;
-  const derivShock = sum(ders.map(d => d.notionalEUR * (d.side === 'short' ? -1 : 1) * marketShock / 100));
-  const stressImpact = spotShock + derivShock;
-  const posLbl = ds.count === 1 ? '1 posición' : ds.count + ' posiciones';
 
   let tabBody = '';
   if (invTab === 'plan') {
@@ -671,7 +651,7 @@ function vInvDesktop() {
     const intel = state.market[selectedSymbol];
     tabBody = '<div class="grid"><div class="span7">' + renderRadarPanel(false) + '</div>'
       + '<section class="panel span5"><div class="module-title"><b>Noticias de ' + esc(selectedSymbol) + '</b>' + btn('Cargar noticias', 'data-act="asset-intel" data-id="' + esc(selectedSymbol) + '"', 'ghost small') + '</div>'
-      + (intel?.news?.length ? intel.news.slice(0, 6).map(n => '<a class="account-line" href="' + esc(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') : compactEmpty('Sin noticias cargadas', 'Pulsa «Cargar noticias» para consultar titulares recientes de ' + esc(selectedSymbol) + '.'))
+      + (intel?.news?.length ? intel.news.slice(0, 6).map(n => '<a class="account-line" href="' + safeHref(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') : compactEmpty('Sin noticias cargadas', 'Pulsa «Cargar noticias» para consultar titulares recientes de ' + esc(selectedSymbol) + '.'))
       + '</section></div>';
   } else {
     tabBody = '<div class="grid"><section class="panel span7"><div class="module-title"><b>Posiciones en cartera (' + list.length + ')</b><span class="faint">' + (coverage >= 80 ? 'Coste FIFO ' + nf(coverage, 0) + '% · ' + money(gain, { sign: true, d: 0 }) : 'Coste parcial') + '</span></div>'
@@ -709,38 +689,65 @@ function selfTransferCalloutHTML(m) {
   return '<div class="callout info self-xfer mb-12"><div><b>¿«' + esc(fmtMerchant(c.name)) + '» eres tú?</b><small>' + c.n + (c.n === 1 ? ' transferencia' : ' transferencias') + ' a ese nombre suman ' + money(c.total, { d: 0 }) + ' en gastos. Si es una cuenta tuya (banco, exchange o bróker) es un traspaso: no debe contar como gasto.</small></div>'
     + '<div class="row">' + btn('Sí, soy yo', 'data-act="own-name-yes" data-name="' + esc(c.name) + '"', 'primary small') + btn('No', 'data-act="own-name-no" data-name="' + esc(c.name) + '"', 'ghost small') + '</div></div>';
 }
-// ===== 3. Movimientos (Escritorio) =====
+// ===== 3. Movimientos (compartido + Escritorio) =====
+let movLimit = 40;
 function filtered() {
   const q = filt.q.toLowerCase();
   return state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && (!filt.day || t.date === filt.day) && (!filt.cat || t.cat === filt.cat) && (!filt.acc || t.acc === filt.acc) && (!filt.type || (filt.type === 'out' ? t.amount < 0 && !isInternal(t) : filt.type === 'in' ? t.amount > 0 && !isInternal(t) : isInternal(t))) && (!q || (t.desc + ' ' + (t.note || '')).toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0));
+}
+function buildMovsContext() {
+  const months = calcMemo('txMonths', () => [...new Set(state.tx.map(t => monthKey(t.date)))].sort().reverse());
+  if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
+  const rows = filtered();
+  let inc = 0, exp = 0, intMoved = 0;
+  const byCat = {};
+  for (const t of state.tx) {
+    if (filt.m && monthKey(t.date) !== filt.m) continue;
+    if (isInternal(t)) {
+      if (t.amount < 0) {
+        intMoved -= t.amount;
+        if (filt.type === 'int') { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; }
+      }
+      continue;
+    }
+    if (t.amount > 0 && catById(t.cat).kind === 'income') inc += t.amount;
+    else if (t.amount < 0) { exp -= t.amount; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - t.amount; }
+  }
+  const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
+  const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
+  const catTot = filt.type === 'int' ? intMoved : exp;
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
+  const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
+  const otrosCount = calcMemo('otrosCount', () => state.tx.filter(t => t.cat === 'otros').length);
+  const canReapply = otrosCount > 0 && calcMemo('canReapply', () => state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros'));
+  const dupCount = calcMemo('dupPairs', () => typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0);
+  const bankAccs = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash');
+  return { months, rows, inc, exp, intMoved, heroLbl, heroVal, catTot, cats, maxCat, prevExp, otrosCount, canReapply, dupCount, bankAccs };
+}
+function renderMovsListHTML(rows, isDesktop) {
+  if (!rows.length) return '<div class="empty">Nada con estos filtros.' + (isDesktop ? '<div class="row mt-12 center">' + btn('Quitar filtros', 'data-act="clear-filt"', 'small') + '</div>' : btn('Limpiar', 'data-act="clear-filt"', 'small')) + '</div>';
+  const lim = Math.max(isDesktop ? 100 : 40, movLimit);
+  const slice = rows.slice(0, lim), curY = today().slice(0, 4);
+  const byDay = {}; for (const t of slice) (byDay[t.date] = byDay[t.date] || []).push(t);
+  return Object.entries(byDay).map(([d, ts]) => {
+    const lbl = isDesktop
+      ? fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: d.slice(0, 4) === curY ? undefined : 'numeric' })
+      : fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' });
+    return '<div class="day"><span>' + lbl + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('');
+  }).join('') + (rows.length > lim ? '<div class="row center mt-12">' + btn('Mostrar más (' + (rows.length - lim) + ' restantes)', 'data-act="mov-more"', 'ghost small') + '</div>' : '');
 }
 function vMovsDesktop() {
   if (!state.tx.length) {
     return head('Movimientos', 'Ingresos, gastos, suscripciones y flujo mensual')
       + '<div class="panel"><div class="empty"><b>Aún no hay movimientos</b>Importa el extracto de tu banco o conecta Open Banking.<div class="row mt-12 center">' + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'primary') + btn(ico('link') + 'Conectar banco', 'data-act="bank-connect"') + '</div></div></div>';
   }
-  const months = [...new Set(state.tx.map(t => monthKey(t.date)))].sort().reverse();
-  if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
-  const rows = filtered(), base = state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && !isInternal(t));
-  const inc = sum(base.filter(t => t.amount > 0 && catById(t.cat).kind === 'income').map(t => t.amount)), exp = -sum(base.filter(t => t.amount < 0).map(t => t.amount));
-  const intMoved = sum(state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0).map(t => -t.amount));
-  const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
-  const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
-  const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
-  const byCat = {}; for (const t of base) if (t.amount < 0) byCat[t.cat] = (byCat[t.cat] || 0) - t.amount;
-  // Con «Internos» el desglose muestra los traspasos (Inversión / Entre tus cuentas), no los gastos
-  if (filt.type === 'int') { for (const k of Object.keys(byCat)) delete byCat[k]; for (const t of state.tx) if ((!filt.m || monthKey(t.date) === filt.m) && isInternal(t) && t.amount < 0) { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; } }
-  const catTot = filt.type === 'int' ? intMoved : exp;
-  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
-  const byDay = {}; for (const t of rows.slice(0, 500)) (byDay[t.date] = byDay[t.date] || []).push(t);
+  const { months, rows, inc, exp, heroLbl, heroVal, catTot, cats, maxCat, prevExp, otrosCount, canReapply, dupCount, bankAccs } = buildMovsContext();
   const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
   const tseg = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']];
-  const recs = recurring().slice(0, 5), otrosCount = state.tx.filter(t => t.cat === 'otros').length;
-  const canReapply = otrosCount > 0 && state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros');
+  const recs = recurring().slice(0, 5);
   const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
-    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + filt.day + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
-  const dupCount = typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0;
+    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + esc(filt.day) + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
   const dupBanner = dupCount ? '<div class="callout warn mb-12"><span><b>' + dupCount + (dupCount === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar ahora', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 
   return head('Movimientos', 'Actividad de ' + mName,
@@ -761,12 +768,12 @@ function vMovsDesktop() {
     + (cats.length ? cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">' + (filt.type === 'int' ? 'Sin traspasos entre tus cuentas.' : 'Sin gastos.') + '</p>')
     + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
     + '<section class="panel span12"><div class="mov-filter-bar"><div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio, persona, concepto…" aria-label="Buscar"></div>'
-    + (state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mov-acc-sel"><option value="">Todas las cuentas</option>' + state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').map(a => '<option value="' + a.id + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
+    + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mov-acc-sel"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
     + '<div class="seg">' + tseg.map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
     + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>'
     + (activeBadges ? '<div class="row mb-12">' + activeBadges + '</div>' : '')
     + dupBanner
-    + (rows.length ? Object.entries(byDay).map(([d, ts]) => '<div class="day"><span>' + fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: d.slice(0, 4) === today().slice(0, 4) ? undefined : 'numeric' }) + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('')).join('') + (rows.length > 500 ? '<p class="note trunc-note">Mostrando 500 de ' + rows.length + ' movimientos. Filtra por mes o búsqueda para acotar.</p>' : '') : '<div class="empty">Nada con estos filtros.<div class="row mt-12 center">' + btn('Quitar filtros', 'data-act="clear-filt"', 'small') + '</div></div>')
+    + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div>'
     + '</section></div>';
 }
 
@@ -840,7 +847,7 @@ function vGoalsDesktop() {
     + '<div class="grid">'
     + '<section class="panel span6"><div class="module-title"><b>Bolsillos de ahorro</b></div>' + (state.goals.length ? state.goals.map(goalRow).join('') : compactEmpty('Sin bolsillos creados', 'Separa dinero para un objetivo o colchón de emergencia.'))
     + '<div class="module-title mt-20"><b>Alertas de precio en directo</b>' + btn('+ Nueva', 'data-act="add-price-alert"', 'ghost small') + '</div>'
-    + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + pa.id + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + pa.id + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')
+    + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + esc(pa.id) + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + esc(pa.id) + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')
     + '</section>'
     + '<section class="panel span6"><div class="module-title"><b>Presupuestos de ' + monthLong(m).split(' ')[0] + '</b><span class="faint">Media 3 meses</span></div><div class="list">'
     + (() => {
@@ -877,7 +884,7 @@ function vTax() {
     + '<div class="mt-16"><div class="label mt-0">Modelo 721 (cripto extranjero)</div>' + (m721 && m721.year === year ? ('<p class="m-0">Saldo a 31/12 en exchanges extranjeros: <b>' + money(m721.total, { d: 0 }) + '</b>. ' + (m721.total > 50000 ? '<span class="tag err">Supera 50.000 €</span>' : '<span class="tag ok">No supera 50.000 €</span>') + '</p>') : btn('Comprobar 721', 'data-act="tax-721"', 'small')) + '</div></section>'
     + '<section class="panel span12"><h2>Por moneda</h2>' + (coins.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>Moneda</th><th>Contraprestación</th><th class="r">Ventas</th><th class="r">Transmisión</th><th class="r">Adquisición</th><th class="r">Resultado</th></tr></thead><tbody>' + coins.map(c => '<tr><td><b>' + esc(c.asset) + '</b></td><td>' + (c.contra === 'fiat' ? 'Fiat' : 'Otra cripto') + '</td><td class="r">' + c.n + '</td><td class="r">' + money(c.proceeds) + '</td><td class="r">' + money(c.cost) + '</td><td class="r ' + cls(c.gain) + '"><b>' + money(c.gain, { sign: true }) + '</b></td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">Sin ventas ni permutas en ' + year + '.</p>')
     + (s.disp.length ? '<details class="mt-12"><summary>Ver cada operación (' + s.disp.length + ')</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Moneda</th><th class="r">Cantidad</th><th class="r">Transmisión</th><th class="r">Adquisición</th><th class="r">Resultado</th></tr></thead><tbody>' + s.disp.map(d => '<tr><td class="num">' + d.t.slice(0, 10) + '</td><td>' + esc(d.asset) + (d.missing ? ' <span class="tag warn">sin coste</span>' : '') + '</td><td class="r">' + nf(d.qty, 8, 0) + '</td><td class="r">' + nf(d.proceeds) + '</td><td class="r">' + nf(d.cost) + '</td><td class="r ' + cls(d.gain) + '">' + nf(d.gain) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') + '</section>'
-    + '<section class="panel span12"><h2>Completar datos (' + gaps.length + ')</h2>' + (gaps.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Detalle</th><th>Moneda</th><th class="r">Cantidad</th><th class="r">Coste en €</th></tr></thead><tbody>' + gaps.slice(0, 100).map(g => '<tr><td class="num">' + g.t.slice(0, 10) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + g.id + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No falta ningún dato de compra.</p>') + '</section></div>';
+    + '<section class="panel span12"><h2>Completar datos (' + gaps.length + ')</h2>' + (gaps.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Detalle</th><th>Moneda</th><th class="r">Cantidad</th><th class="r">Coste en €</th></tr></thead><tbody>' + gaps.slice(0, 100).map(g => '<tr><td class="num">' + esc(g.t.slice(0, 10)) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + esc(g.id) + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No falta ningún dato de compra.</p>') + '</section></div>';
 }
 
 // ===== 7. Copiloto Studio (Escritorio) =====
@@ -888,7 +895,7 @@ function vCopilotDesktop() {
     + '<div class="ai-studio"><aside class="ai-sidebar">'
     + '<div class="ai-prov-line"><span class="dot ' + (state.settings.worker && state.settings.aiProvider !== 'local' ? 'ok' : '') + '"></span><span>' + esc(prov) + '</span></div>'
     + '<div class="label mt-8">Conversaciones</div>'
-    + state.aiChats.slice(0, 8).map(c => '<button type="button" class="ai-thread" data-chat-id="' + c.id + '" aria-current="' + (c.id === th.id) + '">' + esc(c.title || 'Chat') + '</button>').join('')
+    + state.aiChats.slice(0, 8).map(c => '<button type="button" class="ai-thread" data-chat-id="' + esc(c.id) + '" aria-current="' + (c.id === th.id) + '">' + esc(c.title || 'Chat') + '</button>').join('')
     + '<div class="label">Análisis rápidos</div>'
     + presetBtn('brief', 'Posición hoy') + presetBtn('portfolio', 'Cartera y derivados') + presetBtn('spend', 'Análisis de gasto') + presetBtn('risk', 'Riesgos 30 días')
     + '</aside><section class="ai-chat-main">'
@@ -935,4 +942,3 @@ function vAjustes() {
     + (state.rules.length ? '<div class="label">Reglas aprendidas (' + state.rules.length + ')</div><div class="rules-scroll">' + state.rules.map((r, i) => '<div class="decision-line"><b>' + esc(r.match) + ' → ' + esc(catById(r.cat).name) + '</b><button type="button" data-act="rule-del" data-id="' + i + '">×</button></div>').join('') + '</div>' : '') + '</section>'
     + '</div>';
 }
-function vMasDesktop() { return vAjustes(); }

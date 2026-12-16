@@ -2,7 +2,7 @@
 "use strict";
 
 let filt = { q: '', m: '', cat: '', acc: '', type: '', day: '' };
-let range = '1M', invView = 'resumen', invTab = 'spot', marketShock = -10, lastView = '';
+let range = '1M', invView = 'resumen', invTab = 'spot', marketShock = -10;
 let selectedSymbol = 'BTC', chartMode = 'candles', chartInterval = '1d', movView = 'list', radarTab = 'mine';
 let activeAccId = '', activeChatId = '', flowMonth = '', derivIncludePlan = true, taxBusy = false, taxExtra = 0, m721 = null;
 
@@ -233,11 +233,6 @@ function donut(entries, { id = 'cats', label = 'Gastado', total } = {}) {
   CHARTS[id] = { type: 'donut', entries, total: T, label };
   const segs = entries.map(([k, v, col], i) => { const len = T ? v / T * c : 0, s = '<circle data-seg="' + i + '" cx="82" cy="82" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="12" stroke-linecap="butt" stroke-dasharray="' + Math.max(0, len - 3) + ' ' + c + '" stroke-dashoffset="' + (-off) + '"></circle>'; off += len; return s; }).join('');
   return '<div class="donut" data-chart="' + id + '"><svg viewBox="0 0 164 164"><circle cx="82" cy="82" r="' + r + '" fill="none" stroke="var(--panel2)" stroke-width="12"/>' + segs + '</svg><div class="center"><b class="money num">' + fmtChartMoney(T, 0) + '</b><small>' + esc(label) + '</small></div></div>';
-}
-
-function allocBar(parts) {
-  const e = Object.entries(parts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  return '<div class="legend">' + e.map(([k, v]) => '<span><i style="background:var(' + CLASS_COLOR[k] + ')"></i>' + CLASS_NAMES[k] + ' <b>' + money(v, { d: 0 }) + '</b></span>').join('') + '</div>';
 }
 
 function bindCharts(root = document) {

@@ -63,3 +63,12 @@ Mejorar la app real sin perder datos ni degradar privacidad, claridad o fiabilid
 - HTTP 403 explica cómo corregir `ALLOWED_ORIGIN`.
 - Worker w6, Gemini local/real, radar, noticias y análisis técnico.
 - Pantallas con y sin inversiones; claro/oscuro; 360–1920 px.
+
+## Normas permanentes de rendimiento, ligereza y presupuesto de código
+Todo cambio futuro de diseño o funciones debe cumplir estos estándares verificables:
+1. **Latencia táctil y renderizado**: acciones inmediatas de interfaz (`theme`, `hide`, apertura de drawer/modal, filtros) `< 10 ms` en móvil 4× CPU; nunca invocar `change()` ni `render()` completo cuando basta parchear un atributo/clase o un contenedor puntual (`#mov-list`).
+2. **Caché y formateo**: mantener `_calcCache` persistente entre renders (invalidada solo en `save()` / `invalidateCalcCache()`), `Intl.NumberFormat` cacheado en `nf()` y `fmtDate()` sin instanciar `Date` en el formato corto. Memoizar siempre cualquier cálculo que recorra `state.tx` o `state.snaps`.
+3. **Scroll y GPU móvil**: 0 `backdrop-filter: blur(...)` en cabeceras/barras fijas o sticky (`.topbar`, `.tabs`), 0 `will-change` permanente, 0 lecturas de layout (`getComputedStyle`) en handlers de `touchstart`/`scroll`, y `content-visibility: auto` + paginación incremental (`<= 60` filas iniciales en móvil) en listas largas.
+4. **Arranque y Service Worker**: todos los `<script>` con `defer`, `autoBackup()` diferido fuera del camino crítico, y `sw.js` con Stale-While-Revalidate para activos locales y Network-First con timeout (`<= 2 s`) para navegación.
+5. **Seguridad y CSP estricta**: mantener `<meta http-equiv="Content-Security-Policy">` con `script-src 'self'` (+ hash del tema) sin `onclick=` inline ni `'unsafe-eval'`; validar `https://` en URLs de Worker/respaldo/enlaces externos (`safeHref`, `isSafeWorkerUrl`), cabeceras de seguridad y rate limiting en `worker.js` y `finanzas-proxy`.
+6. **Presupuesto de código**: no reintroducir capas CSS sobrescritas ni selectores/nodos muertos; mantener `css/app.css <= 82 KB` y el frontend total (`index.html` + `css/` + `js/` + `sw.js`) `<= 600 KB`, podando lo que quede en desuso al reemplazar funciones o vistas.
