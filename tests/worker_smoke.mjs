@@ -590,4 +590,59 @@ try {
   globalThis.fetch = origFetch;
 }
 
+// Copias: subidas seguidas = 1 sola escritura; si la copia encoge mucho, se guarda la anterior
+{
+  const id2 = 'b'.repeat(32), up = (updated, baseUpdated, data) => call('/sync/' + id2, { method: 'PUT', body: JSON.stringify({ updated, baseUpdated, device: 'pc', data }) });
+  await up(1, 0, 'x'.repeat(1000)); await up(2, 1, 'x'.repeat(1000));
+  let writes = 0; const put = CAUDAL.put; CAUDAL.put = async (...a) => { writes++; return put(...a); };
+  await up(3, 2, 'x'.repeat(1010)); assert.equal(writes, 1);
+  await up(4, 3, 'x'.repeat(100)); assert.equal(writes, 4);
+  CAUDAL.put = put;
+  assert.equal((await (await call('/backups/' + id2)).json()).items[0].updated, 3);
+}
+
+// Avisos con la app cerrada: suscripción, cifrado RFC 8291, firma VAPID y tarea programada
+try {
+  const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = crypto.randomBytes(16);
+  const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+  const post = (p, b) => call(p, { method: 'POST', body: JSON.stringify(b) });
+  const { key } = await (await call('/push/key')).json(); assert.equal(Buffer.from(key, 'base64url').length, 65);
+  assert.equal((await (await call('/push/key')).json()).key, key);
+  r = await call('/push/key', { token: 'incorrecto' }); assert.equal(r.status, 401);
+  r = await post('/push', { device: 'dev_1', sub: { ...sub, endpoint: 'https://malo.example/x' } }); assert.equal(r.status, 400);
+  const plan = { low: 100, alerts: [{ id: 'a1', sym: 'BTC', dir: 'above', target: 50000, yahoo: '' }, { id: 'a2', sym: 'BTC', dir: 'below', target: 10, yahoo: '' }], derivs: [{ id: 'd1', name: 'BTC/USDC', sym: 'BTC', side: 'long', liq: 60000, eur: false }], banks: [], charges: [{ id: 'Netflix|2026-11-03', name: 'Netflix', date: '2026-11-03' }] };
+  j = await (await post('/push', { device: 'dev_1', plan, sub })).json(); assert.equal(j.active, true);
+  j = await (await post('/push', { device: 'dev_2', plan })).json(); assert.equal(j.active, false);
+  assert.equal((await CAUDAL.get('push:data')).includes('Netflix'), false);
+  assert.equal((await post('/push/test', { device: 'dev_2' })).status, 404);
+  const got = []; let status = 201;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://fcm.googleapis.com')) {
+      const [, jwt, k] = init.headers.Authorization.match(/^vapid t=([^,]+), k=(.+)$/), [h, p, s] = jwt.split('.'), raw = Buffer.from(k, 'base64url');
+      const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') }, format: 'jwk' });
+      assert.equal(crypto.verify('SHA256', Buffer.from(h + '.' + p), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url')), true);
+      const claims = JSON.parse(Buffer.from(p, 'base64url')); assert.equal(claims.aud, 'https://fcm.googleapis.com'); assert.equal(claims.sub, env.ALLOWED_ORIGIN);
+      const b = Buffer.from(init.body), salt = b.subarray(0, 16), as = b.subarray(21, 86), ct = b.subarray(86);
+      const hk = (sa, ikm, info, n) => Buffer.from(crypto.hkdfSync('sha256', ikm, sa, info, n));
+      const ikm = hk(auth, ua.computeSecret(as), Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32);
+      const d = crypto.createDecipheriv('aes-128-gcm', hk(salt, ikm, 'Content-Encoding: aes128gcm\0', 16), hk(salt, ikm, 'Content-Encoding: nonce\0', 12));
+      d.setAuthTag(ct.subarray(-16)); const pt = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]); assert.equal(pt.at(-1), 2);
+      got.push(JSON.parse(pt.subarray(0, -1))); return new Response(null, { status });
+    }
+    if (/EUR/.test(u) && !/BTC/.test(u)) return new Response(JSON.stringify({ price: '1' }), { status: 200 });
+    if (/BTC/.test(u)) return new Response(JSON.stringify({ lastPrice: '65000', priceChangePercent: '1' }), { status: 200 });
+    return new Response('{}', { status: 500 });
+  };
+  assert.equal((await post('/push/test', { device: 'dev_1' })).status, 200); assert.equal(got.length, 1); got.length = 0;
+  const cron = async iso => { const w = []; await worker.scheduled({ scheduledTime: Date.parse(iso) }, env, { waitUntil: p => w.push(p) }); await Promise.all(w); };
+  await cron('2026-11-02T07:00:00Z'); // 8:00 en Madrid: aún sin cargos
+  assert.deepEqual(got.map(x => x.tag.split('|')[0]).sort(), ['liq', 'pa']); got.length = 0;
+  await cron('2026-11-02T07:10:00Z'); assert.equal(got.length, 0); // no se repiten
+  await cron('2026-11-02T08:00:00Z'); assert.equal(got.length, 1); assert.match(got[0].title, /mañana: Netflix/); got.length = 0;
+  status = 410; await cron('2026-11-03T07:00:00Z'); status = 201; got.length = 0; // suscripción caducada: se borra sola
+  await cron('2026-11-03T09:00:00Z'); assert.equal(got.length, 0);
+  j = await (await post('/push', { device: 'dev_1', plan })).json(); assert.equal(j.active, false);
+} finally { globalThis.fetch = origFetch; }
+
 console.log('Worker smoke: TODO OK');

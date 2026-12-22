@@ -1149,12 +1149,18 @@ async function vaultKey(env) {
   return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
-async function writeVault(env, obj) {
+async function sealPut(env, key, obj) {
   const k = await vaultKey(env);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, enc.encode(JSON.stringify(obj || {})));
-  await env.CAUDAL.put('vault:credentials', JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) }));
+  await env.CAUDAL.put(key, JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) }));
 }
+async function sealGet(env, key) {
+  const s = await env.CAUDAL.get(key, 'json'); if (!s) return null;
+  try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv) }, await vaultKey(env), unb64(s.ct)))); }
+  catch (e) { return null; } // TOKEN cambiado: se empieza de cero
+}
+const writeVault = (env, obj) => sealPut(env, 'vault:credentials', obj);
 
 async function readVault(env) {
   if (!env.CAUDAL) return { data: {}, locked: false };
@@ -1200,7 +1206,103 @@ function credentialSources(rawEnv, effEnv) {
   }));
 }
 
+// ---------- Avisos con la app cerrada (Web Push RFC 8291 + VAPID, tarea programada cada 10 min) ----------
+const PUSH_HOSTS = /^(?:fcm\.googleapis\.com|(?:[\w-]+\.)*push\.services\.mozilla\.com|(?:[\w-]+\.)*push\.apple\.com|(?:[\w-]+\.)*notify\.windows\.com)$/;
+const unb64u = s => unb64(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function vapidKeys(env) {
+  let v = await sealGet(env, 'push:vapid');
+  if (!v?.jwk) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    v = { jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) };
+    await sealPut(env, 'push:vapid', v);
+  }
+  return v;
+}
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
+}
+async function sendPush(env, sub, msg) {
+  const v = await vapidKeys(env), ua = unb64u(sub.keys.p256dh), ec = { name: 'ECDH', namedCurve: 'P-256' };
+  const kp = await crypto.subtle.generateKey(ec, true, ['deriveBits']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', ua, ec, false, []) }, kp.privateKey, 256));
+  const ikm = await hkdf(unb64u(sub.keys.auth), shared, cat(enc.encode('WebPush: info\0'), ua, pub), 32), salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12) }, key, cat(enc.encode(JSON.stringify(msg)), [2])));
+  const part = o => b64u(enc.encode(JSON.stringify(o))), who = parseAllowedOrigins(env)[0] || 'https://localhost';
+  const head = part({ typ: 'JWT', alg: 'ES256' }) + '.' + part({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: who });
+  const sk = await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const jwt = head + '.' + b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, sk, enc.encode(head)));
+  const r = await fetch(sub.endpoint, { method: 'POST', body: cat(salt, [0, 0, 16, 0, 65], pub, ct), headers: { Authorization: 'vapid t=' + jwt + ', k=' + v.pub, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '43200', Urgency: 'high' }, signal: AbortSignal.timeout(10000) });
+  return r.status;
+}
+async function pushTo(env, data, ids, msg) {
+  let ok = 0; const dead = [];
+  await Promise.all(ids.map(async id => { try { const st = await sendPush(env, data.devices[id], msg); if (st < 300) ok++; else if (st === 404 || st === 410) dead.push(id); } catch (e) { } }));
+  if (dead.length) { const cur = await sealGet(env, 'push:data'); if (cur) { for (const id of dead) { delete cur.devices[id]; delete data.devices[id]; } await sealPut(env, 'push:data', cur); } }
+  return ok;
+}
+async function pushSave(env, b) {
+  const dev = String(b.device || ''); if (!/^[\w-]{4,60}$/.test(dev)) return { error: 'Dispositivo no válido' };
+  const data = await sealGet(env, 'push:data') || { devices: {}, plan: {} };
+  if (b.remove) delete data.devices[dev];
+  if (b.sub) {
+    let u = null; try { u = new URL(b.sub.endpoint); } catch (e) { }
+    if (!u || u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname) || !b.sub.keys?.p256dh || !b.sub.keys?.auth) return { error: 'Suscripción no válida' };
+    if (!data.devices[dev] && Object.keys(data.devices).length >= 10) return { error: 'Demasiados dispositivos con avisos' };
+    data.devices[dev] = { endpoint: b.sub.endpoint, keys: { p256dh: String(b.sub.keys.p256dh), auth: String(b.sub.keys.auth) } };
+  }
+  if (b.plan && typeof b.plan === 'object') data.plan = b.plan;
+  const n = Object.keys(data.devices).length; if (!n) data.plan = {};
+  await sealPut(env, 'push:data', data);
+  return { ok: true, active: !!data.devices[dev] };
+}
+async function runPushChecks(env0, now = Date.now()) {
+  if (!env0.CAUDAL || !env0.TOKEN) return 0;
+  const data = await sealGet(env0, 'push:data'); if (!data || !Object.keys(data.devices || {}).length) return 0;
+  const env = await withVault(env0), p = data.plan || {}, arr = k => Array.isArray(p[k]) ? p[k].slice(0, 30) : [];
+  const [day, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(now).split(' '), hour = +time.slice(0, 2);
+  const tomorrow = new Date(Date.parse(day + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  const fired = await sealGet(env0, 'push:fired') || {}, out = [], n = (x, d) => Number(x).toLocaleString('es-ES', { maximumFractionDigits: d ?? (Math.abs(x) < 1 ? 4 : 2) });
+  let touched = false;
+  const add = (k, title, body, view) => { if (!fired[k] && !out.some(o => o.k === k)) out.push({ k, title, body, view }); };
+  const al = arr('alerts').filter(a => !fired['pa|' + a.id + '|' + day]), dv = arr('derivs').filter(d => !fired['liq|' + d.id + '|2|' + day]);
+  if (al.length || dv.length) {
+    const cr = [...new Set([...al.filter(a => !a.yahoo), ...dv].map(x => x.sym))].join(','), ya = [...new Set(al.filter(a => a.yahoo).map(a => a.yahoo))].join(',');
+    const px = await prices(new URL('https://x/?crypto=' + encodeURIComponent(cr) + '&yahoo=' + encodeURIComponent(ya))).catch(() => ({ crypto: {}, yahoo: {} })), fx = +px.eurusd || 0;
+    for (const a of al) {
+      const y = a.yahoo ? px.yahoo[a.yahoo] : null, usd = a.yahoo ? (y?.cur === 'USD' ? y.price : 0) : px.crypto[a.sym]?.usd;
+      const eur = y?.cur === 'EUR' ? y.price : usd && fx ? usd / fx : 0;
+      if (eur && +a.target && (a.dir === 'above' ? eur >= +a.target : eur <= +a.target)) add('pa|' + a.id + '|' + day, a.sym + ' ha llegado a tu precio', 'Ahora ' + n(eur) + ' €. Tu aviso: ' + (a.dir === 'above' ? 'por encima de ' : 'por debajo de ') + n(a.target) + ' €.', 'objetivos');
+    }
+    for (const d of dv) {
+      const usd = px.crypto[d.sym]?.usd, mk = d.eur ? (fx ? usd / fx : 0) : usd; if (!mk || !+d.liq) continue;
+      const dist = (d.side === 'short' ? d.liq - mk : mk - d.liq) / mk * 100, lvl = dist < 8 ? 2 : dist < 15 ? 1 : 0;
+      if (lvl) add('liq|' + d.id + '|' + lvl + '|' + day, d.name + (dist <= 0 ? ': precio en zona de liquidación' : ': a ' + n(dist, 1) + ' % de liquidación'), 'Calculado con la posición que había la última vez que abriste la app.', 'inversiones');
+    }
+  }
+  if (hour >= 9) {
+    for (const c of arr('charges')) if (c.date === tomorrow || c.date === day) add('chg|' + c.id, 'Cargo previsto ' + (c.date === day ? 'hoy' : 'mañana') + ': ' + c.name, 'Estimado a partir de tus cargos anteriores.', 'movimientos');
+    // Bancos: una sola consulta al día (el acceso sin el usuario delante está limitado por PSD2)
+    if (arr('banks').length && !fired['bank|' + day] && env.ENABLE_BANKING_APP_ID) {
+      fired['bank|' + day] = now; touched = true;
+      for (const b of arr('banks').slice(0, 5)) try {
+        const v = parseEbBalanceAmount(pickEnableBankingBalance((await ebReq(env, '/accounts/' + encodeURIComponent(b.uid) + '/balances')).balances || []));
+        if (v != null && v < (+p.low || 0)) add('low|' + b.id + '|' + day, b.name + ': saldo bajo', 'Está por debajo de tu aviso de ' + n(p.low, 0) + ' €.', 'cuentas');
+      } catch (e) { }
+    }
+  }
+  if (!out.length && !touched) return 0;
+  let sent = 0;
+  for (const o of out) if (await pushTo(env0, data, Object.keys(data.devices), { title: o.title, body: o.body, view: o.view, tag: o.k })) { fired[o.k] = now; sent++; }
+  for (const k of Object.keys(fired)) if (now - fired[k] > 4 * 864e5) delete fired[k];
+  await sealPut(env0, 'push:fired', fired);
+  return sent;
+}
+
 export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(runPushChecks(env, ev.scheduledTime || Date.now())); },
   async fetch(req, env) {
     const origin = (req.headers.get('Origin') || '').replace(/\/$/, ''), allowedList = parseAllowedOrigins(env);
     const originAllowed = isOriginAllowed(origin, allowedList);
@@ -1232,7 +1334,7 @@ export default {
         return respond({
           ok: true, version: W_VERSION, kv: !!effEnv.CAUDAL, originProtected: allowedList.length > 0, ai: aiProviders(effEnv),
           rollingBackups: !!effEnv.CAUDAL, openBanking: !!(effEnv.ENABLE_BANKING_APP_ID && effEnv.ENABLE_BANKING_PRIVATE_KEY),
-          onchain: true, ohlcv: true, vaultLocked: !!effEnv.__vaultLocked, mirrors,
+          onchain: true, ohlcv: true, push: true, vaultLocked: !!effEnv.__vaultLocked, mirrors,
           credentialSources: credentialSources(env, effEnv),
           exchanges: Object.fromEntries(Object.entries(EXCHANGES).map(([k, x]) => [k, x.keys.every(n => effEnv[n])]))
         });
@@ -1265,7 +1367,7 @@ export default {
         return respond({
           ok: true, version: W_VERSION, kv: !!merged.CAUDAL, originProtected: allowedList.length > 0, ai: aiProviders(merged),
           rollingBackups: !!merged.CAUDAL, openBanking: !!(merged.ENABLE_BANKING_APP_ID && merged.ENABLE_BANKING_PRIVATE_KEY),
-          onchain: true, ohlcv: true, vaultLocked: !!merged.__vaultLocked, mirrors,
+          onchain: true, ohlcv: true, push: true, vaultLocked: !!merged.__vaultLocked, mirrors,
           credentialSources: credentialSources(env, merged),
           exchanges: Object.fromEntries(Object.entries(EXCHANGES).map(([k, x]) => [k, x.keys.every(n => merged[n])]))
         });
@@ -1275,6 +1377,16 @@ export default {
         const exchanges = {}, errors = {};
         await Promise.all(Object.entries(EXCHANGES).filter(([, x]) => x.keys.every(n => effEnv[n])).map(async ([k, x]) => { try { exchanges[k] = await x.fn(effEnv); } catch (e) { errors[k] = e.message; } }));
         return respond({ exchanges, errors, ts: Date.now() });
+      }
+      if (url.pathname === '/push/key' || url.pathname === '/push' || url.pathname === '/push/test') {
+        if (!env.CAUDAL) return respond({ error: 'Falta CAUDAL' }, 500);
+        if (url.pathname === '/push/key') return respond({ key: (await vapidKeys(env)).pub });
+        if (req.method !== 'POST') return respond({ error: 'Método no permitido' }, 405);
+        const b = await readBoundedJSON(req, 64 * 1024);
+        if (url.pathname === '/push') { const r = await pushSave(env, b); return respond(r, r.error ? 400 : 200); }
+        const data = await sealGet(env, 'push:data'), dev = String(b.device || '');
+        if (!data || !Object.hasOwn(data.devices || {}, dev)) return respond({ error: 'Este dispositivo no tiene los avisos activados.' }, 404);
+        return await pushTo(env, data, [dev], { title: 'Avisos activados', body: 'Así te llegarán los avisos de Finanzas.', view: 'ajustes', tag: 'prueba' }) ? respond({ ok: true }) : respond({ error: 'El servicio de avisos del navegador no ha aceptado el envío.' }, 502);
       }
       if (url.pathname === '/history') return respond(await exchangeHistory(await getEffEnv(), url.searchParams.get('exchange') || ''));
       if (url.pathname === '/prices') return respond(await prices(url));
@@ -1396,8 +1508,12 @@ export default {
           const previousRaw = await env.CAUDAL.get(key); let previous = null; try { previous = previousRaw && JSON.parse(previousRaw); } catch (e) { }
           if (previous && o.baseUpdated != null && +o.baseUpdated !== +previous.updated) return respond({ error: 'Conflicto de sincronización: hay una versión más nueva.', currentUpdated: previous.updated, current: previous }, 409);
           if (previousRaw && previous && previous.updated) {
-            const bkey = 'backup:' + m[1] + ':' + previous.updated; await env.CAUDAL.put(bkey, previousRaw, { expirationTtl: 2592000 });
-            const ikey = 'backup-index:' + m[1], old = await env.CAUDAL.get(ikey, 'json') || []; const idx = [{ updated: previous.updated, device: previous.device || '', saved: Date.now() }, ...old.filter(x => x.updated !== previous.updated)].slice(0, 10); await env.CAUDAL.put(ikey, JSON.stringify(idx));
+            // Copia de la versión anterior como mucho cada 6 h, o siempre que la nueva encoja mucho (posible borrado): así casi todas las subidas son 1 sola escritura
+            const ikey = 'backup-index:' + m[1], old = await env.CAUDAL.get(ikey, 'json') || [];
+            if (Date.now() - (old[0]?.saved || 0) > 6 * 3600e3 || body.length < previousRaw.length * 0.8) {
+              await env.CAUDAL.put('backup:' + m[1] + ':' + previous.updated, previousRaw, { expirationTtl: 2592000 });
+              await env.CAUDAL.put(ikey, JSON.stringify([{ updated: previous.updated, device: previous.device || '', saved: Date.now() }, ...old.filter(x => x.updated !== previous.updated)].slice(0, 10)));
+            }
           }
           await env.CAUDAL.put(key, body); return respond({ ok: true, updated: o.updated });
         }

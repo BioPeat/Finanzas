@@ -1,6 +1,6 @@
 # CONTEXTO · Finanzas
 
-**Versión actual: v12** · revisión 29 · Worker **w6**
+**Versión actual: v12** · revisión 30 · Worker **w6**
 
 ## Qué es
 PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binance, OKX, Bybit), brókeres, wallets on-chain, derivados en vivo, flujo mensual, fiscalidad española y Copiloto IA (Gemini). Se publica en GitHub Pages con un Cloudflare Worker gratuito (`w6`).
@@ -22,10 +22,16 @@ PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binan
 - **On-chain**: consulta gratuita de BTC (`mempool.space`), Ethereum, Arbitrum, Base, Polygon y Solana.
 - **IA**: Copiloto conversacional multi-turno (Gemini / OpenAI / Anthropic / Local sin clave), autocategorización de comercios desconocidos y lectura de extractos/capturas.
 
+## Avisos con la app cerrada
+- Se activan por dispositivo en Ajustes (`setPush`). `pushPlan()` sube al Worker lo mínimo para comprobarlos; se guarda cifrado en KV (`push:data`, `push:fired`, `push:vapid`).
+- `scheduled()` del Worker cada 10 min (`*/10 * * * *`): precio, liquidación (<15 % y <8 %), saldo bajo (una consulta diaria al banco) y cargos previstos. Usa las posiciones de la última apertura de la app.
+- Rutas: `/push/key`, `/push`, `/push/test` (también permitidas en `finanzas-proxy`).
+- Copias en la nube: como mucho una cada 6 h, o siempre que la nueva encoja más de un 20 %.
+
 ## Archivos
 - `index.html` + `css/app.css` + `js/*.js`: aplicación modular completa.
 - `worker.js`: Worker `w6`.
-- `sw.js`: caché `finanzas-v12-22` (network-first con respaldo sin conexión).
+- `sw.js`: caché `finanzas-v12-30` (network-first con respaldo sin conexión), recepción de archivos compartidos (`/share` → `#compartido`) y avisos push.
 - `tests/smoke.py`: batería integral en navegador.
 - `tests/worker_smoke.mjs`: pruebas de rutas, CORS, TOKEN y KV del Worker `w6`.
 - `tools/`: generación de mapa y sincronización de versión.

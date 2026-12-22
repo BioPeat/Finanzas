@@ -217,10 +217,14 @@ function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
   for (const group of byGroup.values()) {
     if (group.length < 2) continue;
     group.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    // Ordenado por fecha: pasados 4 días solo puede coincidir un mismo extId, así que se corta ahí (evita comparar todos con todos)
+    const days = group.map(t => Date.parse(String(t.date || '').slice(0, 10) + 'T12:00:00Z') / 864e5), exts = new Map();
+    for (const t of group) if (t.extId) exts.set(t.extId, (exts.get(t.extId) || 0) + 1);
     for (let i = 0; i < group.length; i++) {
       const a = group[i];
       if (used.has(a.id)) continue;
       for (let j = i + 1; j < group.length; j++) {
+        if (days[j] - days[i] > 4.5 && !(exts.get(a.extId) > 1)) break;
         const b = group[j];
         if (used.has(b.id)) continue;
         if (txIsLikelySettlementDup(a, b)) {

@@ -13,7 +13,7 @@ async def main():
     async def worker(route):
         r=route.request;p=r.url.split('worker.test',1)[1]
         if r.headers.get('x-caudal-token')!='TOKEN-PRUEBA':return await route.fulfill(status=401,json={'error':'Código incorrecto'})
-        if p.startswith('/ping'):return await route.fulfill(json={'ok':True,'version':'w5','kv':True,'originProtected':True,'ai':{'gemini':True},'exchanges':{'binance':True,'kraken':True,'kucoin':False,'okx':False,'bybit':False}})
+        if p.startswith('/ping'):return await route.fulfill(json={'ok':True,'version':'w6','kv':True,'originProtected':True,'ai':{'gemini':True},'exchanges':{'binance':True,'kraken':True,'kucoin':False,'okx':False,'bybit':False}})
         if p.startswith('/balances'):return await route.fulfill(json={'exchanges':{'binance':{'assets':{'BTC':.05,'ETH':1,'USDT':200,'EUR':30},'positions':[{'symbol':'BTCUSDT','amt':.01,'entry':60000,'mark':65000,'pnl':50,'lev':5,'liq':50000}]}},'errors':{}})
         if p.startswith('/prices'):return await route.fulfill(json={'eurusd':1.08,'crypto':{'BTC':{'usd':65000,'chg':2.1},'ETH':{'usd':3000,'chg':-1.0},'USDT':{'usd':1,'chg':0},'SOL':{'usd':150,'chg':9},'BNB':{'usd':600,'chg':.3}},'yahoo':{'VWCE.DE':{'price':120,'cur':'EUR','chg':.5}}})
         if p.startswith('/hist'):
@@ -45,7 +45,7 @@ async def main():
         await pg.set_viewport_size({'width':390,'height':844});await pg.evaluate("state.settings.theme='dark';save(false);go('resumen')");await pg.wait_for_timeout(300);await pg.screenshot(path=str(OUT/'04_MOVIL_OSCURO_POSICION.png'),full_page=True)
         await pg.evaluate("state.settings.theme='light';save(false);render()");await pg.wait_for_timeout(250);await pg.screenshot(path=str(OUT/'05_MOVIL_CLARO_POSICION.png'),full_page=True)
         await pg.evaluate("go('inversiones');invView='resumen';render()");await pg.wait_for_timeout(250);await pg.screenshot(path=str(OUT/'06_MOVIL_CLARO_MERCADOS.png'),full_page=True)
-        await pg.evaluate("invView='explorar';render()");await pg.wait_for_timeout(250);await pg.screenshot(path=str(OUT/'07_MOVIL_CLARO_EXPLORAR.png'),full_page=True)
+        await pg.evaluate("invView='activos';render()");await pg.wait_for_timeout(250);await pg.screenshot(path=str(OUT/'07_MOVIL_CLARO_CARTERA.png'),full_page=True)
         await browser.close()
     print('Capturas creadas en',OUT)
 asyncio.run(main())

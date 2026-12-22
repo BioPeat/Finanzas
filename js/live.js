@@ -79,6 +79,10 @@ function flushLiveDOM() {
       const nwHtml = moneyBig(netWorth().total);
       for (const el of nwEls) el.innerHTML = nwHtml;
     }
+    // Saldos por cuenta y por activo: mismos importes en la barra lateral, las tarjetas y la cartera
+    const put = (sel, fn) => { for (const el of document.querySelectorAll(sel)) { const h = fn(el.dataset); if (h !== el.innerHTML) el.innerHTML = h; } };
+    put('[data-live-acc]', d => money(accValue({ id: d.liveAcc }, netWorth().rows), { d: 0 }));
+    put('[data-live-hold]', d => money(sum(netWorth().rows.filter(r => !r.bank && r.asset === d.liveHold).map(r => r.eur)), { d: 0 }));
     if (document.querySelector('[data-live-dpnl]')) {
       for (const d of derivRows()) {
         if (syms.has(d.markSym)) {
@@ -155,7 +159,26 @@ async function priceAt(sym, t) {
   return v;
 }
 
-async function loadOHLCV(sym, interval = chartInterval, force = false, limit = 180) {
+const ohlcvTry = {}; // último intento por gráfico: { ts, limit, p: promesa en curso, fail }
+function loadOHLCV(sym, interval = chartInterval, force = false, limit = 180) {
+  const key = sym + '|' + interval, tr = ohlcvTry[key];
+  if (tr?.p && tr.limit >= limit) return tr.p;
+  const cur = ohlcvTry[key] = { ts: Date.now(), limit, fail: false };
+  cur.p = fetchOHLCV(sym, interval, force, limit).then(r => {
+    cur.p = null; cur.fail = !r?.candles?.length;
+    if (cur.fail && ready && view === 'inversiones') render();
+    return r;
+  });
+  return cur.p;
+}
+const candlesAvailable = sym => !!state.settings.worker || isCryptoish(sym);
+function ensureCandles() {
+  if (view !== 'inversiones' || chartMode !== 'candles' || !candlesAvailable(selectedSymbol) || !document.querySelector('.deck-subbar')) return;
+  const key = selectedSymbol + '|' + chartInterval, tr = ohlcvTry[key];
+  if (state.ohlcv[key]?.candles?.length || (tr && (tr.p || Date.now() - tr.ts < 30e3))) return;
+  loadOHLCV(selectedSymbol, chartInterval);
+}
+async function fetchOHLCV(sym, interval, force, limit) {
   const key = sym + '|' + interval, cached = state.ohlcv[key];
   const ttl = (interval === '15m' || interval === '1h') ? 180e3 : 900e3;
   if (!force && cached && Date.now() - (cached.ts || 0) < ttl && (cached.candles?.length || 0) >= Math.min(limit, 180)) return cached;

@@ -42,7 +42,7 @@ function go(v, f) {
   render();
   window.scrollTo({ top: 0 });
   try { history.replaceState(null, '', '#' + v); } catch (e) { }
-  if (v === 'inversiones' && chartMode === 'candles') loadOHLCV(selectedSymbol, chartInterval);
+  if (v === 'inversiones' && chartMode === 'candles' && candlesAvailable(selectedSymbol)) loadOHLCV(selectedSymbol, chartInterval);
   if (v === 'inversiones' && typeof ensureRadarFresh === 'function') ensureRadarFresh();
   if (!reduce && old !== v && $('main').animate) {
     const oi = CORE_VIEWS.indexOf(old), ni = CORE_VIEWS.indexOf(v);
@@ -78,7 +78,7 @@ function sideAccountsHTML() {
       return '<button type="button" class="side-acc" data-acc="' + a.id + '"' + (cur ? ' aria-current="true"' : '') + '>'
         + '<i class="cat-dot sm k-' + a.kind + (ik ? ' inst-' + ik : '') + '"></i>'
         + '<span class="side-acc-name">' + esc(a.name) + '</span>'
-        + '<span class="side-acc-val">' + money(accValue(a, nw.rows), { d: 0 }) + '</span>'
+        + '<span class="side-acc-val" data-live-acc="' + a.id + '">' + money(accValue(a, nw.rows), { d: 0 }) + '</span>'
         + '</button>';
     }).join('');
 }
@@ -145,6 +145,7 @@ function render() {
     const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vAjustes }[view] || vResumen;
     $('main').innerHTML = f();
     afterRender();
+    schedulePushPlan();
   } finally {
     if (useBatch) endCalcBatch();
   }
@@ -176,12 +177,28 @@ function modal(title, html) {
   $('modal-body').scrollTop = 0;
 }
 
+const sameMerchant = mer => state.tx.filter(x => merchantOf(x.desc) === mer).length;
+const applyAllHTML = (mer, n) => n > 1 ? '<label class="row mt-12"><input type="checkbox" id="tx-all" checked> Aplicar a los ' + n + ' movimientos de «' + esc(mer) + '» y a los futuros</label>' : '';
+const catGridHTML = (cur, attr) => '<div class="catgrid" id="tx-cats">' + CATS.map(c => '<button type="button" class="chip" ' + attr + '="' + c.id + '" aria-pressed="' + (c.id === cur) + '">' + catAvatar(c, 'xs') + esc(c.name) + '</button>').join('') + '</div>';
+function setTxCategory(t, cat, all) {
+  const mer = merchantOf(t.desc); t.cat = cat;
+  if (!all) return;
+  state.rules = state.rules.filter(r => r.match !== mer); state.rules.unshift({ id: 'r:' + mer, match: mer, cat });
+  for (const x of state.tx) if (merchantOf(x.desc) === mer) x.cat = cat;
+}
+// Cambio rápido de categoría (deslizar un movimiento a la izquierda): un toque y listo
+let quickCatId = '';
+function quickCat(id) {
+  const t = state.tx.find(x => x.id === id); if (!t) return;
+  const mer = merchantOf(t.desc); quickCatId = id;
+  modal('Categoría de ' + esc(fmtMerchant(mer)), '<p class="muted m-0 mb-12">' + money(t.amount, { sign: true }) + ' · ' + fmtDate(t.date) + '</p>' + catGridHTML(t.cat, 'data-quick-cat') + applyAllHTML(mer, sameMerchant(mer)));
+}
 function editTx(id) {
   const t = state.tx.find(x => x.id === id); if (!t) return quickAdd();
-  const mer = merchantOf(t.desc), same = state.tx.filter(x => merchantOf(x.desc) === mer).length;
+  const mer = merchantOf(t.desc);
   modal(esc(mer), '<div class="big ' + (t.amount > 0 ? 'up' : '') + ' mb-10">' + money(t.amount, { sign: true }) + '</div><p class="muted m-0">' + fmtDate(t.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + esc(accName(t.acc)) + '</p><p class="faint mt-4 mb-12">' + esc(t.desc) + '</p>'
-    + '<div class="label mt-0">Categoría</div><div class="catgrid" id="tx-cats">' + CATS.map(c => '<button type="button" class="chip" data-pick="' + c.id + '" aria-pressed="' + (c.id === t.cat) + '">' + catAvatar(c, 'xs') + esc(c.name) + '</button>').join('') + '</div><input type="hidden" id="tx-cat" value="' + t.cat + '">'
-    + (same > 1 ? '<label class="row mt-12"><input type="checkbox" id="tx-all" checked> Aplicar a los ' + same + ' movimientos de «' + esc(mer) + '» y a los futuros</label>' : '')
+    + '<div class="label mt-0">Categoría</div>' + catGridHTML(t.cat, 'data-pick') + '<input type="hidden" id="tx-cat" value="' + t.cat + '">'
+    + applyAllHTML(mer, sameMerchant(mer))
     + '<label class="f mt-12">Nota<input type="text" id="tx-note" value="' + esc(t.note || '') + '" placeholder="Opcional"></label>'
     + '<details class="mt-12"><summary>Editar importe, fecha o concepto</summary><div class="form mt-10"><label class="f">Importe (€)<input type="number" step="any" id="tx-amt" value="' + t.amount + '"></label><label class="f">Fecha<input type="date" id="tx-date" value="' + t.date.slice(0, 10) + '"></label><label class="f wide">Concepto<input type="text" id="tx-desc" value="' + esc(t.desc) + '"></label></div></details>'
     + '<div class="row mt-16">' + btn('Guardar', 'data-act="tx-save" data-id="' + t.id + '"', 'primary') + btn('Eliminar', 'data-act="tx-del" data-id="' + t.id + '"', 'danger') + '</div>');
@@ -468,7 +485,7 @@ function gestureStart(e, isTouch = false) {
     return;
   }
   const onTopbar = !!target.closest('.topbar');
-  gesture = { mode: onTopbar ? 'edge' : 'page', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', onTopbar, drawerW: $('mobile-drawer')?.offsetWidth || 320 };
+  gesture = { mode: onTopbar ? 'edge' : 'page', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', onTopbar, row: onTopbar ? null : target.closest('.item[data-tx]'), drawerW: $('mobile-drawer')?.offsetWidth || 320 };
   bindGestureMove();
 }
 function gestureMove(e, isTouch = false) {
@@ -521,6 +538,10 @@ function gestureMove(e, isTouch = false) {
   } else if (gesture.mode === 'page') {
     if (e.cancelable) e.preventDefault();
     gesture.swiped = true;
+    if (gesture.row && dx < 0) {
+      gesture.row.style.transform = 'translateX(' + Math.max(-84, dx * 0.5) + 'px)';
+      showSwipePill('right', 'Categoría'); return;
+    }
     const nextIdx = dx < 0 ? ci + 1 : ci - 1;
     const hasTarget = ci >= 0 && nextIdx >= 0 && nextIdx < CORE_VIEWS.length;
     const damp = hasTarget ? 0.36 : 0.12;
@@ -544,7 +565,9 @@ function gestureEnd(e, isTouch = false) {
   const vx = dx / dt;
   const passPage = g.mode === 'page' && g.locked === 'h' && (Math.abs(dx) > 54 || (Math.abs(dx) > 26 && Math.abs(vx) > 0.32));
   const i = CORE_VIEWS.indexOf(view), n = dx < 0 ? i + 1 : i - 1;
-  const willGo = passPage && i >= 0 && n >= 0 && n < CORE_VIEWS.length;
+  const rowCat = g.row && dx < 0;
+  if (g.row) g.row.style.transform = '';
+  const willGo = passPage && !rowCat && i >= 0 && n >= 0 && n < CORE_VIEWS.length;
   $('main').style.transition = willGo ? '' : 'transform .22s var(--ease)';
   $('main').style.transform = '';
   if (!willGo) setTimeout(() => { if ($('main')) $('main').style.transition = ''; }, 230);
@@ -557,6 +580,8 @@ function gestureEnd(e, isTouch = false) {
   } else if (g.mode === 'sheet') {
     const m = $('modal'); m.classList.remove('dragging'); m.style.transform = '';
     if (dy > 72) m.close();
+  } else if (rowCat) {
+    if (passPage) quickCat(g.row.dataset.tx);
   } else if (willGo) {
     go(CORE_VIEWS[n]);
   }
@@ -714,7 +739,7 @@ async function act(a, el) {
       document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
       updateChromeIcons();
       if (view === 'ajustes') $$('[data-set="theme"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === th)));
-      saveDeferred(false);
+      touchSetting('theme');
       break;
     }
     case 'hide': {
@@ -722,7 +747,7 @@ async function act(a, el) {
       document.body.classList.toggle('hide-amounts', !!state.settings.hide);
       updateChromeIcons();
       if (view === 'ajustes') $$('[data-set="hide"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === String(state.settings.hide))));
-      saveDeferred(false);
+      touchSetting('hide');
       break;
     }
     case 'menu': go('ajustes'); break;
@@ -735,11 +760,10 @@ async function act(a, el) {
       const cat = val('tx-cat'), note = val('tx-note').trim(), newAmt = numv('tx-amt'), newDate = val('tx-date'), newDesc = val('tx-desc').trim();
       const t = state.tx.find(x => x.id === id), mer = merchantOf(t.desc), all = $('tx-all')?.checked;
       change(() => {
-        t.cat = cat; t.note = note;
+        setTxCategory(t, cat, all); t.note = note;
         if (isFinite(newAmt) && newAmt !== 0) t.amount = round(newAmt);
         if (newDate) t.date = newDate;
         if (newDesc) t.desc = newDesc;
-        if (all) { state.rules = state.rules.filter(r => r.match !== mer); state.rules.unshift({ id: 'r:' + mer, match: mer, cat }); for (const x of state.tx) if (merchantOf(x.desc) === mer) x.cat = cat; }
       }, all ? 'Categoría aplicada a «' + mer + '» (y futuros)' : 'Guardado');
       $('modal').close(); break;
     }
@@ -827,22 +851,9 @@ async function act(a, el) {
       if (!syncOn()) { go('ajustes'); toast('Activa la sincronización en Ajustes.'); break; }
       await syncNow(true); if (workerEndpoints().length) syncBalances(); break;
     }
-    case 'pair-copy': {
-      if (!readWorkerInputs(false)) break;
-      if (!state.settings.sync) state.settings.sync = randKey(32);
-      state.settings.pushed = -1; save(false);
-      copyText(pairLink(), 'Enlace copiado. Subiendo copia cifrada para el móvil…');
-      syncNow(true);
-      break;
-    }
-    case 'pair-share': {
-      if (!readWorkerInputs(false)) break;
-      if (!state.settings.sync) state.settings.sync = randKey(32);
-      state.settings.pushed = -1; save(false);
-      navigator.share({ title: 'Finanzas', text: 'Vincular Finanzas', url: pairLink() }).catch(() => { });
-      syncNow(true);
-      break;
-    }
+    case 'pair': pairDevice(id); break;
+    case 'push': try { el.disabled = true; await setPush(id === 'on'); } catch (e) { toast('Avisos: ' + e.message); } finally { el.disabled = false; } break;
+    case 'push-test': try { await api('/push/test', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId }) }); toast('Aviso de prueba enviado'); } catch (e) { toast('Avisos: ' + e.message); } break;
     case 'tax-prices': { taxBusy = true; render(); try { const n = await taxPrefetch((i, t) => { const b = document.querySelector('[data-act="tax-prices"]'); if (b) b.textContent = 'Precios ' + i + ' de ' + t + '…'; }); toast(n ? 'Precios históricos descargados: ' + n : 'Ya estaban todos los precios'); } catch (e) { toast(e.message); } taxBusy = false; render(); break; }
     case 'tax-csv': taxCSV(String(state.settings.taxYear || val('tax-year'))); break;
     case 'tax-ai': copyText(taxAIText(val('tax-year')), 'Copiado: pégalo en el Copiloto IA o en tu gestor.'); break;
@@ -879,7 +890,7 @@ document.addEventListener('click', async e => {
   if (Date.now() - lastSwipe < 350) { e.preventDefault(); return; }
   const ask = e.target.closest('[data-chat-ask]');
   if (ask) { sendChatMessage(ask.dataset.chatAsk); return; }
-  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-deriv-chart],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
+  const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-deriv-chart],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-quick-cat],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
   if (!t) return;
   const d = t.dataset;
   if (d.act) { e.preventDefault(); await act(d.act, t); return; }
@@ -890,6 +901,11 @@ document.addEventListener('click', async e => {
   if (d.qtype) { qType = d.qtype; const keep = { a: val('q-amt'), d: val('q-desc'), dt: val('q-date'), acc: val('q-acc') }; quickAdd(); if ($('q-amt')) $('q-amt').value = keep.a; if ($('q-desc')) $('q-desc').value = keep.d; if ($('q-date')) $('q-date').value = keep.dt; if ($('q-acc') && keep.acc && keep.acc !== '__cash') $('q-acc').value = keep.acc; return; }
   if (d.qcat) { $('q-cat').value = d.qcat; $$('[data-qcat]').forEach(b => b.setAttribute('aria-pressed', String(b === t))); return; }
   if (d.pick) { const box = t.parentElement; box.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b === t))); const h = box.nextElementSibling; if (h && h.type === 'hidden') h.value = d.pick; return; }
+  if (d.quickCat) {
+    const tx = state.tx.find(x => x.id === quickCatId), all = !!$('tx-all')?.checked;
+    if (tx) change(() => setTxCategory(tx, d.quickCat, all), 'Categoría cambiada a «' + catById(d.quickCat).name + '»');
+    $('modal').close(); return;
+  }
   if (d.goal) { editGoal(d.goal); return; }
   if (d.month != null) { if (view !== 'movimientos') go('movimientos', { m: d.month, all: !d.month, type: 'out', cat: '' }); else { filt.m = d.month; filt.all = !d.month; filt.day = ''; render(); } return; }
   if (d.ftype != null) {
@@ -1048,8 +1064,20 @@ document.addEventListener('change', e => {
   if (t.id === 'file-in') { importFiles([...t.files]); t.value = ''; }
 });
 
+// El desplegable de gráfico y categorías (móvil) recuerda si estaba abierto entre repintados
+document.addEventListener('toggle', e => { if (e.target.id === 'mov-det') movDetOpen = e.target.open; }, true);
+async function openShared() {
+  try {
+    history.replaceState(null, '', location.pathname);
+    const c = await caches.open('compartido-finanzas'), files = [];
+    for (const k of await c.keys()) { const r = await c.match(k), b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-name') || 'archivo'), { type: r.headers.get('content-type') || '' })); }
+    await caches.delete('compartido-finanzas');
+    if (files.length) await importFiles(files); else toast('No ha llegado ningún archivo.');
+  } catch (e) { toast('No se pudo abrir lo compartido: ' + e.message); }
+}
 function afterRender() {
   bindCharts();
+  ensureCandles();
   const drop = $('drop');
   if (drop && !drop._b) {
     drop._b = 1;
@@ -1118,11 +1146,12 @@ function init() {
     }
   } catch (e) { }
   const h = location.hash.slice(1); if (VIEWS.some(v => v[0] === h) || h === 'mas') view = h;
-  if (h === 'quick') view = 'resumen';
+  if (h === 'quick' || h === 'compartido') view = 'resumen';
   let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }
   filt.m = maxM;
   ready = true; snapshot(); render(); scheduleAutoBackup();
   document.body.dataset.ready = 'true';
+  if (h === 'compartido') openShared();
   if (state.accounts.length) refreshPrices();
   startLiveStream();
   if (workerEndpoints().length) {

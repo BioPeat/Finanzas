@@ -447,10 +447,77 @@ async def browser_checks():
         ok('Responsive 360–1920 px sin desbordamiento')
         await b.close()
 
+async def interaction_checks():
+    # Va en su propio navegador, a la vez que la prueba principal
+    from playwright.async_api import async_playwright
+    out = []
+    def chk(cond, good, bad): out.append((bool(cond), good if cond else bad))
+    class Q(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Q, directory=str(ROOT)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f'http://127.0.0.1:{srv.server_address[1]}/'
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None)
+        ctx = await b.new_context(viewport={'width': 390, 'height': 844}, locale='es-ES'); pg = await ctx.new_page(); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        await ctx.route(re.compile(r'^https://'), lambda r: r.abort())
+        await pg.goto(base + 'index.html'); await pg.wait_for_function("document.body.dataset.ready==='true'")
+        await pg.evaluate("""()=>{state.accounts=[{id:'b1',name:'Banco',kind:'bank',inst:'Santander',currency:'EUR',_m:1},{id:'k1',name:'Kraken',kind:'exchange',inst:'Kraken',currency:'EUR',_m:1}];
+          state.tx=[0,1,2,3].map(i=>({id:'t'+i,acc:'b1',date:today(),desc:i<3?'COMERCIO RARO SL':'OTRO SITIO',amount:-10-i,bal:null,cat:'otros',_m:1}));
+          state.ledger=[{id:'l1',acc:'k1',t:today()+' 12:00:00',asset:'BTC',change:0.1,kind:'trade',ref:'l1',_m:1}];
+          state.prices={EURUSD:{rate:1,ts:Date.now()},BTC:{usd:50000,eur:50000,chg:0,ts:Date.now()}};save(false);filt.m=monthKey(today());go('movimientos')}""")
+        r = await pg.evaluate("""()=>{const row=document.querySelector('.item[data-tx="t0"]'),fire=(t,x)=>row.dispatchEvent(new PointerEvent(t,{bubbles:true,pointerId:9,pointerType:'touch',isPrimary:true,clientX:x,clientY:400}));
+          fire('pointerdown',300);fire('pointermove',180);fire('pointerup',180);
+          return {open:$('modal').open,view,title:$('modal-title').textContent,det:!$('mov-det').open,top:Math.round($('mov-list').getBoundingClientRect().top)}}""")
+        await pg.wait_for_timeout(400); await pg.click('[data-quick-cat="restaurantes"]')
+        r2 = await pg.evaluate("({n:state.tx.filter(t=>t.cat==='restaurantes').length,otro:state.tx.find(t=>t.id==='t3').cat,rule:state.rules.length,open:$('modal').open})")
+        chk(r['open'] and r['view'] == 'movimientos' and 'Categoría' in r['title'] and r2 == {'n': 3, 'otro': 'otros', 'rule': 1, 'open': False}, 'Deslizar un movimiento cambia su categoría', f'Gesto de categoría: {r} {r2}')
+        chk(r['det'] and r['top'] < 844, 'Lista de movimientos visible sin bajar en móvil', f'Movimientos móvil: {r}')
+        r = await pg.evaluate("""()=>{const acc=(n)=>{const a=[];for(let i=0;i<n;i++)a.push({id:'x'+i,acc:'z',date:addDays('2026-11-01',-(i%400)),desc:'PAGO REPETIDO SL',amount:-5,bal:i,src:'csv',extId:i%97===0?'e'+(i%194):''});return a};
+          const slow=l=>{const g=[...l].sort((a,b)=>a.date.localeCompare(b.date)),u=new Set(),o=[];for(let i=0;i<g.length;i++){if(u.has(g[i].id))continue;for(let j=i+1;j<g.length;j++){if(u.has(g[j].id))continue;if(txIsLikelySettlementDup(g[i],g[j])){const[k,d]=pickKeeperTx(g[i],g[j]);u.add(d.id);o.push(k.id+'>'+d.id);if(d.id===g[i].id)break}}}return o.length};
+          const l=acc(1200);l.push({id:'d1',acc:'z',date:'2026-10-31',desc:'CAFE BAR SOL',amount:-3,bal:null,src:'enablebanking'},{id:'d2',acc:'z',date:'2026-11-02',desc:'CAFE BAR SOL',amount:-3,bal:null,src:'enablebanking'});
+          const t=performance.now(),p=_findBankDuplicatePairsRaw(l),n=(Array.isArray(p)?p:p.pairs||p.dups||[...Object.values(p)][0]).length??0,ms=performance.now()-t;return {n,s:slow(l.slice(0,1200))+1,ms}}""")
+        chk(r['n'] == r['s'] and r['n'] > 1 and r['ms'] < 400, 'Búsqueda de duplicados rápida y con el mismo resultado', f'Duplicados: {r}')
+        r = await pg.evaluate("()=>{const a=state.stamps.settings?.theme||0,d=state.dirty||0;act('theme',document.body);act('hide',document.body);const o={t:(state.stamps.settings.theme||0)>a,h:state.stamps.settings.hide>0,d:state.dirty>d};act('hide',document.body);act('theme',document.body);return o}")
+        chk(all(r.values()), 'Tema y ocultar importes se sincronizan', f'Sellos de ajustes: {r}')
+        r = await pg.evaluate("""async()=>{const m=qrMatrix('https://ejemplo.github.io/Finanzas/#pair='+'a'.repeat(300));const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(m.map(r=>r.join('')).join('')));
+          state.settings.worker='https://worker.test';state.settings.token='TOKEN-PRUEBA';state.settings.sync=randKey(32);go('ajustes');document.querySelector('[data-act="pair"][data-id="qr"]').click();
+          const o={h:[...new Uint8Array(h)].slice(0,6).map(x=>x.toString(16).padStart(2,'0')).join(''),svg:!!document.querySelector('#modal .qr'),push:!!document.querySelector('[data-act="push"]'),tok:document.body.innerHTML.includes('TOKEN-PRUEBA')};
+          $('modal').close();await new Promise(r=>setTimeout(r,100));o.wiped=!document.querySelector('#modal .qr');state.settings.worker='';state.settings.sync='';save(false);return o}""")
+        chk(r['h'] == '8f1fc3fad57a' and r['svg'] and r['push'] and r['wiped'] and not r['tok'], 'Vincular con QR y panel de avisos', f'QR: {r}')
+        await pg.set_viewport_size({'width': 1300, 'height': 900})
+        r = await pg.evaluate("()=>{go('cuentas');state.prices.BTC={usd:60000,eur:60000,chg:0,ts:Date.now()};invalidateCalcCache();patchLiveDOM('BTC',60000,0,50000);flushLiveDOM();const els=[...document.querySelectorAll('[data-live-acc=\"k1\"]')].map(e=>e.textContent.replace(/[^0-9]/g,''));return {n:els.length,els}}")
+        chk(r['n'] >= 2 and r['els'] and all(x == '6000' for x in r['els']), 'Saldos por cuenta al ritmo de los precios en directo', f'Saldos en directo: {r}')
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await pg.evaluate("go('inversiones')"); await pg.wait_for_timeout(300)
+        r = await pg.evaluate("({btn:[...document.querySelectorAll('#main button')].some(b=>/Cargar velas/.test(b.textContent)),tried:!!ohlcvTry['BTC|'+chartInterval]})")
+        chk(not r['btn'] and r['tried'], 'Las velas se piden solas', f'Velas: {r}')
+        # Compartir un extracto desde otra app y copia sin conexión siempre al día
+        await pg.evaluate("async()=>{await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;for(let i=0;i<50&&!navigator.serviceWorker.controller;i++)await new Promise(r=>setTimeout(r,100))}")
+        await pg.evaluate("async()=>{const c=await caches.open((await caches.keys()).find(k=>k.startsWith('finanzas-')));await c.put('index.html',new Response('VIEJO'))}")
+        await pg.goto(base + 'index.html?r=1'); await pg.wait_for_function("document.body.dataset.ready==='true'"); await pg.wait_for_timeout(500)
+        chk(await pg.evaluate("async()=>!(await (await caches.match('index.html')).text()).startsWith('VIEJO')"), 'La copia sin conexión se renueva al abrir', 'El Service Worker no renueva index.html')
+        import base64
+        x = base64.b64encode((ROOT / 'tests' / 'santander_ejemplo.xlsx').read_bytes()).decode()
+        await pg.evaluate("""x=>{const f=document.createElement('form'),i=document.createElement('input'),d=new DataTransfer();f.method='POST';f.action='share';f.enctype='multipart/form-data';i.type='file';i.name='files';
+          d.items.add(new File([Uint8Array.from(atob(x),c=>c.charCodeAt(0))],'extracto ñ.xlsx'));i.files=d.files;f.append(i);document.body.append(f);setTimeout(()=>f.submit(),50)}""", x)
+        await pg.wait_for_timeout(1500); await pg.wait_for_function("document.body.dataset.ready==='true'"); await pg.wait_for_timeout(700)
+        r2 = await pg.evaluate("async()=>({imp:!!$('imp-ok'),left:await caches.has('compartido-finanzas'),hash:location.hash})")
+        chk(r2 == {'imp': True, 'left': False, 'hash': ''}, 'Compartir un extracto abre el importador', f'Compartir: {r2}')
+        chk(not errs, 'Interacciones sin errores', 'Errores: ' + '; '.join(errs)[:300])
+        await b.close()
+    return out
+
 async def main():
     static_checks()
+    extra = asyncio.create_task(interaction_checks())
     try: await browser_checks()
     except ModuleNotFoundError: fail('Falta Playwright')
+    except Exception as e: fail('Error: ' + str(e).split('\n')[0][:300])
+    print('9. Gestos, QR, avisos, velas y compartir')
+    try:
+        for good, msg in await extra: (ok if good else fail)(msg)
     except Exception as e: fail('Error: ' + str(e).split('\n')[0][:300])
     print()
     if FAILS: print(f'FALLOS ({len(FAILS)}):'); [print(' -', f) for f in FAILS]; sys.exit(1)

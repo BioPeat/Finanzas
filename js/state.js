@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 29, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 30, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -147,7 +147,7 @@ const PAL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'v
 const LISTS = ['accounts', 'tx', 'ledger', 'derivs', 'rules', 'goals', 'aiNotes', 'priceAlerts', 'aiChats'];
 const MAPS = ['assets', 'costs', 'budgets', 'dismissed', 'watchlist'];
 const SHARED = ['show', 'theme', 'hide', 'lowBal', 'autoMinutes', 'taxYear', 'aiProvider', 'aiModel', 'aiShareDetails', 'ownNames', 'notOwnNames'];
-const LOCAL_ONLY = ['worker', 'workerFallback', 'workerMirrors', 'token', 'sync', 'lastSync', 'lastRemote', 'lastPush', 'pushed', 'deviceId', 'syncRetries'];
+const LOCAL_ONLY = ['worker', 'workerFallback', 'workerMirrors', 'token', 'sync', 'lastSync', 'lastRemote', 'lastPush', 'pushed', 'deviceId', 'syncRetries', 'pushOn', 'pushSig'];
 
 function defaults() {
   return {
@@ -165,7 +165,7 @@ function defaults() {
     strategy: null,
     rules: [], budgets: {}, dismissed: {}, watchlist: {}, market: {},
     deleted: {}, stamps: {},
-    settings: { show: 'EUR', theme: 'light', hide: false, lowBal: 100, worker: '', workerFallback: '', workerMirrors: [], token: '', sync: '', lastSync: 0, lastRemote: 0, lastPush: 0, pushed: 0, autoMinutes: 15, taxYear: 0, gestureHint: true, aiProvider: 'auto', aiModel: '', aiShareDetails: false, ownNames: '', notOwnNames: '', deviceId: 'dev_' + uid(), syncRetries: 0 }
+    settings: { show: 'EUR', theme: 'light', hide: false, lowBal: 100, worker: '', workerFallback: '', workerMirrors: [], token: '', sync: '', lastSync: 0, lastRemote: 0, lastPush: 0, pushed: 0, autoMinutes: 15, taxYear: 0, gestureHint: true, aiProvider: 'auto', aiModel: '', aiShareDetails: false, ownNames: '', notOwnNames: '', deviceId: 'dev_' + uid(), syncRetries: 0, pushOn: false, pushSig: '' }
   };
 }
 
@@ -269,6 +269,9 @@ function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);
 }
+function markStamp(grp, key) { const g = state.stamps[grp] = state.stamps[grp] || {}; g[key] = Math.max(Date.now(), (g[key] || 0) + 1); }
+// Ajuste compartido cambiado sin pasar por change(): se sella para que llegue al otro dispositivo
+function touchSetting(key) { markStamp('settings', key); state.dirty = (state.dirty || 0) + 1; saveDeferred(true); }
 function stampChanges(before) {
   const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 });
   for (const k of LISTS) {
@@ -277,12 +280,11 @@ function stampChanges(before) {
     for (const x of state[k]) { if (!x.id) continue; nowIds.add(x.id); const p = prev.get(x.id); if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1); }
     for (const [id, p] of prev) if (!nowIds.has(id)) state.deleted[id] = Math.max(now, (p._m || 0) + 1);
   }
-  const mark = (grp, key) => { const g = state.stamps[grp] = state.stamps[grp] || {}; g[key] = Math.max(now, (g[key] || 0) + 1); };
   for (const k of MAPS) {
     const a = before[k] || {}, b = state[k] || {};
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) mark(k, key);
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) markStamp(k, key);
   }
-  for (const key of SHARED) if (JSON.stringify(before.settings?.[key]) !== JSON.stringify(state.settings[key])) mark('settings', key);
+  for (const key of SHARED) if (JSON.stringify(before.settings?.[key]) !== JSON.stringify(state.settings[key])) markStamp('settings', key);
   state.dirty = (state.dirty || 0) + 1;
 }
 function change(fn, msg) {

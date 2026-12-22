@@ -157,7 +157,7 @@ function holdingRow(x) {
   return '<button type="button" class="hold" data-asset="' + esc(x.asset) + '">'
     + assetAvatar(x.asset, isDebt)
     + '<span class="hold-main"><b>' + esc(state.assets[x.asset]?.name || x.asset) + (isDebt ? ' <span class="tag err">Préstamo</span>' : '') + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + (pr ? ' · <span data-live-price="' + esc(x.asset) + '">' + money(pr, { d: pr < 1 ? 4 : 2 }) + '</span>' : ' · sin precio') + '</small></span>'
-    + '<span class="r"><b class="' + (isDebt ? 'down' : '') + '">' + money(x.eur, { d: 0 }) + '</b><small>' + (p?.chg != null && !isDebt ? '<span data-live-chg="' + esc(x.asset) + '" class="' + cls(p.chg) + '">' + pct(p.chg) + ' hoy</span>' : '') + (g != null ? (p?.chg != null ? ' · ' : '') + '<span class="' + cls(g) + '">' + money(g, { sign: true, d: 0 }) + ' FIFO</span>' : '') + '</small></span></button>';
+    + '<span class="r"><b data-live-hold="' + esc(x.asset) + '" class="' + (isDebt ? 'down' : '') + '">' + money(x.eur, { d: 0 }) + '</b><small>' + (p?.chg != null && !isDebt ? '<span data-live-chg="' + esc(x.asset) + '" class="' + cls(p.chg) + '">' + pct(p.chg) + ' hoy</span>' : '') + (g != null ? (p?.chg != null ? ' · ' : '') + '<span class="' + cls(g) + '">' + money(g, { sign: true, d: 0 }) + ' FIFO</span>' : '') + '</small></span></button>';
 }
 function accMeta(a, rows) {
   const v = accValue(a, rows), n = a.kind === 'bank' || a.kind === 'cash' ? 0 : rows.filter(r => r.acc === a.id && !r.bank).length;
@@ -179,13 +179,13 @@ function accCard(a, rows) {
   const { v, ik, tagHTML, sub } = accMeta(a, rows);
   return '<button type="button" class="acard k-' + a.kind + (ik ? ' inst-' + ik : '') + '" data-acc="' + a.id + '">'
     + '<span class="top"><span class="acc-title">' + accAvatar(a, 'sm') + '<span>' + esc(a.name) + '</span></span>' + tagHTML + '</span>'
-    + '<span class="acc-bottom"><span class="val">' + money(v, { d: 0 }) + '</span><span class="sub">' + esc(sub) + '</span></span></button>';
+    + '<span class="acc-bottom"><span class="val" data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</span><span class="sub">' + esc(sub) + '</span></span></button>';
 }
 function accRow(a, rows) {
   const { v, tagHTML, sub } = accMeta(a, rows);
   return '<button type="button" class="acc-row" data-acc="' + a.id + '">' + accAvatar(a)
     + '<span class="acc-row-main"><b>' + esc(a.name) + '</b><small>' + esc(sub) + '</small></span>'
-    + '<span class="acc-row-r"><strong>' + money(v, { d: 0 }) + '</strong>' + tagHTML + '</span></button>';
+    + '<span class="acc-row-r"><strong data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</strong>' + tagHTML + '</span></button>';
 }
 function derivCardHTML(d) {
   const col = d.riskLevel === 'danger' ? 'var(--down)' : d.riskLevel === 'warn' ? 'var(--warn)' : 'var(--up)';
@@ -493,10 +493,12 @@ function marketChartDeck(sym) {
       : chartMode === 'portfolio'
         ? svgLine(pts, { id: 'inv', h: 250 }) + '<div class="mt-8">' + rangeBtns() + '</div>'
         : '<div class="deck-subbar"><div class="seg">' + intervals.map(iv => '<button type="button" data-interval="' + iv + '" aria-pressed="' + (chartInterval === iv) + '">' + iv + '</button>').join('') + '</div>'
-          + (tech ? '<span class="faint tech-readout">RSI 14: <b>' + nf(tech.rsi, 0) + '</b> · Vol: <b>' + nf(tech.vol, 0) + '%</b> · Max DD: <b class="down">' + nf(tech.dd, 0) + '%</b></span>' : btn('Cargar velas', 'data-act="load-ohlcv" data-id="' + esc(sym) + '"', 'ghost small')) + '</div>'
-          + (ohlcv?.candles?.length ? svgCandles(ohlcv.candles, { id: 'ohlcv', sym, h: 270 }) : (!state.settings.worker && !isCryptoish(sym)
+          + (tech ? '<span class="faint tech-readout">RSI 14: <b>' + nf(tech.rsi, 0) + '</b> · Vol: <b>' + nf(tech.vol, 0) + '%</b> · Max DD: <b class="down">' + nf(tech.dd, 0) + '%</b></span>' : '') + '</div>'
+          + (ohlcv?.candles?.length ? svgCandles(ohlcv.candles, { id: 'ohlcv', sym, h: 270 }) : (!candlesAvailable(sym)
             ? '<div class="empty"><b>Velas de bolsa y ETF con Worker</b><p class="note">Conecta tu Worker o usa la pestaña «TradingView» para ver el gráfico de ' + esc(sym) + ' al instante.</p>' + btn('Ver en TradingView', 'data-chartmode="tv"', 'primary small') + '</div>'
-            : '<div class="empty"><b>Cargando gráfico de velas para ' + esc(sym) + '</b><p class="note">Pulsa «Cargar velas» o cambia a «TradingView» si quieres ver cualquier ticker al instante.</p>' + btn('Cargar velas ahora', 'data-act="load-ohlcv" data-id="' + esc(sym) + '"', 'primary small') + '</div>')))
+            : ohlcvTry[sym + '|' + chartInterval]?.fail
+              ? '<div class="empty"><b>No se han podido cargar las velas de ' + esc(sym) + '</b><p class="note">Se vuelve a intentar solo. También puedes ver el gráfico en «TradingView».</p>' + btn('Reintentar', 'data-act="load-ohlcv" data-id="' + esc(sym) + '"', 'small') + '</div>'
+              : '<div class="empty" role="status"><b>Cargando velas de ' + esc(sym) + '…</b></div>')))
     + '</section>';
 }
 
@@ -737,42 +739,52 @@ function renderMovsListHTML(rows, isDesktop) {
     return '<div class="day"><span>' + lbl + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('');
   }).join('') + (rows.length > lim ? '<div class="row center mt-12">' + btn('Mostrar más (' + (rows.length - lim) + ' restantes)', 'data-act="mov-more"', 'ghost small') + '</div>' : '');
 }
+// Piezas comunes de Movimientos: las usan la vista móvil y la de escritorio
+const monthStripHTML = months => '<div class="months">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + (m.slice(0, 4) !== today().slice(0, 4) ? ' ' + m.slice(2, 4) : '') + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>';
+const movTypeSegHTML = (clsName = '') => '<div class="seg ' + clsName + '">' + [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']].map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>';
+const movViewSegHTML = cal => filt.m ? '<div class="seg"><button type="button" data-movview="list" aria-pressed="' + (movView === 'list') + '">Barras</button><button type="button" data-movview="cal" aria-pressed="' + (movView === 'cal') + '">' + cal + '</button></div>' : '';
+const movSearchHTML = ph => '<div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="' + ph + '" aria-label="Buscar"></div>';
+const movAccSelHTML = (accs, clsName) => accs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="' + clsName + '"><option value="">Todas las cuentas</option>' + accs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '';
+const movBadgesHTML = (extra = '') => {
+  const h = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
+    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + esc(filt.day) + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '') + extra;
+  return h ? '<div class="row mb-12">' + h + '</div>' : '';
+};
+const movCatsHTML = c => '<div class="module-title"><b>' + (filt.type === 'int' ? 'Traspasos por tipo' : 'Por categoría') + '</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>'
+  + (c.cats.length ? c.cats.slice(0, 5).map(([k, v]) => catRow(k, v, c.maxCat, c.catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">' + (filt.type === 'int' ? 'Sin traspasos entre tus cuentas.' : 'Sin gastos.') + '</p>');
+const movVsPrevHTML = c => {
+  if (!filt.m || !c.prevExp || filt.type === 'in' || filt.type === 'int') return '';
+  const good = c.exp <= c.prevExp, pm = monthAdd(filt.m, -1);
+  return '<div class="position-status mt-4"><span class="pill ' + (good ? 'up' : 'down') + '">' + (good ? '▼ ' : '▲ ') + nf(Math.abs((c.exp - c.prevExp) / c.prevExp * 100), 0, 0) + '\u00A0%</span><span>vs. ' + (narrow() ? MONTHS[+pm.slice(5) - 1] : monthLong(pm).split(' ')[0]) + ' (' + money(c.prevExp, { d: 0 }) + ')</span></div>';
+};
+const movDupHTML = n => n ? '<div class="callout warn mb-12"><span><b>' + n + (n === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
 function vMovsDesktop() {
   if (!state.tx.length) {
     return head('Movimientos', 'Ingresos, gastos, suscripciones y flujo mensual')
       + '<div class="panel"><div class="empty"><b>Aún no hay movimientos</b>Importa el extracto de tu banco o conecta Open Banking.<div class="row mt-12 center">' + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'primary') + btn(ico('link') + 'Conectar banco', 'data-act="bank-connect"') + '</div></div></div>';
   }
-  const { months, rows, inc, exp, heroLbl, heroVal, catTot, cats, maxCat, prevExp, otrosCount, canReapply, dupCount, bankAccs } = buildMovsContext();
+  const c = buildMovsContext(), { months, rows, inc, exp, heroLbl, heroVal, otrosCount, canReapply, dupCount, bankAccs } = c;
   const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
-  const tseg = [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']];
   const recs = recurring().slice(0, 5);
-  const activeBadges = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
-    + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + esc(filt.day) + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '');
-  const dupBanner = dupCount ? '<div class="callout warn mb-12"><span><b>' + dupCount + (dupCount === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar ahora', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
-
   return head('Movimientos', 'Actividad de ' + mName,
     (canReapply ? btn('Reaplicar reglas', 'data-act="reapply-rules"', 'ghost') : '')
     + (otrosCount ? btn(ico('brain') + 'Clasificar ' + otrosCount, 'data-act="ai-cat"', 'ghost') : '')
     + btn(ico('upload') + 'Importar', 'data-act="import"', 'ghost')
     + btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
-    + '<div class="months mb-16">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + (m.slice(0, 4) !== today().slice(0, 4) ? ' ' + m.slice(2, 4) : '') + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>'
+    + '<div class="mb-16">' + monthStripHTML(months) + '</div>'
     + selfTransferCalloutHTML(filt.m)
     + '<div class="grid">'
     + '<section class="panel span8"><div class="mov-hero-head"><div><div class="faint mov-eyebrow">' + heroLbl + ' en ' + mName + '</div><div class="big mt-4">' + moneyBig(heroVal) + '</div>'
-    + (filt.m && prevExp && filt.type !== 'in' && filt.type !== 'int' ? '<div class="position-status"><span class="pill ' + (exp <= prevExp ? 'up' : 'down') + '">' + (exp <= prevExp ? '▼ ' : '▲ ') + nf(Math.abs((exp - prevExp) / prevExp * 100), 0, 0) + '\u00A0%</span><span>vs. ' + monthLong(monthAdd(filt.m, -1)).split(' ')[0] + ' (' + money(prevExp, { d: 0 }) + ')</span></div>' : '') + '</div>'
+    + movVsPrevHTML(c) + '</div>'
     + '<div class="mov-hero-right"><div class="inline-metrics"><div><small>Ingresos</small><b class="up">' + money(inc, { d: 0 }) + '</b></div><div><small>Balance</small><b class="' + cls(inc - exp) + '">' + money(inc - exp, { sign: true, d: 0 }) + '</b></div></div>'
-    + (filt.m ? '<div class="seg"><button type="button" data-movview="list" aria-pressed="' + (movView === 'list') + '">Barras</button><button type="button" data-movview="cal" aria-pressed="' + (movView === 'cal') + '">Calendario</button></div>' : '') + '</div></div>'
+    + movViewSegHTML('Calendario') + '</div></div>'
     + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m) + '<p class="note">' + (filt.day ? 'Día ' + (+filt.day.slice(8)) + ' seleccionado · toca otra vez para quitarlo' : 'Toca una barra para filtrar por día') + '</p>') : svgMonths(months.slice(0, 12).reverse()))
     + '</section>'
-    + '<aside class="panel span4"><div class="module-title"><b>' + (filt.type === 'int' ? 'Traspasos por tipo' : 'Por categoría') + '</b>' + (filt.cat ? '<button type="button" class="link-btn" data-fcat="">Todas</button>' : '') + '</div>'
-    + (cats.length ? cats.slice(0, 5).map(([k, v]) => catRow(k, v, maxCat, catTot, 'data-fcat="' + (filt.cat === k ? '' : k) + '"' + (filt.cat && filt.cat !== k ? ' style="opacity:.42"' : ''))).join('') : '<p class="muted">' + (filt.type === 'int' ? 'Sin traspasos entre tus cuentas.' : 'Sin gastos.') + '</p>')
+    + '<aside class="panel span4">' + movCatsHTML(c)
     + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
-    + '<section class="panel span12"><div class="mov-filter-bar"><div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="Buscar comercio, persona, concepto…" aria-label="Buscar"></div>'
-    + (bankAccs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="mov-acc-sel"><option value="">Todas las cuentas</option>' + bankAccs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '')
-    + '<div class="seg">' + tseg.map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>'
+    + '<section class="panel span12"><div class="mov-filter-bar">' + movSearchHTML('Buscar comercio, persona, concepto…') + movAccSelHTML(bankAccs, 'mov-acc-sel') + movTypeSegHTML()
     + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>'
-    + (activeBadges ? '<div class="row mb-12">' + activeBadges + '</div>' : '')
-    + dupBanner
+    + movBadgesHTML() + movDupHTML(dupCount)
     + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div>'
     + '</section></div>';
 }
@@ -821,21 +833,25 @@ function vAccountDetail(accId) {
     + '</section></div>';
 }
 
+const ACC_GROUPS = [['bank', 'Bancos'], ['cash', 'Efectivo'], ['exchange', 'Exchanges'], ['broker', 'Brókeres y fondos'], ['wallet', 'Monederos']];
+function accGroupsHTML(nw, tpl) {
+  return ACC_GROUPS.map(([k, t]) => {
+    const accs = state.accounts.filter(a => a.kind === k).map(a => [a, accValue(a, nw.rows)]).sort((a, b) => b[1] - a[1]);
+    return accs.length ? tpl(t, money(sum(accs.map(x => x[1])), { d: 0 }), accs.map(x => x[0])) : '';
+  }).join('');
+}
+const hasAutoAccounts = () => workerEndpoints().length && state.accounts.some(a => a.api || a.ebUid || a.address);
 function vCuentasDesktop() {
   if (activeAccId) return vAccountDetail(activeAccId);
-  const nw = netWorth(), groups = [['bank', 'Bancos'], ['cash', 'Efectivo'], ['exchange', 'Exchanges'], ['broker', 'Brókeres y fondos'], ['wallet', 'Monederos y On-Chain']];
+  const nw = netWorth();
   if (!state.accounts.length) {
     return head('Cuentas', 'Conecta tus bancos, exchanges, brókeres y wallets.', btn(ico('link') + 'Conectar', 'data-act="connect-hub"', 'primary'))
       + '<div class="panel"><div class="empty"><b>Sin cuentas todavía</b>Pulsa «Conectar» para añadir Santander, KuCoin, Kraken, Revolut o cualquier wallet/bróker.</div></div>';
   }
-  const hasAuto = workerEndpoints().length && state.accounts.some(a => a.api || a.ebUid || a.address);
   return head('Cuentas', state.accounts.length + ' cuentas · ' + money(nw.total, { d: 0 }),
-    (hasAuto ? btn(ico('sync'), 'data-act="refresh" aria-label="Sincronizar cuentas" title="Sincronizar cuentas"', 'ghost iconbtn') : '')
+    (hasAutoAccounts() ? btn(ico('sync'), 'data-act="refresh" aria-label="Sincronizar cuentas" title="Sincronizar cuentas"', 'ghost iconbtn') : '')
     + btn(ico('plus') + 'Manual', 'data-act="add-acc"', 'ghost') + btn(ico('link') + 'Conectar', 'data-act="connect-hub"', 'primary'))
-    + groups.filter(([k]) => state.accounts.some(a => a.kind === k)).map(([k, t]) => {
-      const accs = state.accounts.filter(a => a.kind === k).sort((a, b) => accValue(b, nw.rows) - accValue(a, nw.rows)), tot = sum(accs.map(a => accValue(a, nw.rows)));
-      return '<div class="acc-group-head"><h2>' + t + '</h2><b class="num">' + money(tot, { d: 0 }) + '</b></div><div class="cards-grid">' + accs.map(a => accCard(a, nw.rows)).join('') + '</div>';
-    }).join('');
+    + accGroupsHTML(nw, (t, tot, accs) => '<div class="acc-group-head"><h2>' + t + '</h2><b class="num">' + tot + '</b></div><div class="cards-grid">' + accs.map(a => accCard(a, nw.rows)).join('') + '</div>');
 }
 
 // ===== 5. Presupuestos y Alertas de precio =====
@@ -888,6 +904,8 @@ function vTax() {
 }
 
 // ===== 7. Copiloto Studio (Escritorio) =====
+const chatLogHTML = (th, title, sub) => '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map(renderAIMsgHTML).join('') : '<div class="empty ai-empty"><b>' + title + '</b><p class="note">' + sub + '</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Pensando…</div>' : '') + '</div>';
+const chatAsksHTML = (th, asks, extra = '') => th.msgs.length ? '' : '<div class="ai-suggestions">' + extra + asks.map(([q, t]) => '<button type="button" class="chip" data-chat-ask="' + q + '">' + t + '</button>').join('') + '</div>';
 function vCopilotDesktop() {
   const th = getActiveChat(), prov = state.settings.aiProvider === 'local' ? 'Modo local (sin API)' : state.settings.worker ? 'Gemini conectado' : 'Modo local automático';
   const presetBtn = (k, t) => '<button type="button" class="ai-preset" data-act="ai-run" data-id="' + k + '"><span>' + t + '</span><span>→</span></button>';
@@ -899,12 +917,8 @@ function vCopilotDesktop() {
     + '<div class="label">Análisis rápidos</div>'
     + presetBtn('brief', 'Posición hoy') + presetBtn('portfolio', 'Cartera y derivados') + presetBtn('spend', 'Análisis de gasto') + presetBtn('risk', 'Riesgos 30 días')
     + '</aside><section class="ai-chat-main">'
-    + '<div class="ai-messages">' + (th.msgs.length ? th.msgs.map((m, i) => renderAIMsgHTML(m, i)).join('') : '<div class="empty ai-empty"><b>¿Qué quieres analizar hoy?</b><p class="note">Puedo revisar tus posiciones abiertas, márgenes de derivados, liquidaciones o gastos. La IA no opera ni garantiza beneficios.</p></div>') + (aiChatBusy ? '<div class="ai-msg assistant">Analizando datos…</div>' : '') + '</div>'
-    + (!th.msgs.length ? '<div class="ai-suggestions">'
-      + '<button type="button" class="chip" data-chat-ask="¿Qué posiciones tengo abiertas ahora y cuál es mi riesgo de liquidación?">Posiciones y liquidación</button>'
-      + '<button type="button" class="chip" data-chat-ask="¿En qué estoy gastando más este mes y cuánto puedo gastar al día?">Gastos este mes</button>'
-      + '<button type="button" class="chip" data-chat-ask="¿Qué riesgos principales ves en mi patrimonio y cartera?">Consejos de riesgo</button>'
-      + '</div>' : '')
+    + chatLogHTML(th, '¿Qué quieres analizar hoy?', 'Puedo revisar tus posiciones abiertas, márgenes de derivados, liquidaciones o gastos. La IA no opera ni garantiza beneficios.')
+    + chatAsksHTML(th, [['¿Qué posiciones tengo abiertas ahora y cuál es mi riesgo de liquidación?', 'Posiciones y liquidación'], ['¿En qué estoy gastando más este mes y cuánto puedo gastar al día?', 'Gastos este mes'], ['¿Qué riesgos principales ves en mi patrimonio y cartera?', 'Consejos de riesgo']])
     + '<form class="ai-composer" data-chat-form><input type="text" placeholder="Escribe tu pregunta sobre tus finanzas…" aria-label="Escribe tu pregunta"><button class="btn primary" type="submit">' + ico('send') + 'Enviar</button></form>'
     + '</section></div>';
 }
@@ -924,7 +938,8 @@ function vAjustes() {
     + '</div></section>'
     + '<section class="panel span7"><h2>Sincronización entre dispositivos</h2><p data-syncstate class="muted mt-0"></p>'
     + ((s.sync && (state.syncError || syncState === 'err')) ? '<div class="callout err mb-12"><b>Sincronización detenida:</b> ' + esc(state.syncError || 'No se pudo conectar con tu servidor.') + '<div class="row mt-8">' + btn('Reintentar ahora', 'data-act="sync-now"', 'small') + '</div></div>' : '')
-    + (!on ? '<p class="muted">Conecta primero tu servidor gratuito debajo para sincronizar tus datos cifrados entre ordenador y móvil.</p>' : s.sync ? '<p>Tus datos se cifran en este dispositivo con tu clave privada antes de guardarse en la nube.</p><div class="row">' + btn('Vincular dispositivo', 'data-act="pair-copy"', 'primary') + (navigator.share ? btn('Enviar al móvil', 'data-act="pair-share"') : '') + btn('Sincronizar ahora', 'data-act="sync-now"', 'ghost') + btn('Desactivar', 'data-act="sync-off"', 'ghost small') + '</div><p class="note">El enlace de vinculación contiene tu clave de descifrado: compártelo solo contigo.</p>' : '<p>Activa la sincronización cifrada para ver lo mismo en PC y móvil en tiempo real.</p>' + btn('Activar sincronización', 'data-act="sync-on"', 'primary'))
+    + (!on ? '<p class="muted">Conecta primero tu servidor gratuito debajo para sincronizar tus datos cifrados entre ordenador y móvil.</p>' : s.sync ? '<p>Tus datos se cifran en este dispositivo con tu clave privada antes de guardarse en la nube.</p><div class="row">' + btn('Vincular con QR', 'data-act="pair" data-id="qr"', 'primary') + btn('Copiar enlace', 'data-act="pair" data-id="copy"') + (navigator.share ? btn('Enviar enlace', 'data-act="pair" data-id="share"') : '') + btn('Sincronizar ahora', 'data-act="sync-now"', 'ghost') + btn('Desactivar', 'data-act="sync-off"', 'ghost small') + '</div><p class="note">El QR y el enlace contienen tu clave de descifrado: compártelo solo contigo.</p>' : '<p>Activa la sincronización cifrada para ver lo mismo en PC y móvil en tiempo real.</p>' + btn('Activar sincronización', 'data-act="sync-on"', 'primary'))
+    + (on ? '<div class="settings-row mt-16"><span><b>Avisos con la app cerrada</b><small>Precios, riesgo de liquidación, saldo bajo y cargos previstos. Al activarlos, tu servidor guarda (cifrado con su clave) lo justo para comprobarlo: activos, precios de aviso, nombres de cuentas y comercios.</small></span>' + (s.pushOn ? '<span class="row">' + btn('Probar', 'data-act="push-test"', 'ghost small') + btn('Desactivar', 'data-act="push" data-id="off"', 'small') + '</span>' : btn(ico('bell') + 'Activar', 'data-act="push" data-id="on"', 'small')) + '</div>' : '')
     + '</section>'
     + '<section class="span12"><details class="settings-group"' + (on && state.workerInfo?.version === 'w6' ? '' : ' open') + '><summary>Conexiones automáticas: Bancos PSD2, KuCoin y Kraken</summary><div class="settings-body"><p class="muted">Servidor personal gratuito en Cloudflare Workers para sincronizar PC/móvil, leer tus exchanges, bancos y conectar Gemini IA sin coste.</p>'
     + '<div class="form"><label class="f">Dirección del Worker<input type="url" id="set-worker" value="' + esc(s.worker) + '" placeholder="https://finanzas.tu-nombre.workers.dev"></label><label class="f">URL de respaldo (anti-bloqueos)<input type="url" id="set-worker-fallback" value="' + esc(s.workerFallback || '') + '" placeholder="https://tu-respaldo.netlify.app"></label><label class="f">Código TOKEN<input type="password" id="set-token" value="" autocomplete="new-password" placeholder="' + (s.token ? 'Guardado · déjalo vacío para conservarlo' : 'Pega o genera uno nuevo') + '"></label></div>'

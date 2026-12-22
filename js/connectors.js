@@ -879,10 +879,121 @@ async function restoreCloudBackup(ts) {
     Object.assign(state.settings, keep);
     state.dirty = (state.dirty || 0) + 1;
     save();
-    closeModal();
+    $('modal').close();
     render();
     toast('Copia en la nube restaurada y mezclada.');
   } catch (e) {
     toast('No se pudo restaurar: ' + e.message);
+  }
+}
+
+// ===== Vincular otro dispositivo (enlace, compartir o QR) =====
+function qrMatrix(text) {
+  // Modo byte, corrección L, máscara 0, versiones 1-20 (hasta 858 bytes)
+  const data = new TextEncoder().encode(text);
+  const ECC = [0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28], BLK = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8];
+  const raw = v => { let r = (16 * v + 128) * v + 64; if (v > 1) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v > 6) r -= 36; } return r >> 3; };
+  let v = 1; while (v <= 20 && data.length + (v < 10 ? 2 : 3) > raw(v) - ECC[v] * BLK[v]) v++;
+  if (v > 20) throw Error('El enlace es demasiado largo para un QR.');
+  const cap = raw(v) - ECC[v] * BLK[v], bits = [], push = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >>> i & 1); };
+  push(4, 4); push(data.length, v < 10 ? 8 : 16); for (const b of data) push(b, 8);
+  push(0, Math.min(4, cap * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let p = 0xEC; cw.length < cap; p ^= 0xFD) cw.push(p);
+  // Reed-Solomon por bloques
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = z << 1 ^ (z >>> 7) * 0x11D; z ^= (y >>> i & 1) * x; } return z; };
+  const el = ECC[v], gen = Array(el - 1).fill(0).concat(1); let root = 1;
+  for (let i = 0; i < el; i++) { for (let j = 0; j < el; j++) { gen[j] = mul(gen[j], root); if (j + 1 < el) gen[j] ^= gen[j + 1]; } root = mul(root, 2); }
+  const nb = BLK[v], nShort = nb - raw(v) % nb, sl = Math.floor(raw(v) / nb) - el, blocks = [], eccs = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const d = cw.slice(k, k += sl + (i < nShort ? 0 : 1)), rem = Array(el).fill(0); blocks.push(d); eccs.push(rem);
+    for (const b of d) { const fc = b ^ rem.shift(); rem.push(0); gen.forEach((g, j) => { rem[j] ^= mul(g, fc); }); }
+  }
+  const all = []; for (let i = 0; i <= sl; i++) for (const b of blocks) if (i < b.length) all.push(b[i]);
+  for (let i = 0; i < el; i++) for (const e of eccs) all.push(e[i]);
+  // Dibujo de la matriz
+  const n = v * 4 + 17, m = Array.from({ length: n }, () => Array(n).fill(null)), set = (x, y, on) => { if (x >= 0 && y >= 0 && x < n && y < n) m[y][x] = on ? 1 : 0; };
+  for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)); set(cx + dx, cy + dy, d !== 2 && d !== 4); }
+  if (v > 1) {
+    const na = Math.floor(v / 7) + 2, st = Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2, pos = [6]; for (let p = n - 7; pos.length < na; p -= st) pos.splice(1, 0, p);
+    pos.forEach((x, i) => pos.forEach((y, j) => { if ((i || j) && !(i === 0 && j === na - 1) && !(i === na - 1 && j === 0) || (i && j)) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+  }
+  let r = 8; for (let i = 0; i < 10; i++) r = r << 1 ^ (r >>> 9) * 0x537;
+  const fmt = (8 << 10 | r) ^ 0x5412, bit = i => fmt >>> i & 1;
+  for (let i = 0; i < 6; i++) set(8, i, bit(i)); set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+  for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+  for (let i = 0; i < 8; i++) set(n - 1 - i, 8, bit(i)); for (let i = 8; i < 15; i++) set(8, n - 15 + i, bit(i)); set(8, n - 8, 1);
+  if (v > 6) { let q = v; for (let i = 0; i < 12; i++) q = q << 1 ^ (q >>> 11) * 0x1F25; const vb = v << 12 | q; for (let i = 0; i < 18; i++) { const a = n - 11 + i % 3, b = Math.floor(i / 3); set(a, b, vb >>> i & 1); set(b, a, vb >>> i & 1); } }
+  let k = 0;
+  for (let right = n - 1; right > 0; right -= 2) {
+    if (right === 6) right = 5;
+    for (let t = 0; t < n; t++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = (right + 1 & 2) === 0 ? n - 1 - t : t;
+      if (m[y][x] === null) { m[y][x] = (k < all.length * 8 ? all[k >>> 3] >>> 7 - (k & 7) & 1 : 0) ^ ((x + y) % 2 === 0 ? 1 : 0); k++; }
+    }
+  }
+  return m;
+}
+function qrSVG(text) {
+  const m = qrMatrix(text), n = m.length + 8;
+  return '<svg class="qr" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges" role="img" aria-label="Código QR para vincular"><path fill="#fff" d="M0 0h' + n + 'v' + n + 'H0z"/><path fill="#000" d="' + m.map((row, y) => row.map((on, x) => on ? 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z' : '').join('')).join('') + '"/></svg>';
+}
+function pairDevice(how) {
+  if (!readWorkerInputs(false)) return;
+  if (!state.settings.sync) state.settings.sync = randKey(32);
+  state.settings.pushed = -1; save(false);
+  const url = pairLink();
+  if (how === 'copy') copyText(url, 'Enlace copiado. Subiendo copia cifrada para el móvil…');
+  else if (how === 'share') navigator.share({ title: 'Finanzas', text: 'Vincular Finanzas', url }).catch(() => { });
+  else {
+    modal('Vincular con un QR', '<div id="qr-box">' + qrSVG(url) + '</div><p class="note">Ábrelo con la cámara del otro dispositivo. Contiene tu clave: no le hagas fotos ni lo compartas. Se borra solo al cerrar o al minuto.</p>');
+    const wipe = () => { clearTimeout(tm); if ($('qr-box')) $('qr-box').innerHTML = '<p class="muted">Código caducado. Vuelve a pulsar «Vincular con QR».</p>'; }, tm = setTimeout(wipe, 60e3);
+    $('modal').addEventListener('close', wipe, { once: true });
+  }
+  syncNow(how !== 'qr');
+}
+
+// ===== Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) =====
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushPlan() {
+  const list = (a, fn) => a.map(fn).sort((x, y) => x.id < y.id ? -1 : 1);
+  return {
+    low: +state.settings.lowBal || 0,
+    alerts: list(state.priceAlerts.filter(a => a.active), a => ({ id: a.id, sym: a.sym, dir: a.dir, target: a.target, yahoo: isCryptoish(a.sym) ? '' : (state.assets[a.sym]?.yahoo || a.sym) })),
+    derivs: list(derivRows().filter(d => d.liq && d.markSym), d => ({ id: String(d.acc || '') + d.id, name: d.instr, sym: d.markSym, side: d.side, liq: +(+d.liq).toPrecision(3), eur: d.quote === 'EUR' })),
+    banks: list(state.accounts.filter(a => a.ebUid && a.useApi !== false), a => ({ id: a.id, uid: a.ebUid, name: a.name })),
+    charges: list(upcoming(31), x => ({ id: x.name + '|' + x.next, name: fmtMerchant(x.name), date: x.next }))
+  };
+}
+async function uploadPushPlan(sub = null) {
+  const plan = pushPlan(), txt = JSON.stringify(plan); let h = 5381; for (let i = 0; i < txt.length; i++) h = (h * 33 ^ txt.charCodeAt(i)) >>> 0;
+  if (!sub && state.settings.pushSig === String(h)) return;
+  const r = await api('/push', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId, plan, sub }) });
+  state.settings.pushSig = String(h);
+  if (!r.active) { state.settings.pushOn = false; toast('Los avisos con la app cerrada se han desactivado. Vuelve a activarlos en Ajustes.'); }
+  saveDeferred(false);
+}
+let pushTimer = 0;
+function schedulePushPlan() {
+  if (!state.settings.pushOn || pushTimer) return;
+  pushTimer = setTimeout(() => { pushTimer = 0; uploadPushPlan().catch(() => { }); }, 8000);
+}
+async function setPush(on) {
+  const reg = pushSupported() ? await navigator.serviceWorker.getRegistration() : null;
+  if (on) {
+    if (!reg) return toast('Este navegador no admite avisos. En iPhone, instala antes la app en la pantalla de inicio.');
+    if (await Notification.requestPermission() !== 'granted') return toast('Has bloqueado los avisos. Permítelos en los ajustes del navegador.');
+    const { key } = await api('/push/key');
+    await (await reg.pushManager.getSubscription())?.unsubscribe();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ub64(key) });
+    await uploadPushPlan(sub.toJSON());
+    state.settings.pushOn = true; save(false); render();
+    await api('/push/test', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId }) });
+    toast('Avisos activados. Te acaba de llegar uno de prueba.');
+  } else {
+    await api('/push', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId, remove: true }) });
+    await (await reg?.pushManager.getSubscription())?.unsubscribe();
+    state.settings.pushOn = false; state.settings.pushSig = ''; save(false); render(); toast('Avisos desactivados en este dispositivo');
   }
 }

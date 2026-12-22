@@ -9,115 +9,117 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `addDays(s, n)` · js/state.js:14
 - `monthAdd(m, n)` · js/state.js:16
 - `fmtDate(s, o)` · js/state.js:21
-- `nf(n, d = 2, min = d)` · js/state.js:29
-- `money(eur, opts = {})` · js/state.js:35
-- `moneyBig(eur)` · js/state.js:44
-- `toNum(v)` · js/state.js:51
-- `toDate(v, dmy = true)` · js/state.js:61
-- `download(name, text, type = 'application/json')` · js/state.js:74
-- `copyText(t, msg = 'Copiado')` · js/state.js:78
-- `defaults()` · js/state.js:149
-- `load()` · js/state.js:172
-- `migrate(o)` · js/state.js:177
-- `autoBackup(force = false)` · js/state.js:194
-- `backupInfo()` · js/state.js:215
-- `restoreAutomaticBackup()` · js/state.js:216
-- `persistState(silent = false)` · js/state.js:227
-- `scheduleAutoBackup()` · js/state.js:245
-- `save(sync = true)` · js/state.js:250
-- `saveDeferred(sync = false)` · js/state.js:257
-- `stateCoreJson()` · js/state.js:265
-- `stampChanges(before)` · js/state.js:269
-- `change(fn, msg)` · js/state.js:285
-- `undo()` · js/state.js:292
-- `toast(text, canUndo = false)` · js/state.js:301
-### Sincronización cifrada entre dispositivos · línea 306
-- `b64u(b)` · js/state.js:307
-- `syncKey()` · js/state.js:309
-- `syncId()` · js/state.js:310
-- `syncPayload()` · js/state.js:311
-- `encrypt(obj)` · js/state.js:312
-- `decrypt(s)` · js/state.js:318
-- `mergeStates(local, remote)` · js/state.js:323
-- `scheduleSync(ms = 1500)` · js/state.js:354
-- `syncNow(manual = false)` · js/state.js:355
-- `ago(t)` · js/state.js:413
-- `paintSync()` · js/state.js:414
-- `pairLink()` · js/state.js:421
-- `isSafeWorkerUrl(u)` · js/state.js:427
-- `readPair()` · js/state.js:436
-- `instKey(a)` · js/state.js:471
-- `assetColor(sym)` · js/state.js:480
+- `nf(n, d = 2, min = d)` · js/state.js:32
+- `money(eur, opts = {})` · js/state.js:38
+- `moneyBig(eur)` · js/state.js:47
+- `toNum(v)` · js/state.js:54
+- `toDate(v, dmy = true)` · js/state.js:64
+- `download(name, text, type = 'application/json')` · js/state.js:77
+- `copyText(t, msg = 'Copiado')` · js/state.js:81
+- `defaults()` · js/state.js:152
+- `load()` · js/state.js:175
+- `migrate(o)` · js/state.js:180
+- `autoBackup(force = false)` · js/state.js:197
+- `backupInfo()` · js/state.js:218
+- `restoreAutomaticBackup()` · js/state.js:219
+- `persistState(silent = false)` · js/state.js:230
+- `scheduleAutoBackup()` · js/state.js:248
+- `save(sync = true)` · js/state.js:253
+- `saveDeferred(sync = false)` · js/state.js:260
+- `stateCoreJson()` · js/state.js:268
+- `markStamp(grp, key)` · js/state.js:272
+- `touchSetting(key)` · js/state.js:274
+- `stampChanges(before)` · js/state.js:275
+- `change(fn, msg)` · js/state.js:290
+- `undo()` · js/state.js:297
+- `toast(text, canUndo = false)` · js/state.js:306
+### Sincronización cifrada entre dispositivos · línea 311
+- `b64u(b)` · js/state.js:312
+- `syncKey()` · js/state.js:314
+- `syncId()` · js/state.js:315
+- `syncPayload()` · js/state.js:316
+- `encrypt(obj)` · js/state.js:317
+- `decrypt(s)` · js/state.js:323
+- `mergeStates(local, remote)` · js/state.js:328
+- `scheduleSync(ms = 1500)` · js/state.js:359
+- `syncNow(manual = false)` · js/state.js:360
+- `ago(t)` · js/state.js:418
+- `paintSync()` · js/state.js:419
+- `pairLink()` · js/state.js:426
+- `isSafeWorkerUrl(u)` · js/state.js:432
+- `readPair()` · js/state.js:441
+- `instKey(a)` · js/state.js:476
+- `assetColor(sym)` · js/state.js:485
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
 - `beginCalcBatch()` · js/finance.js:21
-- `endCalcBatch()` · js/finance.js:22
-- `invalidateCalcCache()` · js/finance.js:23
-- `calcMemo(key, fn)` · js/finance.js:24
-- `merchantOf(desc)` · js/finance.js:51
-- `fmtMerchant(s)` · js/finance.js:65
-- `fmtFreq(days)` · js/finance.js:68
-### Traspasos a cuentas propias (titular = tú): nunca son gasto ni ingreso · línea 78
-- `ownNames()` · js/finance.js:80
-- `transferParty(desc)` · js/finance.js:88
-- `sameOwner(party, n)` · js/finance.js:93
-- `isSelfTransfer(t)` · js/finance.js:99
-- `categorize(t)` · js/finance.js:103
-- `reapplyRules()` · js/finance.js:114
-- `selfTransferCandidates(m)` · js/finance.js:125
-### Activos, divisas y normalización · línea 137
-- `normAsset(a)` · js/finance.js:145
-- `baseSym(instr)` · js/finance.js:150
-- `ensureAsset(sym)` · js/finance.js:157
-- `fx(cur)` · js/finance.js:159
-- `priceEUR(sym)` · js/finance.js:160
-- `fmtAssetPrice(sym, eur)` · js/finance.js:167
-- `trackedAssets()` · js/finance.js:175
-### Cartera, saldos y derivados en tiempo real · línea 184
-- `bankBalance(a)` · js/finance.js:185
-- `positionRows()` · js/finance.js:201
-- `accValue(a, rows)` · js/finance.js:215
-- `derivRows()` · js/finance.js:217
-- `derivSummary()` · js/finance.js:329
-- `netWorth()` · js/finance.js:341
-- `investmentSummary()` · js/finance.js:350
-- `snapshot()` · js/finance.js:363
-- `bankHistory(days = 365)` · js/finance.js:369
-- `reliableHistory(points)` · js/finance.js:387
-- `netSeries(days)` · js/finance.js:398
-- `changeWindow(days)` · js/finance.js:413
-- `invSeries(days)` · js/finance.js:435
-### Flujo mensual, previsiones y alertas · línea 465
-- `monthTotals(m = monthKey(today()` · js/finance.js:466
-- `lastMonths(n)` · js/finance.js:475
-- `recurring()` · js/finance.js:477
-- `liquidity()` · js/finance.js:491
-- `avgMonthlyExpense()` · js/finance.js:492
-- `cushion()` · js/finance.js:499
-- `pace()` · js/finance.js:500
-- `upcoming(days = 31)` · js/finance.js:507
-- `forecast()` · js/finance.js:522
-- `safeToSpend()` · js/finance.js:536
-- `topMerchants(m, n = 5)` · js/finance.js:543
-- `dailySpend(m)` · js/finance.js:544
-- `dailyFlow(m)` · js/finance.js:551
-- `goalSaved(g)` · js/finance.js:563
-- `describeApiAlert(raw)` · js/finance.js:565
-- `alerts()` · js/finance.js:602
-### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 637
-- `cuotaAhorro(base)` · js/finance.js:639
-- `matchTransfers(L)` · js/finance.js:640
-- `taxGroups()` · js/finance.js:649
-- `taxPrefetch(onStep)` · js/finance.js:654
-- `taxCompute()` · js/finance.js:665
-- `costBasis()` · js/finance.js:712
-- `balancesAt(date)` · js/finance.js:719
-- `modelo721(year)` · js/finance.js:720
-- `taxSummary(year, extra = 0)` · js/finance.js:726
-- `byCoin(disp)` · js/finance.js:731
-- `taxCSV(year)` · js/finance.js:732
-- `taxAIText(year)` · js/finance.js:741
+- `endCalcBatch()` · js/finance.js:30
+- `invalidateCalcCache()` · js/finance.js:31
+- `calcMemo(key, fn)` · js/finance.js:32
+- `merchantOf(desc)` · js/finance.js:60
+- `fmtMerchant(s)` · js/finance.js:74
+- `fmtFreq(days)` · js/finance.js:77
+### Traspasos a cuentas propias (titular = tú): nunca son gasto ni ingreso · línea 87
+- `ownNames()` · js/finance.js:89
+- `transferParty(desc)` · js/finance.js:97
+- `sameOwner(party, n)` · js/finance.js:102
+- `isSelfTransfer(t)` · js/finance.js:108
+- `categorize(t)` · js/finance.js:112
+- `reapplyRules()` · js/finance.js:123
+- `selfTransferCandidates(m)` · js/finance.js:134
+### Activos, divisas y normalización · línea 146
+- `normAsset(a)` · js/finance.js:154
+- `baseSym(instr)` · js/finance.js:159
+- `ensureAsset(sym)` · js/finance.js:166
+- `fx(cur)` · js/finance.js:168
+- `priceEUR(sym)` · js/finance.js:169
+- `fmtAssetPrice(sym, eur)` · js/finance.js:176
+- `trackedAssets()` · js/finance.js:184
+### Cartera, saldos y derivados en tiempo real · línea 193
+- `bankBalance(a)` · js/finance.js:194
+- `positionRows()` · js/finance.js:210
+- `accValue(a, rows)` · js/finance.js:224
+- `derivRows()` · js/finance.js:226
+- `derivSummary()` · js/finance.js:338
+- `netWorth()` · js/finance.js:350
+- `investmentSummary()` · js/finance.js:359
+- `snapshot()` · js/finance.js:372
+- `bankHistory(days = 365)` · js/finance.js:378
+- `reliableHistory(points)` · js/finance.js:396
+- `netSeries(days)` · js/finance.js:407
+- `changeWindow(days)` · js/finance.js:422
+- `invSeries(days)` · js/finance.js:444
+### Flujo mensual, previsiones y alertas · línea 474
+- `monthTotals(m = monthKey(today()` · js/finance.js:475
+- `lastMonths(n)` · js/finance.js:484
+- `recurring()` · js/finance.js:486
+- `liquidity()` · js/finance.js:500
+- `avgMonthlyExpense()` · js/finance.js:501
+- `cushion()` · js/finance.js:508
+- `pace()` · js/finance.js:509
+- `upcoming(days = 31)` · js/finance.js:516
+- `forecast()` · js/finance.js:531
+- `safeToSpend()` · js/finance.js:545
+- `topMerchants(m, n = 5)` · js/finance.js:552
+- `dailySpend(m)` · js/finance.js:553
+- `dailyFlow(m)` · js/finance.js:560
+- `goalSaved(g)` · js/finance.js:572
+- `describeApiAlert(raw)` · js/finance.js:574
+- `alerts()` · js/finance.js:611
+### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 646
+- `cuotaAhorro(base)` · js/finance.js:648
+- `matchTransfers(L)` · js/finance.js:649
+- `taxGroups()` · js/finance.js:658
+- `taxPrefetch(onStep)` · js/finance.js:663
+- `taxCompute()` · js/finance.js:674
+- `costBasis()` · js/finance.js:721
+- `balancesAt(date)` · js/finance.js:728
+- `modelo721(year)` · js/finance.js:729
+- `taxSummary(year, extra = 0)` · js/finance.js:735
+- `byCoin(disp)` · js/finance.js:740
+- `taxCSV(year)` · js/finance.js:741
+- `taxAIText(year)` · js/finance.js:750
 
 ## js/charts.js
 ### Estado de interfaz y gráficos interactivos SVG (propios, sin librerías) · línea 1
@@ -152,38 +154,40 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `pickKeeperTx(a, b)` · js/importers.js:190
 - `findBankDuplicatePairs(txList, onlyAccId = '')` · js/importers.js:197
 - `_findBankDuplicatePairsRaw(txList, onlyAccId = '')` · js/importers.js:208
-- `dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = ')` · js/importers.js:237
-- `parseOFX(text)` · js/importers.js:259
-- `parseQIF(text)` · js/importers.js:270
-- `readFile(file)` · js/importers.js:281
-- `importFiles(files)` · js/importers.js:297
-- `openImport(rows, det, fname, map)` · js/importers.js:311
-- `openMapper(rows, fname, rawText = '')` · js/importers.js:349
-- `openPositionsImport(rows, head, fname, map)` · js/importers.js:377
-- `importBackup(o)` · js/importers.js:401
-- `openAIImportModal(opts = {})` · js/importers.js:407
+- `dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = ')` · js/importers.js:241
+- `parseOFX(text)` · js/importers.js:263
+- `parseQIF(text)` · js/importers.js:274
+- `readFile(file)` · js/importers.js:285
+- `importFiles(files)` · js/importers.js:301
+- `openImport(rows, det, fname, map)` · js/importers.js:315
+- `openMapper(rows, fname, rawText = '')` · js/importers.js:353
+- `openPositionsImport(rows, head, fname, map)` · js/importers.js:381
+- `importBackup(o)` · js/importers.js:405
+- `openAIImportModal(opts = {})` · js/importers.js:411
 
 ## js/live.js
 ### Datos en directo (WebSocket, precios, velas OHLCV, técnico, radar y TradingView) · línea 1
 - `startLiveStream()` · js/live.js:8
-- `stopLiveStream()` · js/live.js:42
-- `flushLiveDOM()` · js/live.js:49
-- `patchLiveDOM(sym, eur, chg, prevEur)` · js/live.js:93
-- `checkPriceAlertsLive(sym, eur)` · js/live.js:104
-- `refreshPrices(force = false)` · js/live.js:115
-- `directPrices(cryptos)` · js/live.js:133
-- `priceAt(sym, t)` · js/live.js:140
-- `loadOHLCV(sym, interval = chartInterval, force = false,)` · js/live.js:157
-- `loadStrategyMarketData(force = false)` · js/live.js:179
-- `calcTechnical(closes)` · js/live.js:194
-- `loadAssetIntel(sym)` · js/live.js:205
-- `loadRadar(silent = false)` · js/live.js:220
-- `ensureRadarFresh()` · js/live.js:281
-- `searchTickers(q)` · js/live.js:285
-- `tvSymbol(sym)` · js/live.js:331
-- `tradingViewURL(sym)` · js/live.js:346
-- `exchangeTradeURL(ex, sym, type = '')` · js/live.js:350
-- `exchangeTradeLink(ex, sym, type = '', uaOverride = '')` · js/live.js:368
+- `stopLiveStream()` · js/live.js:43
+- `flushLiveDOM()` · js/live.js:50
+- `patchLiveDOM(sym, eur, chg, prevEur)` · js/live.js:98
+- `checkPriceAlertsLive(sym, eur)` · js/live.js:109
+- `refreshPrices(force = false)` · js/live.js:120
+- `directPrices(cryptos)` · js/live.js:138
+- `priceAt(sym, t)` · js/live.js:145
+- `loadOHLCV(sym, interval = chartInterval, force = false,)` · js/live.js:163
+- `ensureCandles()` · js/live.js:175
+- `fetchOHLCV(sym, interval, force, limit)` · js/live.js:181
+- `loadStrategyMarketData(force = false)` · js/live.js:203
+- `calcTechnical(closes)` · js/live.js:218
+- `loadAssetIntel(sym)` · js/live.js:229
+- `loadRadar(silent = false)` · js/live.js:244
+- `ensureRadarFresh()` · js/live.js:305
+- `searchTickers(q)` · js/live.js:309
+- `tvSymbol(sym)` · js/live.js:355
+- `tradingViewURL(sym)` · js/live.js:370
+- `exchangeTradeURL(ex, sym, type = '')` · js/live.js:374
+- `exchangeTradeLink(ex, sym, type = '', uaOverride = '')` · js/live.js:392
 
 ## js/connectors.js
 ### Conectores automáticos: Exchanges, Open Banking (Enable Banking), Wallets On-Chain y Worker · línea 1
@@ -209,6 +213,15 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `openConnectHub(initialTab = 'bancos')` · js/connectors.js:630
 - `openCloudBackups()` · js/connectors.js:854
 - `restoreCloudBackup(ts)` · js/connectors.js:869
+### Vincular otro dispositivo (enlace, compartir o QR) · línea 890
+- `qrMatrix(text)` · js/connectors.js:891
+- `qrSVG(text)` · js/connectors.js:938
+- `pairDevice(how)` · js/connectors.js:942
+### Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) · línea 957
+- `pushPlan()` · js/connectors.js:959
+- `uploadPushPlan(sub = null)` · js/connectors.js:969
+- `schedulePushPlan()` · js/connectors.js:978
+- `setPush(on)` · js/connectors.js:982
 
 ## js/strategy.js
 ### Plan Interactivo Multi-Exchange (OKX Spot Margin + Kraken + Derivados) · línea 1
@@ -304,36 +317,37 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `watchlistSymbols(list)` · js/views-desktop.js:386
 - `renderRadarPanel(compact = false)` · js/views-desktop.js:390
 - `marketChartDeck(sym)` · js/views-desktop.js:479
-- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:503
-- `scenTrackHTML(p)` · js/views-desktop.js:553
-- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:565
-- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:593
-- `vInvDesktop()` · js/views-desktop.js:631
-- `selfTransferCalloutHTML(m)` · js/views-desktop.js:686
-### 3. Movimientos (compartido + Escritorio) · línea 692
-- `filtered()` · js/views-desktop.js:694
-- `buildMovsContext()` · js/views-desktop.js:699
-- `renderMovsListHTML(rows, isDesktop)` · js/views-desktop.js:728
-- `vMovsDesktop()` · js/views-desktop.js:740
-### 4. Cuentas y Detalle de Cuenta · línea 780
-- `vAccountDetail(accId)` · js/views-desktop.js:781
-- `vCuentasDesktop()` · js/views-desktop.js:824
-### 5. Presupuestos y Alertas de precio · línea 841
-- `vGoalsDesktop()` · js/views-desktop.js:842
-### 6. Impuestos España · línea 864
-- `vTax()` · js/views-desktop.js:865
-### 7. Copiloto Studio (Escritorio) · línea 890
-- `vCopilotDesktop()` · js/views-desktop.js:891
-### 8. Ajustes · línea 912
-- `vAjustes()` · js/views-desktop.js:914
+- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:505
+- `scenTrackHTML(p)` · js/views-desktop.js:555
+- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:567
+- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:595
+- `vInvDesktop()` · js/views-desktop.js:633
+- `selfTransferCalloutHTML(m)` · js/views-desktop.js:688
+### 3. Movimientos (compartido + Escritorio) · línea 694
+- `filtered()` · js/views-desktop.js:696
+- `buildMovsContext()` · js/views-desktop.js:701
+- `renderMovsListHTML(rows, isDesktop)` · js/views-desktop.js:730
+- `vMovsDesktop()` · js/views-desktop.js:761
+### 4. Cuentas y Detalle de Cuenta · línea 792
+- `vAccountDetail(accId)` · js/views-desktop.js:793
+- `accGroupsHTML(nw, tpl)` · js/views-desktop.js:837
+- `vCuentasDesktop()` · js/views-desktop.js:844
+### 5. Presupuestos y Alertas de precio · línea 857
+- `vGoalsDesktop()` · js/views-desktop.js:858
+### 6. Impuestos España · línea 880
+- `vTax()` · js/views-desktop.js:881
+### 7. Copiloto Studio (Escritorio) · línea 906
+- `vCopilotDesktop()` · js/views-desktop.js:909
+### 8. Ajustes · línea 926
+- `vAjustes()` · js/views-desktop.js:928
 
 ## js/views-mobile.js
 ### Vistas Móviles (Editorial Táctil) · línea 1
 - `vResumenMobile()` · js/views-mobile.js:4
 - `vInvMobile()` · js/views-mobile.js:35
-- `vMovsMobile()` · js/views-mobile.js:66
-- `vCuentasMobile()` · js/views-mobile.js:97
-- `vCopilotMobile()` · js/views-mobile.js:114
+- `vMovsMobile()` · js/views-mobile.js:63
+- `vCuentasMobile()` · js/views-mobile.js:84
+- `vCopilotMobile()` · js/views-mobile.js:96
 
 ## js/app.js
 ### Navegación, ventanas modales, acciones, gestos y arranque · línea 1
@@ -345,43 +359,46 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `updateChromeIcons()` · js/app.js:88
 - `renderNav()` · js/app.js:103
 - `render()` · js/app.js:135
-### PWA · línea 153
-- `installState()` · js/app.js:158
-- `installApp()` · js/app.js:159
-- `repairPWA()` · js/app.js:164
-### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 170
-- `modal(title, html)` · js/app.js:171
-- `editTx(id)` · js/app.js:179
-- `quickAdd()` · js/app.js:191
-- `editOp(id)` · js/app.js:213
-- `editDeriv(id)` · js/app.js:226
-- `closeDerivModal(id)` · js/app.js:238
-- `editAcc(id)` · js/app.js:244
-- `editWalletModal()` · js/app.js:255
-- `editGoal(id)` · js/app.js:263
-- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:273
-- `openAddWatchModal()` · js/app.js:282
-- `openFlowDetailModal(m = monthKey(today()` · js/app.js:308
-- `assetIntelHTML(sym)` · js/app.js:339
-- `assetDetail(sym)` · js/app.js:348
-- `openCommandPalette()` · js/app.js:361
-### Drawer móvil y Gestos · línea 402
-- `resetDrawerGesture()` · js/app.js:403
-- `openDrawer()` · js/app.js:404
-- `closeDrawer()` · js/app.js:405
-- `showSwipePill(side, label)` · js/app.js:408
-- `hideSwipePill()` · js/app.js:419
-- `hasScrollableParent(el)` · js/app.js:422
-- `gPoint(e)` · js/app.js:427
-- `bindGestureMove()` · js/app.js:434
-- `unbindGestureMove()` · js/app.js:440
-- `gestureStart(e, isTouch = false)` · js/app.js:446
-- `gestureMove(e, isTouch = false)` · js/app.js:474
-- `gestureEnd(e, isTouch = false)` · js/app.js:533
-### Acciones centralizadas · línea 565
-- `confirmTwice(el)` · js/app.js:566
-- `act(a, el)` · js/app.js:568
-- `afterRender()` · js/app.js:1049
-- `refreshAll(force)` · js/app.js:1079
-- `readWorkerInputs(allowEmpty)` · js/app.js:1090
-- `init()` · js/app.js:1106
+### PWA · línea 154
+- `installState()` · js/app.js:159
+- `installApp()` · js/app.js:160
+- `repairPWA()` · js/app.js:165
+### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 171
+- `modal(title, html)` · js/app.js:172
+- `setTxCategory(t, cat, all)` · js/app.js:183
+- `quickCat(id)` · js/app.js:191
+- `editTx(id)` · js/app.js:196
+- `quickAdd()` · js/app.js:208
+- `editOp(id)` · js/app.js:230
+- `editDeriv(id)` · js/app.js:243
+- `closeDerivModal(id)` · js/app.js:255
+- `editAcc(id)` · js/app.js:261
+- `editWalletModal()` · js/app.js:272
+- `editGoal(id)` · js/app.js:280
+- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:290
+- `openAddWatchModal()` · js/app.js:299
+- `openFlowDetailModal(m = monthKey(today()` · js/app.js:325
+- `assetIntelHTML(sym)` · js/app.js:356
+- `assetDetail(sym)` · js/app.js:365
+- `openCommandPalette()` · js/app.js:378
+### Drawer móvil y Gestos · línea 419
+- `resetDrawerGesture()` · js/app.js:420
+- `openDrawer()` · js/app.js:421
+- `closeDrawer()` · js/app.js:422
+- `showSwipePill(side, label)` · js/app.js:425
+- `hideSwipePill()` · js/app.js:436
+- `hasScrollableParent(el)` · js/app.js:439
+- `gPoint(e)` · js/app.js:444
+- `bindGestureMove()` · js/app.js:451
+- `unbindGestureMove()` · js/app.js:457
+- `gestureStart(e, isTouch = false)` · js/app.js:463
+- `gestureMove(e, isTouch = false)` · js/app.js:491
+- `gestureEnd(e, isTouch = false)` · js/app.js:554
+### Acciones centralizadas · línea 590
+- `confirmTwice(el)` · js/app.js:591
+- `act(a, el)` · js/app.js:593
+- `openShared()` · js/app.js:1069
+- `afterRender()` · js/app.js:1078
+- `refreshAll(force)` · js/app.js:1109
+- `readWorkerInputs(allowEmpty)` · js/app.js:1120
+- `init()` · js/app.js:1136
