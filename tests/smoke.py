@@ -392,8 +392,8 @@ async def browser_checks():
           state.apiErrors=['Kraken: Error SSL/Cloudflare temporal en origen (HTTP 526)'];
           const list=alerts();
           const hasObj=list.some(a=>a.actionLabel==='Reintentar'&&/526/.test(a.title));
-          go('resumen');
-          const domOk=!!document.querySelector('.alert-item .alert-actions');
+          go('resumen'); render(); // go() no repinta si ya se está en esa pantalla
+          const domOk=[...document.querySelectorAll('.alert-item')].some(x=>/526/.test(x.textContent)&&x.querySelector('.alert-actions'));
           state.apiErrors=prev;
           return hasObj&&domOk;
         })()""")
