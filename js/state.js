@@ -193,34 +193,57 @@ function migrate(o) {
   if (!s.settings.deviceId) s.settings.deviceId = 'dev_' + uid();
   return s;
 }
-let _lastAutoBackupKey = '', _lastAutoBackupTs = 0;
-function autoBackup(force = false) {
+// Copias automáticas (las 7 últimas, una por día): en IndexedDB, para no llenar el localStorage donde viven los datos.
+// Si IndexedDB no está disponible se siguen guardando en localStorage como antes.
+let _bkReady = null, _bkDays = [], _bkLast = { day: '', ts: 0 };
+function bkRun(mode, fn) {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open('finanzas-copias', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('copias');
+    r.onerror = () => no(r.error);
+    r.onsuccess = () => {
+      const db = r.result, end = (f, x) => { db.close(); f(x); };
+      try { const t = db.transaction('copias', mode), q = fn(t.objectStore('copias')); t.oncomplete = () => end(ok, q.result); t.onabort = () => end(no, t.error); } catch (e) { end(no, e); }
+    };
+  });
+}
+const bkOldKeys = () => { try { return Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse(); } catch (e) { return []; } };
+async function bkInit() {
+  // Traslado de las copias antiguas: cada una se relee y se compara antes de borrar la original
+  for (const k of bkOldKeys()) try {
+    const day = k.slice(14), old = localStorage.getItem(k), cur = await bkRun('readonly', s => s.get(day));
+    const ts = x => { try { return JSON.parse(x).created || 0; } catch (e) { return -1; } };
+    if (!cur || ts(old) > ts(cur)) await bkRun('readwrite', s => s.put(old, day));
+    const saved = await bkRun('readonly', s => s.get(day));
+    if (saved && (saved === old || ts(saved) >= ts(old))) localStorage.removeItem(k);
+  } catch (e) { }
   try {
-    if (!state.accounts.length && !state.tx.length && !state.ledger.length) return;
-    const key = 'caudal_backup_' + today(), now = Date.now();
-    if (!force && _lastAutoBackupKey === key && now - _lastAutoBackupTs < 6 * 3600e3) return;
-    let shouldWrite = force || !localStorage.getItem(key);
-    if (!shouldWrite) {
-      try {
-        const prev = JSON.parse(localStorage.getItem(key));
-        const created = prev?.created || 0;
-        if (!created || now - created > 6 * 3600e3) shouldWrite = true;
-        else { _lastAutoBackupKey = key; _lastAutoBackupTs = created; }
-      } catch (e) { shouldWrite = true; }
-    }
-    if (shouldWrite) {
-      localStorage.setItem(key, JSON.stringify({ created: now, version: APP_VERSION, data: syncPayload() }));
-      _lastAutoBackupKey = key; _lastAutoBackupTs = now;
-      Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse().slice(7).forEach(k => localStorage.removeItem(k));
-    }
+    _bkDays = (await bkRun('readonly', s => s.getAllKeys())).sort().reverse();
+    if (_bkDays[0]) _bkLast = { day: _bkDays[0], ts: JSON.parse(await bkRun('readonly', s => s.get(_bkDays[0]))).created || 0 };
   } catch (e) { }
 }
-function backupInfo() { try { const keys = Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort().reverse(); return { count: keys.length, last: keys[0]?.slice(14) || '', key: keys[0] || '' }; } catch (e) { return { count: 0, last: '', key: '' }; } }
-function restoreAutomaticBackup() {
-  const b = backupInfo(); if (!b.key) return toast('Todavía no hay una copia automática.');
+async function autoBackup(force = false) {
+  if (!state.accounts.length && !state.tx.length && !state.ledger.length) return;
+  const make = () => JSON.stringify({ created: Date.now(), version: APP_VERSION, data: syncPayload() });
+  let json = force ? make() : ''; // la forzada se toma ya, antes de que cambien los datos
+  await (_bkReady = _bkReady || bkInit());
+  const day = today(), now = Date.now();
+  if (!force && _bkLast.day === day && now - _bkLast.ts < 6 * 3600e3) return;
+  json = json || make();
+  _bkLast = { day, ts: now };
+  try {
+    await bkRun('readwrite', s => s.put(json, day));
+    _bkDays = [day, ..._bkDays.filter(d => d !== day)].sort().reverse();
+    for (const d of _bkDays.splice(7)) await bkRun('readwrite', s => s.delete(d));
+  } catch (e) { try { localStorage.setItem('caudal_backup_' + day, json); bkOldKeys().slice(7).forEach(k => localStorage.removeItem(k)); } catch (e2) { } }
+}
+function backupInfo() { const days = [...new Set([..._bkDays, ...bkOldKeys().map(k => k.slice(14))])].sort().reverse(); return { count: days.length, last: days[0] || '' }; }
+async function restoreAutomaticBackup() {
+  await (_bkReady = _bkReady || bkInit());
+  const { last } = backupInfo(); if (!last) return toast('Todavía no hay una copia automática.');
   if (!confirm('Se mezclará la última copia automática con tus datos actuales. ¿Continuar?')) return;
   try {
-    const o = JSON.parse(localStorage.getItem(b.key)); const keep = {};
+    const o = JSON.parse(localStorage.getItem('caudal_backup_' + last) || await bkRun('readonly', s => s.get(last))), keep = {};
     for (const k of LOCAL_ONLY) keep[k] = state.settings[k];
     state = migrate(mergeStates(state, migrate(o.data))); Object.assign(state.settings, keep);
     state.dirty = (state.dirty || 0) + 1; save(); render(); toast('Copia automática recuperada y mezclada.');
@@ -325,6 +348,11 @@ async function decrypt(s) {
   if (mode === 'z') pt = new Uint8Array(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   return JSON.parse(new TextDecoder().decode(pt));
 }
+// Patrimonio de un mismo día en dos dispositivos: gana el más reciente; a igualdad, el más completo y luego un orden fijo (los dos eligen el mismo)
+function snapWins(a, b) {
+  const d = (a._m || 0) - (b._m || 0) || Object.keys(a).length - Object.keys(b).length;
+  return d ? d > 0 : JSON.stringify(a) > JSON.stringify(b);
+}
 function mergeStates(local, remote) {
   const out = clone(local), st = (o, g, k) => (o.stamps && o.stamps[g] && o.stamps[g][k]) || 0;
   out.deleted = { ...(remote.deleted || {}) }; for (const [k, v] of Object.entries(local.deleted || {})) out.deleted[k] = Math.max(v, out.deleted[k] || 0);
@@ -345,7 +373,7 @@ function mergeStates(local, remote) {
   }
   for (const [k, v] of Object.entries(remote.prices || {})) if (!out.prices[k] || (v.ts || 0) > (out.prices[k].ts || 0)) out.prices[k] = v;
   out.hist = { ...(remote.hist || {}), ...out.hist };
-  out.snaps = { ...(remote.snaps || {}), ...out.snaps };
+  for (const [d, v] of Object.entries(remote.snaps || {})) if (!out.snaps[d] || snapWins(v, out.snaps[d])) out.snaps[d] = v;
   out.ohlcv = { ...(remote.ohlcv || {}), ...out.ohlcv };
   for (const [k, v] of Object.entries(remote.apiBal || {})) if (!out.apiBal[k] || (v.ts || 0) > (out.apiBal[k].ts || 0)) out.apiBal[k] = v;
   for (const [k, v] of Object.entries(remote.apiMargin || {})) if (!out.apiMargin[k] || (v.ts || 0) > (out.apiMargin[k].ts || 0)) out.apiMargin[k] = v;
@@ -375,6 +403,8 @@ async function syncNow(manual = false) {
         const liveKeep = {}; for (const k of LOCAL_ONLY) liveKeep[k] = state.settings[k];
         state = migrate(mergeStates(state, remote)); Object.assign(state.settings, liveKeep);
         state.settings.lastRemote = r.updated; changed = true;
+        // Si aquí hay días pasados mejores que los del remoto, se suben para que ambos dispositivos muestren lo mismo
+        if (Object.keys(state.snaps).some(d => d < today() && JSON.stringify(state.snaps[d]) !== JSON.stringify(remote.snaps[d]))) state.dirty = (state.dirty || 0) + 1;
         if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
         if (typeof filt === 'object' && filt && (!filt.m || !state.tx.some(t => monthKey(t.date) === filt.m)) && state.tx.length) {
           let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }

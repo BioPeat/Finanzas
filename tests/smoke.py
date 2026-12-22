@@ -505,6 +505,17 @@ async def interaction_checks():
         await pg.wait_for_timeout(1500); await pg.wait_for_function("document.body.dataset.ready==='true'"); await pg.wait_for_timeout(700)
         r2 = await pg.evaluate("async()=>({imp:!!$('imp-ok'),left:await caches.has('compartido-finanzas'),hash:location.hash})")
         chk(r2 == {'imp': True, 'left': False, 'hash': ''}, 'Compartir un extracto abre el importador', f'Compartir: {r2}')
+        r = await pg.evaluate("""async()=>{const mk=s=>{const o=defaults();o.snaps=s;return o},J=JSON.stringify;
+          const same=(x,y)=>{const a=mergeStates(mk(x),mk(y)).snaps['2026-11-01'],b=mergeStates(mk(y),mk(x)).snaps['2026-11-01'];return J(a)===J(b)&&a.total};
+          return [same({'2026-11-01':{total:100,_m:5}},{'2026-11-01':{total:200,_m:9}}),same({'2026-11-01':{total:300,bank:1}},{'2026-11-01':{total:200}}),same({'2026-11-01':{total:100}},{'2026-11-01':{total:200}})]}""")
+        chk(r == [200, 300, 200], 'El historial de patrimonio queda igual en los dos dispositivos', f'Historial: {r}')
+        await pg.evaluate("()=>{state.accounts=[{id:'b1',name:'Banco',kind:'bank',currency:'EUR',manualBal:10,_m:1}];state.tx=[{id:'q',acc:'b1',date:today(),desc:'ORIGINAL',amount:-1,cat:'otros',_m:1}];persistState();for(let i=1;i<=9;i++)localStorage.setItem('caudal_backup_'+addDays(today(),-i),JSON.stringify({created:Date.now()-i*864e5,version:'v12',data:{...syncPayload(),marca:i}}))}")
+        await pg.goto('about:blank'); await pg.goto(base + 'index.html'); await pg.wait_for_function("document.body.dataset.ready==='true'")
+        r = await pg.evaluate("""async()=>{await _bkReady;await autoBackup(true);const i=backupInfo(),old=bkOldKeys().length,y=JSON.parse(await bkRun('readonly',s=>s.get(addDays(today(),-1)))).data.marca;
+          const n=(await bkRun('readonly',s=>s.getAllKeys())).length;state.tx=[];window.confirm=()=>true;await restoreAutomaticBackup();const back=state.tx.map(t=>t.desc).join();
+          const real=indexedDB.open;IDBFactory.prototype.open=()=>{throw Error('no')};await autoBackup(true);const fb=bkOldKeys().length;IDBFactory.prototype.open=real;
+          return {last:i.last===today(),count:i.count,old,y,n,back,fb}}""")
+        chk(r == {'last': True, 'count': 7, 'old': 0, 'y': 1, 'n': 7, 'back': 'ORIGINAL', 'fb': 1}, 'Copias automáticas trasladadas, recuperables y con respaldo', f'Copias: {r}')
         chk(not errs, 'Interacciones sin errores', 'Errores: ' + '; '.join(errs)[:300])
         await b.close()
     return out

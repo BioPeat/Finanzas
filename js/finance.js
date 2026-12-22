@@ -373,7 +373,7 @@ function snapshot() {
   if (!state.accounts.length) return;
   const nw = netWorth(), d = today(), prev = state.snaps[d];
   const v = { total: round(nw.total), ...Object.fromEntries(Object.entries(nw.parts).map(([k, x]) => [k, round(x)])) };
-  if (!prev || JSON.stringify(prev) !== JSON.stringify(v)) { state.snaps[d] = v; save(false); }
+  if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; save(false); }
 }
 function bankHistory(days = 365) {
   return calcMemo('bh:' + days, () => {
