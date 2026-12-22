@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-v12-30', SHARE_CACHE = 'compartido-finanzas';
+const CACHE = 'finanzas-v12-31', SHARE_CACHE = 'compartido-finanzas';
 const CORE = [
   './',
   'index.html',

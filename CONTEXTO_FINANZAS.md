@@ -1,6 +1,6 @@
 # CONTEXTO · Finanzas
 
-**Versión actual: v12** · revisión 30 · Worker **w6**
+**Versión actual: v12** · revisión 31 · Worker **w6**
 
 ## Qué es
 PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binance, OKX, Bybit), brókeres, wallets on-chain, derivados en vivo, flujo mensual, fiscalidad española y Copiloto IA (Gemini). Se publica en GitHub Pages con un Cloudflare Worker gratuito (`w6`).
@@ -28,10 +28,14 @@ PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binan
 - Rutas: `/push/key`, `/push`, `/push/test` (también permitidas en `finanzas-proxy`).
 - Copias en la nube: como mucho una cada 6 h, o siempre que la nueva encoja más de un 20 %.
 
+## Historial y copias locales
+- `snaps[día]._m`: hora del registro. Al mezclar gana el más reciente (`snapWins`), igual en todos los dispositivos.
+- Copias automáticas: IndexedDB `finanzas-copias` (7 días); si falla, `localStorage` (`caudal_backup_*`). `bkInit` traslada las antiguas releyéndolas antes de borrar.
+
 ## Archivos
 - `index.html` + `css/app.css` + `js/*.js`: aplicación modular completa.
 - `worker.js`: Worker `w6`.
-- `sw.js`: caché `finanzas-v12-30` (network-first con respaldo sin conexión), recepción de archivos compartidos (`/share` → `#compartido`) y avisos push.
+- `sw.js`: caché `finanzas-v12-31` (network-first con respaldo sin conexión), recepción de archivos compartidos (`/share` → `#compartido`) y avisos push.
 - `tests/smoke.py`: batería integral en navegador.
 - `tests/worker_smoke.mjs`: pruebas de rutas, CORS, TOKEN y KV del Worker `w6`.
 - `tools/`: generación de mapa y sincronización de versión.
