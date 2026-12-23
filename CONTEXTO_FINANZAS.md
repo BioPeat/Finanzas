@@ -1,6 +1,6 @@
 # CONTEXTO · Finanzas
 
-**Versión actual: v12** · revisión 31 · Worker **w6**
+**Versión actual: v12** · revisión 32 · Worker **w6**
 
 ## Qué es
 PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binance, OKX, Bybit), brókeres, wallets on-chain, derivados en vivo, flujo mensual, fiscalidad española y Copiloto IA (Gemini). Se publica en GitHub Pages con un Cloudflare Worker gratuito (`w6`).
@@ -32,10 +32,18 @@ PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binan
 - `snaps[día]._m`: hora del registro. Al mezclar gana el más reciente (`snapWins`), igual en todos los dispositivos.
 - Copias automáticas: IndexedDB `finanzas-copias` (7 días); si falla, `localStorage` (`caudal_backup_*`). `bkInit` traslada las antiguas releyéndolas antes de borrar.
 
+## Rendimiento
+- **Abrir**: `saveBoot()` guarda la última pantalla de Inicio en `finanzas_inicio` (regenerable; se borra con los datos) y el script en línea de `index.html` la pinta antes de cargar la app. Solo vale para la misma revisión y formato de pantalla.
+- **Versiones**: los archivos llevan `?v=revisión`, que en `sw.js` no cambia nunca. Tras subir `APP_REVISION`, ejecutar `tools/sincronizar_version.py` (pone la revisión y recalcula las huellas CSP). La navegación da 120 ms a la red si hay copia; una versión nueva entra en la siguiente apertura, ya descargada entera.
+- **Cálculos**: `txMemo` para lo que solo depende de movimientos, cuentas y saldos (sobrevive a los precios) y `calcMemo` para lo que usa precios. `txIndex()`, `flowOf(mes)`, `txByDate()` evitan recorrer `state.tx`.
+- **Pintar**: `render()` compara y cambia solo lo distinto (`patchHTML`). `render(true)` es el repintado de fondo.
+- **Guardar**: `change()` pinta primero y escribe a los 60 ms; `flushSave()` lo adelanta si la app se oculta, se cierra o va a usar la red.
+- **Deslizar**: la pestaña vecina se prepara en reposo (`preparePanes`) y se mueve con el dedo; al soltar, `commitPane` la convierte en `#main` sin repintar. Los toques se escuchan en el elemento tocado (`bindGestureMove`) y los precios en directo esperan a que acabe el gesto: si un repintado quita ese elemento, el documento deja de recibir el dedo.
+
 ## Archivos
 - `index.html` + `css/app.css` + `js/*.js`: aplicación modular completa.
 - `worker.js`: Worker `w6`.
-- `sw.js`: caché `finanzas-v12-31` (network-first con respaldo sin conexión), recepción de archivos compartidos (`/share` → `#compartido`) y avisos push.
+- `sw.js`: caché `finanzas-v12-<revisión>` (ver «Rendimiento»), recepción de archivos compartidos (`/share` → `#compartido`) y avisos push.
 - `tests/smoke.py`: batería integral en navegador.
 - `tests/worker_smoke.mjs`: pruebas de rutas, CORS, TOKEN y KV del Worker `w6`.
 - `tools/`: generación de mapa y sincronización de versión.

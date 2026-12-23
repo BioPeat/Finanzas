@@ -14,26 +14,44 @@ const CATS = [
 const CAT_MAP = new Map(CATS.map(c => [c.id, c]));
 const CAT_OTROS = CAT_MAP.get('otros');
 const catById = id => CAT_MAP.get(id) || CAT_OTROS;
-const catColor = id => 'var(' + catById(id).color + ')';
 
-// Caché persistente entre renders (solo activa dentro de beginCalcBatch/endCalcBatch; fuera del lote siempre calcula fresco)
-let _calcBatchDepth = 0, _calcCache = Object.create(null), _calcStateRef = null, _calcStateUpd = -1;
+// Cachés persistentes entre renders (solo activas dentro de beginCalcBatch/endCalcBatch; fuera del lote siempre se calcula fresco).
+// calcMemo: depende de precios. txMemo: solo de movimientos, cuentas y saldos; sobrevive a los tics de precio.
+let _calcBatchDepth = 0, _calcCache = Object.create(null), _txCache = Object.create(null), _calcStateRef = null, _calcStateUpd = -1, _calcDay = '';
 function beginCalcBatch() {
-  if (++_calcBatchDepth === 1) {
-    if (_calcStateRef !== state || _calcStateUpd !== state.updated) {
-      _calcCache = Object.create(null);
-      _calcStateRef = state;
-      _calcStateUpd = state.updated;
-    }
-  }
+  if (++_calcBatchDepth > 1) return;
+  const day = today();
+  if (_calcStateRef === state && _calcStateUpd === state.updated && _calcDay === day) return;
+  invalidateCalcCache(); _calcStateRef = state; _calcStateUpd = state.updated; _calcDay = day;
 }
 function endCalcBatch() { if (_calcBatchDepth > 0) _calcBatchDepth--; }
-function invalidateCalcCache() { _calcCache = Object.create(null); _calcStateUpd = -1; }
-function calcMemo(key, fn) {
-  if (!_calcBatchDepth) return fn();
-  if (Object.prototype.hasOwnProperty.call(_calcCache, key)) return _calcCache[key];
-  return (_calcCache[key] = fn());
+function invalidateCalcCache() { _calcCache = Object.create(null); _txCache = Object.create(null); _calcStateUpd = -1; }
+function invalidatePriceCache(prev = state.updated) {
+  _calcCache = Object.create(null);
+  if (_calcStateRef === state && _calcStateUpd === prev) _calcStateUpd = state.updated;
 }
+function calcMemo(key, fn, cache = _calcCache) {
+  if (!_calcBatchDepth) return fn();
+  return key in cache ? cache[key] : (cache[key] = fn());
+}
+const txMemo = (key, fn) => calcMemo(key, fn, _txCache);
+// Movimientos agrupados una sola vez por mes y por cuenta. «flow» deja fuera los traspasos internos.
+function txIndex() {
+  return txMemo('txi', () => {
+    const month = new Map(), flow = new Map(), acc = new Map(), add = (m, k, t) => { const a = m.get(k); if (a) a.push(t); else m.set(k, [t]); };
+    let first = '', last = '';
+    for (const t of state.tx) {
+      const m = monthKey(t.date); add(month, m, t); if (!isInternal(t)) add(flow, m, t); add(acc, t.acc, t);
+      if (t.date && (!first || t.date < first)) first = t.date;
+      if (t.date > last) last = t.date;
+    }
+    return { month, flow, acc, first, last };
+  });
+}
+const flowOf = m => txIndex().flow.get(m) || [];
+const byDateDesc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ord ?? 0) - (b.ord ?? 0);
+const txByDate = () => txMemo('txd', () => state.tx.slice().sort(byDateDesc));
+const accTxAsc = id => txMemo('txa:' + id, () => (txIndex().acc.get(id) || []).slice().sort((a, b) => -byDateDesc(a, b)));
 
 const RULES_BASE = [
   [/N[OÓ]MINA|TR NOMINA|PAGO DE N[OÓ]MINA/, 'nomina'],
@@ -87,7 +105,7 @@ const INIT_ADJUST_RE = /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULA
 // ===== Traspasos a cuentas propias (titular = tú): nunca son gasto ni ingreso =====
 const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 function ownNames() {
-  return calcMemo('ownNames', () => {
+  return txMemo('ownNames', () => {
     const raw = String(state.settings.ownNames || '').split(/[;,\n]/);
     for (const a of state.accounts) if (a.holder) raw.push(a.holder);
     return [...new Set(raw.map(normName).filter(n => n.length >= 6))];
@@ -147,9 +165,7 @@ function selfTransferCandidates(m) {
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
 const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD', 'USDE', 'EURC', 'EURI', 'EURT', 'USD1'];
 const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', index: 'Índices', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };
-const CLASS_COLOR = { cash: '--c3', crypto: '--c2', stable: '--c8', etf: '--c1', fund: '--c5', stock: '--c6', index: '--c1', bond: '--c4', deriv: '--c7', other: '--c3' };
 const KIND_NAMES = { bank: 'Banco', exchange: 'Exchange', broker: 'Bróker / fondos', wallet: 'Monedero / On-chain', cash: 'Efectivo' };
-const KIND_ICON = { bank: 'bank', exchange: 'coin', broker: 'chart', wallet: 'shield', cash: 'wallet' };
 
 function normAsset(a) {
   let s = String(a || '').toUpperCase().trim().replace(/\.(S|M|F|B|P)$/, '').replace(/^LD(?=[A-Z]{2,})/, '');
@@ -192,14 +208,14 @@ function trackedAssets() {
 
 // ===== Cartera, saldos y derivados en tiempo real =====
 function bankBalance(a) {
-  return calcMemo('bb:' + a.id, () => {
+  return txMemo('bb:' + a.id, () => {
     if (a.ebUid && a.useApi !== false) {
       const cur = a.currency || 'EUR';
       const apiVal = state.apiBal?.[a.id]?.assets?.[cur];
       if (apiVal != null && isFinite(apiVal)) return +apiVal;
       if (a.ebBal != null && isFinite(a.ebBal)) return +a.ebBal;
     }
-    const txs = state.tx.filter(t => t.acc === a.id).sort((x, y) => x.date.localeCompare(y.date) || ((y.ord ?? 0) - (x.ord ?? 0)));
+    const txs = accTxAsc(a.id);
     if (!txs.length) return +a.manualBal || 0;
     let base = null, idx = -1;
     for (let i = txs.length - 1; i >= 0; i--) if (txs[i].bal != null && isFinite(txs[i].bal)) { base = txs[i].bal; idx = i; break; }
@@ -371,24 +387,24 @@ function investmentSummary() {
 }
 function snapshot() {
   if (!state.accounts.length) return;
-  const nw = netWorth(), d = today(), prev = state.snaps[d];
+  beginCalcBatch(); let nw; try { nw = netWorth(); } finally { endCalcBatch(); }
+  const d = today(), prev = state.snaps[d];
   const v = { total: round(nw.total), ...Object.fromEntries(Object.entries(nw.parts).map(([k, x]) => [k, round(x)])) };
-  if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; save(false); }
+  if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; saveDeferred(false); }
 }
 function bankHistory(days = 365) {
-  return calcMemo('bh:' + days, () => {
+  return txMemo('bh:' + days, () => {
     const out = {};
-    let first = today();
-    for (const t of state.tx) if (t.date && t.date < first) first = t.date;
-    const since = addDays(today(), -days), afterFirst = addDays(first, -1);
+    const end = today(), old = txIndex().first, first = old && old < end ? old : end;
+    const since = addDays(end, -days), afterFirst = addDays(first, -1);
     const start = since > afterFirst ? since : afterFirst;
     for (const a of state.accounts) {
       if (a.kind !== 'bank') continue;
-      const txs = state.tx.filter(t => t.acc === a.id).sort((x, y) => x.date.localeCompare(y.date) || ((y.ord ?? 0) - (x.ord ?? 0)));
+      const txs = accTxAsc(a.id);
       let bal = bankBalance(a); const ends = {};
       for (let i = txs.length - 1; i >= 0; i--) { if (!(txs[i].date in ends)) ends[txs[i].date] = bal; bal -= txs[i].amount; }
       let cur = bal; for (const d of Object.keys(ends).sort()) if (d < start) cur = ends[d];
-      for (let d = start; d <= today(); d = addDays(d, 1)) { if (d in ends) cur = ends[d]; out[d] = (out[d] || 0) + cur; }
+      for (let d = start; d <= end; d = addDays(d, 1)) { if (d in ends) cur = ends[d]; out[d] = (out[d] || 0) + cur; }
     }
     return out;
   });
@@ -473,8 +489,8 @@ function invSeries(days) {
 
 // ===== Flujo mensual, previsiones y alertas =====
 function monthTotals(m = monthKey(today())) {
-  return calcMemo('mt:' + m, () => {
-    const t = state.tx.filter(x => monthKey(x.date) === m && !isInternal(x));
+  return txMemo('mt:' + m, () => {
+    const t = flowOf(m);
     const inc = sum(t.filter(x => x.amount > 0 && catById(x.cat).kind === 'income').map(x => x.amount));
     const exp = -sum(t.filter(x => x.amount < 0).map(x => x.amount));
     const byCat = {}; for (const x of t) if (x.amount < 0) byCat[x.cat] = (byCat[x.cat] || 0) - x.amount;
@@ -484,7 +500,7 @@ function monthTotals(m = monthKey(today())) {
 function lastMonths(n) { const m = monthKey(today()), out = []; for (let i = n - 1; i >= 0; i--) out.push(monthAdd(m, -i)); return out; }
 const REC_EXCLUDE = new Set(['super', 'restaurantes', 'combustible', 'compras', 'movilidad', 'efectivo', 'otros']);
 function recurring() {
-  return calcMemo('recurring', () => {
+  return txMemo('recurring', () => {
     const by = {};
     for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) { const k = merchantOf(t.desc); (by[k] = by[k] || []).push(t); }
     const out = [];
@@ -496,10 +512,8 @@ function recurring() {
     return out.sort((a, b) => b.amount - a.amount);
   });
 }
-const isLiquid = r => r.bank || r.cls === 'cash' || r.cls === 'stable';
-function liquidity() { return sum(netWorth().rows.filter(isLiquid).map(r => r.eur)); }
 function avgMonthlyExpense() {
-  return calcMemo('avgExp', () => {
+  return txMemo('avgExp', () => {
     const closed = lastMonths(4).slice(0, 3).map(monthTotals).filter(t => t.n >= 3 && t.exp > 0);
     const ms = closed.length >= 2 ? closed : lastMonths(3).map(monthTotals).filter(t => t.exp > 0);
     return ms.length ? sum(ms.map(t => t.exp)) / ms.length : monthTotals(monthKey(today())).exp;
@@ -507,17 +521,18 @@ function avgMonthlyExpense() {
 }
 function cushion() { const e = avgMonthlyExpense(), bankCash = sum(netWorth().rows.filter(r => r.bank).map(r => r.eur)); return e > 0 ? bankCash / e : null; }
 function pace() {
-  return calcMemo('pace', () => {
+  return txMemo('pace', () => {
     const t = today(), d = +t.slice(8), m = monthKey(t), pm = monthAdd(m, -1), lim = pm + '-' + String(d).padStart(2, '0');
-    const spent = (mm, until) => -sum(state.tx.filter(x => monthKey(x.date) === mm && x.amount < 0 && !isInternal(x) && (!until || x.date <= until)).map(x => x.amount));
+    const spent = (mm, until) => -sum(flowOf(mm).filter(x => x.amount < 0 && x.date <= until).map(x => x.amount));
     const now = spent(m, t), prev = spent(pm, lim); return { now, prev, diff: prev ? (now - prev) / prev * 100 : null };
   });
 }
 function upcoming(days = 31) {
-  return calcMemo('up:' + Math.round(days), () => {
-    const t = today(), out = [];
-    for (const r of recurring()) {
-      const ts = state.tx.filter(x => merchantOf(x.desc) === r.name && x.amount < 0).map(x => x.date).sort();
+  return txMemo('up:' + Math.round(days), () => {
+    const t = today(), out = [], recs = recurring(), dates = new Map(recs.map(r => [r.name, []]));
+    if (recs.length) for (const x of state.tx) if (x.amount < 0) dates.get(merchantOf(x.desc))?.push(x.date);
+    for (const r of recs) {
+      const ts = dates.get(r.name).sort();
       if (ts.length < 2) continue;
       const gaps = ts.slice(1).map((d, i) => (Date.parse(d) - Date.parse(ts[i])) / 864e5).filter(g => g > 20);
       const every = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 30;
@@ -529,15 +544,15 @@ function upcoming(days = 31) {
   });
 }
 function forecast() {
-  return calcMemo('forecast', () => {
+  return txMemo('forecast', () => {
     const t = today(), m = monthKey(t), end = monthAdd(m, 1) + '-01', left = Math.max(0, (Date.parse(end) - Date.parse(t)) / 864e5 - 1);
     const bal = sum(state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').map(bankBalance));
     const fixed = sum(upcoming(left + 1).filter(u => u.next < end).map(u => u.amount));
     const rec = new Set(recurring().map(r => r.name)), ms = lastMonths(4).slice(0, 3);
-    const varSpend = sum(state.tx.filter(x => ms.includes(monthKey(x.date)) && x.amount < 0 && !isInternal(x) && !rec.has(merchantOf(x.desc))).map(x => -x.amount));
-    const days = new Set(state.tx.filter(x => ms.includes(monthKey(x.date))).map(x => monthKey(x.date))).size * 30 || 30;
+    const varSpend = sum(ms.flatMap(flowOf).filter(x => x.amount < 0 && !rec.has(merchantOf(x.desc))).map(x => -x.amount));
+    const days = ms.filter(x => txIndex().month.has(x)).length * 30 || 30;
     const daily = varSpend / days;
-    const paid = state.tx.some(x => monthKey(x.date) === m && x.cat === 'nomina'), lastNom = state.tx.filter(x => x.cat === 'nomina').sort((a, b) => b.date.localeCompare(a.date))[0];
+    const paid = (txIndex().month.get(m) || []).some(x => x.cat === 'nomina'), lastNom = txByDate().find(x => x.cat === 'nomina');
     const salary = !paid && lastNom ? lastNom.amount : 0;
     return { bal, fixed, variable: daily * left, salary, end: bal - fixed - daily * left + salary, left };
   });
@@ -549,19 +564,17 @@ function safeToSpend() {
   const capByBal = Math.max(0, f.bal + f.salary - f.fixed - floor);
   return { per: Math.min(monthRoom, capByBal) / left, left, floor, f };
 }
-function topMerchants(m, n = 5) { const by = {}; for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) { const k = merchantOf(x.desc); by[k] = by[k] || { name: k, total: 0, n: 0, cat: x.cat }; by[k].total -= x.amount; by[k].n++; } return Object.values(by).sort((a, b) => b.total - a.total).slice(0, n); }
 function dailySpend(m) {
-  return calcMemo('ds:' + m, () => {
+  return txMemo('ds:' + m, () => {
     const out = {};
-    for (const x of state.tx) if (monthKey(x.date) === m && x.amount < 0 && !isInternal(x)) out[x.date] = (out[x.date] || 0) - x.amount;
+    for (const x of flowOf(m)) if (x.amount < 0) out[x.date] = (out[x.date] || 0) - x.amount;
     return out;
   });
 }
 function dailyFlow(m) {
-  return calcMemo('df:' + m, () => {
+  return txMemo('df:' + m, () => {
     const out = {};
-    for (const x of state.tx) {
-      if (monthKey(x.date) !== m || isInternal(x)) continue;
+    for (const x of flowOf(m)) {
       const d = out[x.date] || (out[x.date] = { inc: 0, exp: 0 });
       if (x.amount < 0) d.exp -= x.amount;
       else if (x.amount > 0 && catById(x.cat).kind === 'income') d.inc += x.amount;
@@ -608,6 +621,19 @@ function describeApiAlert(raw) {
     secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
   };
 }
+// Gastos de los últimos 10 días que triplican la mediana de su categoría
+function oddSpends() {
+  return txMemo('odd', () => {
+    const old = addDays(today(), -30), recent = addDays(today(), -10), hist = {}, cand = [];
+    for (const t of state.tx) {
+      if (t.amount >= 0 || isInternal(t)) continue;
+      if (t.date < old) (hist[t.cat] = hist[t.cat] || []).push(-t.amount);
+      else if (t.amount < -50 && t.date >= recent) cand.push(t);
+    }
+    for (const k in hist) hist[k].sort((a, b) => a - b);
+    return cand.filter(t => { const h = hist[t.cat] || []; return h.length >= 4 && -t.amount > h[Math.floor(h.length / 2)] * 3; });
+  });
+}
 function alerts() {
   const out = [], m = monthKey(today()), mt = monthTotals(m);
   const add = (id, lvl, txt, extra = {}) => {
@@ -628,8 +654,7 @@ function alerts() {
     const p = priceEUR(pa.sym);
     if (p && ((pa.dir === 'above' && p >= pa.target) || (pa.dir === 'below' && p <= pa.target))) add('pa|' + pa.id + '|' + today(), 'info', 'Alerta de precio ' + pa.sym + ': ' + nf(p, p < 1 ? 4 : 2) + ' € (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', { title: pa.sym + ' alcanzó ' + nf(p, p < 1 ? 4 : 2) + ' €', desc: 'Se cumplió tu alerta (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', actionLabel: 'Ver gráfico', actionAttr: 'data-select-sym="' + esc(pa.sym) + '"' });
   }
-  const hist = {}; for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && t.date < addDays(today(), -30)) (hist[t.cat] = hist[t.cat] || []).push(-t.amount);
-  for (const t of state.tx.filter(t => t.amount < -50 && t.date >= addDays(today(), -10) && !isInternal(t))) { const h = (hist[t.cat] || []).sort((a, b) => a - b), med = h[Math.floor(h.length / 2)]; if (h.length >= 4 && -t.amount > med * 3) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').', { title: 'Gasto poco habitual: ' + fmtMerchant(merchantOf(t.desc)) + ' (' + nf(-t.amount, 0) + ' €)', desc: 'Triplica tu gasto típico en ' + catById(t.cat).name + '.', actionLabel: 'Revisar', actionAttr: 'data-tx="' + esc(t.id) + '"' }); }
+  for (const t of oddSpends()) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').', { title: 'Gasto poco habitual: ' + fmtMerchant(merchantOf(t.desc)) + ' (' + nf(-t.amount, 0) + ' €)', desc: 'Triplica tu gasto típico en ' + catById(t.cat).name + '.', actionLabel: 'Revisar', actionAttr: 'data-tx="' + esc(t.id) + '"' });
   const nw = netWorth();
   for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + today(), p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').', { title: r.asset + ' ' + pct(p.chg) + ' en 24 h', desc: nf(r.eur, 0) + ' € en ' + accName(r.acc) + '.', actionLabel: 'Ver activo', actionAttr: 'data-asset="' + esc(r.asset) + '"' }); }
   if (nw.unpriced.length) add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + '. Revisa su ticker en Mercados.', { title: 'Activos sin cotización', desc: [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + ' no tienen precio en vivo.', actionLabel: 'Ir a Mercados', actionAttr: 'data-go="inversiones"' });
@@ -638,7 +663,7 @@ function alerts() {
     add('api|' + e, 'err', 'Conexión: ' + e, d);
   }
   if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), { title: 'Error al sincronizar dispositivos', desc: state.syncError || 'No se pudo subir o descargar la copia cifrada.', actionLabel: 'Reintentar', actionAttr: 'data-act="sync-now"' });
-  const lastTx = state.tx.map(t => t.date).sort().at(-1); if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', { title: 'Extracto bancario desactualizado', desc: 'Último movimiento del ' + fmtDate(lastTx) + '.', actionLabel: 'Actualizar', actionAttr: 'data-act="refresh"' });
+  const lastTx = txIndex().last; if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', { title: 'Extracto bancario desactualizado', desc: 'Último movimiento del ' + fmtDate(lastTx) + '.', actionLabel: 'Actualizar', actionAttr: 'data-act="refresh"' });
   if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt, a);
   return out;
 }
@@ -719,7 +744,7 @@ function taxCompute() {
   return { years, lots, gaps, missingPrice: [...missingPrice] };
 }
 function costBasis() {
-  return calcMemo('costBasis', () => {
+  return txMemo('costBasis', () => {
     const r = taxCompute(), out = {};
     for (const [a, ls] of Object.entries(r.lots)) { const q = sum(ls.map(l => l.qty)); out[a] = { qty: q, cost: sum(ls.map(l => l.qty * l.cpu)), missing: ls.some(l => l.missing && l.qty > 1e-9) }; }
     return out;

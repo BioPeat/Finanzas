@@ -120,6 +120,9 @@ function calcRSI(arr, period = 14) {
   return 100 - (100 / (1 + avgG / avgL));
 }
 
+const liqBuffer = pct => Math.min(0.4, Math.max(0.01, (+pct || 5) / 100));
+const liqPriceOf = (debt, qty, buffer) => qty > 0 && debt > 0 ? debt / (qty * (1 - buffer)) : 0;
+
 function closedWeeklyCloses(candles) {
   if (!Array.isArray(candles) || !candles.length) return [];
   const last = candles.at(-1);
@@ -128,7 +131,7 @@ function closedWeeklyCloses(candles) {
   return closed.map(c => +c[4]).filter(Number.isFinite);
 }
 
-function calcStrategyIndicators(cfg) {
+function calcStrategyIndicators() {
   const btcW = state.ohlcv?.['BTC|1w']?.candles || [];
   const btcD = state.ohlcv?.['BTC|1d']?.candles || [];
   const ethBtcW = state.ohlcv?.['ETHBTC|1w']?.candles || [];
@@ -139,10 +142,7 @@ function calcStrategyIndicators(cfg) {
   const liveEthUsd = state.prices?.ETH?.usd || 0;
 
   const sma = (arr, n) => arr.length >= n ? sum(arr.slice(-n)) / n : null;
-  const sma200w = sma(wCloses, 200);
-  const sma50w = sma(wCloses, 50);
-  const sma20w = sma(wCloses, 20);
-  const ema21w = calcEMA(wCloses, 21);
+  const sma200w = sma(wCloses, 200), sma50w = sma(wCloses, 50), sma20w = sma(wCloses, 20), ema21w = calcEMA(wCloses, 21);
   const rsi14w = calcRSI(wCloses, 14);
   const recentHigh = dCloses.length ? Math.max(...dCloses.slice(-90), liveBtcUsd || 0) : liveBtcUsd;
   const drawdownPct = recentHigh > 0 && liveBtcUsd > 0 ? ((liveBtcUsd - recentHigh) / recentHigh) * 100 : 0;
@@ -163,20 +163,9 @@ function calcStrategyIndicators(cfg) {
 
   return {
     hasWeekly: wCloses.length >= 50,
-    wCount: wCloses.length,
     btcPrice: liveBtcUsd,
     ethPrice: liveEthUsd,
-    sma200w,
-    sma50w,
-    sma20w,
-    ema21w,
-    rsi14w,
-    recentHigh,
-    drawdownPct,
-    mult200w,
-    closedBelow50w,
-    aboveBmsb,
-    ethBtc
+    sma200w, sma50w, ema21w, rsi14w, drawdownPct, mult200w, closedBelow50w, aboveBmsb, ethBtc
   };
 }
 
@@ -187,16 +176,12 @@ function detectSantanderTransfers(cfg) {
   const sanAccs = bankAccs.filter(a => /santander/i.test(a.inst || a.name || ''));
   const targetIds = new Set((sanAccs.length ? sanAccs : bankAccs).map(a => a.id));
   const curMonth = monthKey(today());
-  const matches = state.tx
-    .filter(t => targetIds.has(t.acc) && t.amount < 0 && (rx.test(t.desc || '') || /#plan\b/i.test(t.note || '')))
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const monthEur = sum(matches.filter(t => monthKey(t.date) === curMonth).map(t => -t.amount));
-  const totalEur = sum(matches.map(t => -t.amount));
-  return { hasBank: bankAccs.length > 0, monthEur, totalEur, count: matches.length };
+  const matches = state.tx.filter(t => targetIds.has(t.acc) && t.amount < 0 && monthKey(t.date) === curMonth && (rx.test(t.desc || '') || /#plan\b/i.test(t.note || '')));
+  return { monthEur: sum(matches.map(t => -t.amount)) };
 }
 
 // ===== Telemetría viva multi-exchange (OKX + Kraken + Derivados manuales + Órdenes) =====
-function readOkxSubaccount(apiKey, sym, bufferPct, fallbackPrice) {
+function readOkxSubaccount(apiKey, sym, fallbackPrice) {
   const acc = state.accounts.find(a => a.api === apiKey);
   const bal = acc ? state.apiBal[acc.id] : null;
   const mgn = acc ? state.apiMargin[acc.id] : null;
@@ -210,22 +195,12 @@ function readOkxSubaccount(apiKey, sym, bufferPct, fallbackPrice) {
   const grossUsd = qty * priceUsd;
   const usdcLiab = detUsdc ? Math.max(0, +detUsdc.liab || 0) : (assets.USDC < 0 ? Math.abs(+assets.USDC) : 0);
   const usdcCash = detUsdc ? Math.max(0, +detUsdc.cashBal || 0) : Math.max(0, +assets.USDC || 0);
-  const totalEqUsd = mgn?.totalEq > 0 ? +mgn.totalEq : Math.max(0, grossUsd + usdcCash - usdcLiab);
-  const effLev = totalEqUsd > 0 ? grossUsd / totalEqUsd : 0;
-  const buffer = Math.min(0.4, Math.max(0.01, (+bufferPct || 5) / 100));
-  const estLiqUsd = (qty > 0 && usdcLiab > 0) ? (usdcLiab / (qty * (1 - buffer))) : null;
-  const liqDistPct = (estLiqUsd && priceUsd > 0) ? ((priceUsd - estLiqUsd) / priceUsd) * 100 : null;
-  const derivs = (state.apiDerivs || []).filter(d => d.exchange === apiKey || (acc && d.acc === acc.id));
 
   return {
     connected: !!acc && (!!bal || !!mgn || !!state.workerInfo?.exchanges?.[apiKey]),
-    acc, qty, priceUsd, grossUsd, usdcLiab, usdcCash, totalEqUsd,
-    adjEqUsd: mgn?.adjEq || 0, mmrUsd: mgn?.mmr || 0,
+    qty, grossUsd, usdcLiab, usdcCash,
     mgnRatio: mgn?.mgnRatio ?? null,
-    borrowRateUsdc: mgn?.borrowRateUsdc ?? null,
-    accruedInterestUsdc: mgn?.accruedInterestUsdc || 0,
-    effLev, estLiqUsd, liqDistPct, derivs,
-    ts: bal?.ts || mgn?.ts || 0
+    borrowRateUsdc: mgn?.borrowRateUsdc ?? null
   };
 }
 
@@ -238,7 +213,7 @@ function detectExchangePositions(cfg, usdFx, ind) {
       byAsset[sym] = {
         sym, live: false, hasMarginAcc: false, sources: new Set(), qty: 0, priceUsd: pUsd,
         grossUsd: 0, debtUsd: 0, usdcCashUsd: 0, equityUsd: 0,
-        marginUsedUsd: 0, pnlUsd: 0, liqUsd: null, mgnRatio: null, apr: null,
+        marginUsedUsd: 0, pnlUsd: 0, liqUsd: null, mgnRatio: null,
         avgEntryUsd: 0, derivs: [], orders: []
       };
     }
@@ -282,17 +257,14 @@ function detectExchangePositions(cfg, usdFx, ind) {
     row.usdcCashUsd += cashStable;
     if (mgn.totalEq > 0 && riskDetails.length <= 1) row._mgnTotalEq = (row._mgnTotalEq || 0) + (+mgn.totalEq || 0);
     if (mgn.mgnRatio != null) row.mgnRatio = row.mgnRatio == null ? mgn.mgnRatio : Math.min(row.mgnRatio, mgn.mgnRatio);
-    if (mgn.borrowRateUsdc != null) row.apr = mgn.borrowRateUsdc;
   }
 
   // Paso 2: balances spot en exchanges sin deuda de margen (no contaminan el colateral de una cuenta Spot Margin abierta)
   for (const ex of targetExchanges) {
     const acc = state.accounts.find(a => a.api === ex);
     if (!acc || marginAccIds.has(acc.id)) continue;
-    const bal = state.apiBal[acc.id];
     const label = EXCH[ex] || ex;
-    const assets = bal?.assets || {};
-    for (const [rawSym, rawQty] of Object.entries(assets)) {
+    for (const [rawSym, rawQty] of Object.entries(state.apiBal[acc.id]?.assets || {})) {
       const sym = normAsset(rawSym);
       const q = +rawQty || 0;
       if (!sym || FIAT.includes(sym) || STABLE.includes(sym) || Math.abs(q) < 1e-6) continue;
@@ -339,8 +311,7 @@ function detectExchangePositions(cfg, usdFx, ind) {
     if (!d._api || row.grossUsd === 0) {
       row.qty += d.side === 'short' ? -sz : sz;
       row.grossUsd += notionalUsd;
-      if (d.type === 'margen' && mgnUsd > 0 && notionalUsd > mgnUsd) row.debtUsd += (notionalUsd - mgnUsd);
-      else if (d.lev && d.lev > 1 && mgnUsd > 0 && notionalUsd > mgnUsd) row.debtUsd += (notionalUsd - mgnUsd);
+      if ((d.type === 'margen' || d.lev > 1) && mgnUsd > 0 && notionalUsd > mgnUsd) row.debtUsd += notionalUsd - mgnUsd;
     }
     if (entryUsd > 0 && row.avgEntryUsd === 0) row.avgEntryUsd = entryUsd;
     if (liqUsd && liqUsd > 0) row.liqUsd = row.liqUsd ? Math.max(row.liqUsd, liqUsd) : liqUsd;
@@ -350,11 +321,10 @@ function detectExchangePositions(cfg, usdFx, ind) {
   for (const o of state.apiOrders || []) {
     const sym = baseSym(o.symbol);
     if (!sym) continue;
-    const row = ensure(sym);
-    row.orders.push(o);
+    ensure(sym).orders.push(o);
   }
 
-  const buffer = Math.min(0.4, Math.max(0.01, (+cfg.mmrBufferPct || 5) / 100));
+  const buffer = liqBuffer(cfg.mmrBufferPct);
   const list = Object.values(byAsset).map(r => {
     r.netDebtUsd = Math.max(0, r.debtUsd - r.usdcCashUsd);
     if (r.hasMarginAcc || !r.derivs.length) {
@@ -365,9 +335,7 @@ function detectExchangePositions(cfg, usdFx, ind) {
     }
     if (r.equityUsd <= 0 && r.marginUsedUsd > 0) r.equityUsd = Math.max(0, r.marginUsedUsd + r.pnlUsd);
     r.effLev = r.equityUsd > 0 && r.grossUsd > 0 ? r.grossUsd / r.equityUsd : (r.derivs[0]?.lev || 1);
-    if (!r.liqUsd && r.qty > 0 && r.netDebtUsd > 0) {
-      r.liqUsd = r.netDebtUsd / (r.qty * (1 - buffer));
-    }
+    if (!r.liqUsd) r.liqUsd = liqPriceOf(r.netDebtUsd, r.qty, buffer) || r.liqUsd;
     r.liqDistPct = (r.liqUsd && r.priceUsd > 0) ? ((r.priceUsd - r.liqUsd) / r.priceUsd) * 100 : null;
     if (!r.avgEntryUsd) {
       const c = cb[r.sym];
@@ -387,30 +355,23 @@ function detectExchangePositions(cfg, usdFx, ind) {
 function computeStrategyState() {
   const st = getStrategy(), cfg = st.cfg;
   const usdFx = fx('USD') || 1.08;
-  const ind = calcStrategyIndicators(cfg);
-  const btc = readOkxSubaccount('okx', 'BTC', cfg.mmrBufferPct, ind.btcPrice);
-  const eth = readOkxSubaccount('okx_eth', 'ETH', cfg.mmrBufferPct, ind.ethPrice);
+  const ind = calcStrategyIndicators();
+  const btc = readOkxSubaccount('okx', 'BTC', ind.btcPrice);
+  const eth = readOkxSubaccount('okx_eth', 'ETH', ind.ethPrice);
   const detected = detectExchangePositions(cfg, usdFx, ind);
   const santander = detectSantanderTransfers(cfg);
 
   const liveRate = btc.borrowRateUsdc ?? eth.borrowRateUsdc ?? state.market?._okxRates?.usdcApr ?? 6.0;
   const totalDebtUsd = detected.list.length ? sum(detected.list.map(x => x.netDebtUsd)) : (btc.usdcLiab + eth.usdcLiab);
   const totalGrossUsd = detected.list.length ? sum(detected.list.map(x => x.grossUsd)) : (btc.grossUsd + btc.usdcCash + eth.grossUsd + eth.usdcCash);
-  const totalNetUsd = detected.list.length ? sum(detected.list.map(x => x.equityUsd)) : (btc.totalEqUsd + eth.totalEqUsd);
   const totalGrossEur = totalGrossUsd / usdFx;
-  const totalNetEur = totalNetUsd / usdFx;
-  const annualIntUsd = totalDebtUsd * (liveRate / 100);
   const anyLive = detected.list.length > 0 || (btc.connected && (btc.qty > 0 || btc.usdcLiab > 0 || btc.usdcCash > 0));
 
   return {
     st, cfg, usdFx, ind, btc, eth,
-    byAsset: detected.byAsset,
-    allLiveAssets: detected.list,
-    santander, liveRate,
-    totalDebtUsd, totalGrossUsd, totalNetUsd, totalGrossEur, totalNetEur,
-    annualIntUsd,
-    mode: anyLive ? 'live' : 'prelaunch',
-    steps: st.steps
+    byAsset: detected.byAsset, allLiveAssets: detected.list, santander, liveRate,
+    totalDebtUsd, totalGrossEur,
+    mode: anyLive ? 'live' : 'prelaunch'
   };
 }
 
@@ -432,34 +393,32 @@ function computePlanSimulation(s) {
   const hasReal = !!(live && live.live && (live.qty > 0 || live.equityUsd > 0));
 
   const priceUsd = live?.priceUsd || state.prices?.[sym]?.usd || (priceEUR(sym) ? priceEUR(sym) * usdFx : 0) || (sym === 'BTC' ? (ind.btcPrice || 43500) : sym === 'ETH' ? (ind.ethPrice || 1700) : 100);
-  const buffer = Math.min(0.4, Math.max(0.01, (+cfg.mmrBufferPct || 5) / 100));
+  const buffer = liqBuffer(cfg.mmrBufferPct);
 
   // 1) Posición REAL actual (nunca se sobreescribe con la escalera)
-  let baseQty = 0, baseDebtUsd = 0, baseEquityUsd = 0, baseEntryUsd = 0, baseLiqUsd = 0, mgnRatio = null;
+  let baseQty, baseDebtUsd, baseEquityUsd, baseEntryUsd, baseLiqUsd, mgnRatio = null;
   const baseEntryEstimated = !(+cfg.entryPriceUsd > 0) && !(hasReal && !cfg.simOverride ? live.avgEntryUsd > 0 : +cfg.simEntryUsd > 0);
   if (hasReal && !cfg.simOverride) {
     baseQty = Math.max(0, live.qty || 0);
     baseDebtUsd = Math.max(0, live.netDebtUsd ?? live.debtUsd ?? 0);
     baseEquityUsd = live.equityUsd > 0 ? live.equityUsd : Math.max(0, baseQty * priceUsd - baseDebtUsd);
     baseEntryUsd = +cfg.entryPriceUsd > 0 ? +cfg.entryPriceUsd : (live.avgEntryUsd > 0 ? live.avgEntryUsd : priceUsd);
-    baseLiqUsd = live.liqUsd || (baseQty > 0 && baseDebtUsd > 0 ? baseDebtUsd / (baseQty * (1 - buffer)) : 0);
+    baseLiqUsd = live.liqUsd || liqPriceOf(baseDebtUsd, baseQty, buffer);
     mgnRatio = live.mgnRatio ?? (baseDebtUsd > 0 && baseQty > 0 ? (baseQty * priceUsd) / (baseDebtUsd * 1.04) : null);
   } else {
     baseQty = Math.max(0.0001, +cfg.simBtcQty || (1000 * usdFx / Math.max(1, priceUsd)));
     baseDebtUsd = Math.max(0, +cfg.simDebtUsd || 0);
     baseEntryUsd = +cfg.entryPriceUsd > 0 ? +cfg.entryPriceUsd : (+cfg.simEntryUsd || priceUsd);
     baseEquityUsd = Math.max(0, baseQty * priceUsd - baseDebtUsd);
-    baseLiqUsd = baseQty > 0 && baseDebtUsd > 0 ? baseDebtUsd / (baseQty * (1 - buffer)) : 0;
+    baseLiqUsd = liqPriceOf(baseDebtUsd, baseQty, buffer);
   }
 
   const baseNotionalUsd = baseQty * priceUsd;
-  const baseEquityEur = baseEquityUsd / usdFx;
   const baseLev = baseEquityUsd > 0 && baseNotionalUsd > 0 ? (baseNotionalUsd / baseEquityUsd) : 1;
   const baseLiqDistPct = (baseLiqUsd > 0 && priceUsd > 0) ? Math.max(0, ((priceUsd - baseLiqUsd) / priceUsd) * 100) : 100;
   const rawCostOwn = baseQty * (baseEntryUsd || priceUsd) - baseDebtUsd;
   const baseCostOwnUsd = rawCostOwn > 10 ? rawCostOwn : Math.max(1, baseEquityUsd);
   const spotEntryRefUsd = rawCostOwn > 10 ? (baseEntryUsd || priceUsd) : priceUsd;
-  const basePnlUsd = baseEntryUsd > 0 ? (priceUsd - baseEntryUsd) * baseQty : 0;
   const baseHealth = planHealthForDist(baseLiqDistPct, baseDebtUsd > 0);
   const annualCostEur = (baseDebtUsd * (liveRate / 100)) / usdFx;
 
@@ -472,11 +431,7 @@ function computePlanSimulation(s) {
   const feeRate = 0.0008; // OKX Maker 0,08 %
   const sortedRungs = (cfg.ladder || []).slice().sort((a, b) => (+b.priceUsd || 0) - (+a.priceUsd || 0));
 
-  let runQty = baseQty;
-  let runDebt = baseDebtUsd;
-  let runCostUsd = baseQty * (baseEntryUsd || priceUsd);
-  let runLiq = baseLiqUsd;
-  let priorLiq = false;
+  let runQty = baseQty, runDebt = baseDebtUsd, runCostUsd = baseQty * (baseEntryUsd || priceUsd), runLiq = baseLiqUsd, priorLiq = false;
   const rungs = [];
 
   sortedRungs.forEach((r, idx) => {
@@ -489,59 +444,36 @@ function computePlanSimulation(s) {
     }
     const prevLiq = runLiq;
     const equityBefore = runQty * px - runDebt;
-    const addQty = (amt * (1 - feeRate)) / px;
-    runQty += addQty;
+    runQty += (amt * (1 - feeRate)) / px;
     runDebt += amt;
     runCostUsd += amt;
-    const newAvgEntry = runQty > 0 ? runCostUsd / runQty : px;
-    runLiq = runQty > 0 && runDebt > 0 ? runDebt / (runQty * (1 - buffer)) : 0;
+    runLiq = liqPriceOf(runDebt, runQty, buffer);
     const cushionBelowRungPct = runLiq > 0 ? ((px - runLiq) / px) * 100 : 100;
     // En OKX Spot Margin con selector Lx, el préstamo máximo es (L - 1) × equity ⇒ equity requerida = deuda / (L - 1)
     const equityAfter = runQty * px - runDebt;
     const reqInitMargin = runDebt / Math.max(1, selectorLev - 1);
-    const reqInitMargin10x = runDebt / 9;
-    const marginFree = equityAfter - reqInitMargin;
-    const effLevAtFill = equityAfter > 0 ? (runQty * px) / equityAfter : 99;
     let okxStatus = 'ok';
     if (priorLiq || (prevLiq > 0 && px <= prevLiq) || equityBefore <= 0 || equityAfter <= 0 || runLiq >= px) {
       okxStatus = 'liq';
       priorLiq = true;
     } else if (equityAfter < reqInitMargin) {
-      okxStatus = equityAfter >= reqInitMargin10x ? 'need10x' : 'blocked';
+      okxStatus = equityAfter >= runDebt / 9 ? 'need10x' : 'blocked';
     }
 
     const hitLiqAtTarget = okxStatus === 'liq' || (runLiq > 0 && targetExitUsd <= runLiq);
     const equityAtTargetUsd = hitLiqAtTarget ? 0 : Math.max(0, runQty * targetExitUsd - runDebt);
     const roiAtTargetPct = hitLiqAtTarget ? -100 : (baseCostOwnUsd > 0 ? ((equityAtTargetUsd - baseCostOwnUsd) / baseCostOwnUsd) * 100 : 0);
     rungs.push({
-      ...r,
-      rungNum,
-      simulated: true,
-      addQty,
-      cumQty: runQty,
-      cumDebtUsd: runDebt,
-      newAvgEntry,
-      newLiq: runLiq,
-      cushionBelowRungPct,
-      equityBefore,
-      equityAfter,
-      reqInitMargin,
-      marginFree,
-      effLevAtFill,
-      okxStatus,
-      hitLiqAtTarget,
-      equityAtTargetUsd,
-      roiAtTargetPct
+      ...r, rungNum, simulated: true, cumQty: runQty, cumDebtUsd: runDebt, newLiq: runLiq,
+      cushionBelowRungPct, okxStatus, hitLiqAtTarget, equityAtTargetUsd, roiAtTargetPct
     });
   });
 
   const activeRungs = rungs.filter(r => r.simulated);
   const extraPlannedUsd = sum(activeRungs.map(r => +r.amountUsd || 0));
-  const avgLadderEntry = activeRungs.length && (runQty - baseQty) > 0 ? extraPlannedUsd / (runQty - baseQty) : 0;
-  const finalQty = runQty;
-  const finalDebtUsd = runDebt;
+  const finalQty = runQty, finalDebtUsd = runDebt;
   const finalAvgEntryUsd = finalQty > 0 ? runCostUsd / finalQty : priceUsd;
-  const finalLiqUsd = finalQty > 0 && finalDebtUsd > 0 ? finalDebtUsd / (finalQty * (1 - buffer)) : 0;
+  const finalLiqUsd = liqPriceOf(finalDebtUsd, finalQty, buffer);
   const finalLiqDistPct = finalLiqUsd > 0 && priceUsd > 0 ? ((priceUsd - finalLiqUsd) / priceUsd) * 100 : 100;
   const lowestRung = activeRungs.length ? activeRungs.at(-1) : null;
   const lowestRungPx = lowestRung ? lowestRung.priceUsd : priceUsd;
@@ -551,12 +483,11 @@ function computePlanSimulation(s) {
   // 3) Escudo mensual (amortizar deuda con euros externos = 0 € IRPF)
   const monthlyEur = Math.max(0, +cfg.monthlyEur || 0);
   const monthlyUsd = monthlyEur * usdFx;
+  const roiPct = v => baseCostOwnUsd > 0 ? ((v - baseCostOwnUsd) / baseCostOwnUsd) * 100 : 0;
   const shieldDebtToday = Math.max(0, baseDebtUsd - monthlyUsd);
-  const shieldLiqToday = shieldDebtToday > 0 && baseQty > 0 ? shieldDebtToday / (baseQty * (1 - buffer)) : 0;
-  const shieldDebtLadder = Math.max(0, finalDebtUsd - monthlyUsd);
-  const shieldLiqLadder = shieldDebtLadder > 0 && finalQty > 0 ? shieldDebtLadder / (finalQty * (1 - buffer)) : 0;
-  const activeShieldLiq = activeRungs.length ? shieldLiqLadder : shieldLiqToday;
-  const activeShieldDebt = activeRungs.length ? shieldDebtLadder : shieldDebtToday;
+  const shieldLiqToday = liqPriceOf(shieldDebtToday, baseQty, buffer);
+  const activeShieldDebt = Math.max(0, (activeRungs.length ? finalDebtUsd : baseDebtUsd) - monthlyUsd);
+  const activeShieldLiq = liqPriceOf(activeShieldDebt, activeRungs.length ? finalQty : baseQty, buffer);
   const activeShieldLiqDistPct = activeShieldLiq > 0 && priceUsd > 0 ? ((priceUsd - activeShieldLiq) / priceUsd) * 100 : 100;
   const activeShieldHealth = planHealthForDist(Math.max(0, activeShieldLiqDistPct), activeShieldDebt > 0);
 
@@ -571,53 +502,48 @@ function computePlanSimulation(s) {
   const scenarios = {
     targetExitUsd,
     spotEndEur: spotEndUsd / usdFx,
-    spotRoiPct: baseCostOwnUsd > 0 ? ((spotEndUsd - baseCostOwnUsd) / baseCostOwnUsd) * 100 : 0,
+    spotRoiPct: roiPct(spotEndUsd),
     realEndEur: realEndUsd / usdFx,
-    realRoiPct: baseCostOwnUsd > 0 ? ((realEndUsd - baseCostOwnUsd) / baseCostOwnUsd) * 100 : 0,
+    realRoiPct: roiPct(realEndUsd),
     realHitLiq,
     ladderEndEur: ladderEndUsd / usdFx,
-    ladderRoiPct: baseCostOwnUsd > 0 ? ((ladderEndUsd - baseCostOwnUsd) / baseCostOwnUsd) * 100 : 0,
+    ladderRoiPct: roiPct(ladderEndUsd),
     ladderHitLiq
   };
 
   // 5) Asistente mensual (4 prioridades de la estrategia)
   const ethBtc = ind.ethBtc || 0;
-  let monthlyAction = { mode: 'DRY_POWDER', tag: 'Reserva táctica', cls: 'brand', title: 'Aparcar ' + nf(monthlyEur, 0) + ' € en USDC como colchón', detail: 'No persigas subidas verticales. Dejar los USDC en cuenta reduce deuda e intereses con 0 € de IRPF hasta la próxima caída.' };
+  let monthlyAction = { tag: 'Reserva táctica', cls: 'brand', title: 'Aparcar ' + nf(monthlyEur, 0) + ' € en USDC como colchón', detail: 'No persigas subidas verticales. Dejar los USDC en cuenta reduce deuda e intereses con 0 € de IRPF hasta la próxima caída.' };
   if ((baseDebtUsd > 0 && (baseLev > 3.2 || baseLiqDistPct < 20)) || liveRate >= (cfg.usdcAprAlert || 12)) {
-    monthlyAction = { mode: 'REPAY_DEBT', tag: 'Escudo defensivo', cls: 'warn', title: 'Amortizar deuda USDC con ' + nf(monthlyEur, 0) + ' € (0 € IRPF)', detail: 'Baja tu apalancamiento y desploma la liquidación de ' + nf(baseLiqUsd, 0) + ' $ a ' + (shieldLiqToday > 0 ? nf(shieldLiqToday, 0) + ' $' : '0 $ (sin deuda)') + ' sin vender ni un satoshi.' };
+    monthlyAction = { tag: 'Escudo defensivo', cls: 'warn', title: 'Amortizar deuda USDC con ' + nf(monthlyEur, 0) + ' € (0 € IRPF)', detail: 'Baja tu apalancamiento y desploma la liquidación de ' + nf(baseLiqUsd, 0) + ' $ a ' + (shieldLiqToday > 0 ? nf(shieldLiqToday, 0) + ' $' : '0 $ (sin deuda)') + ' sin vender ni un satoshi.' };
   } else if (ethBtc > 0 && ethBtc <= (cfg.ethBtcMax || 0.0265) && (!ind.hasWeekly || ind.aboveBmsb || ind.drawdownPct > -12)) {
-    monthlyAction = { mode: 'DEPLOY_ETH_ALPHA', tag: 'Rotación ETH/BTC', cls: 'up', title: 'Desviar ' + nf(monthlyEur, 0) + ' € a Subcuenta 2 (ETH_ALPHA)', detail: 'ETH/BTC en zona de valor (' + nf(ethBtc, 4) + ' ≤ ' + cfg.ethBtcMax + ') con BTC estable. Usa Spot Margin 2,5x o X-Perps aislado sin tocar tu BTC.' };
+    monthlyAction = { tag: 'Rotación ETH/BTC', cls: 'up', title: 'Desviar ' + nf(monthlyEur, 0) + ' € a Subcuenta 2 (ETH_ALPHA)', detail: 'ETH/BTC en zona de valor (' + nf(ethBtc, 4) + ' ≤ ' + cfg.ethBtcMax + ') con BTC estable. Usa Spot Margin 2,5x o X-Perps aislado sin tocar tu BTC.' };
   } else if (activeRungs.length && priceUsd <= activeRungs[0].priceUsd * 1.08) {
-    monthlyAction = { mode: 'BUY_BTC_PULLBACK', tag: 'Escalera activa', cls: 'up', title: 'Respaldar escalones de caída con ' + nf(monthlyEur, 0) + ' €', detail: 'El precio está cerca de tu primer escalón (' + nf(activeRungs[0].priceUsd, 0) + ' $). Guarda estos USDC para ejecutar o amortizar si perfora los ' + nf(lowestRungPx, 0) + ' $.' };
+    monthlyAction = { tag: 'Escalera activa', cls: 'up', title: 'Respaldar escalones de caída con ' + nf(monthlyEur, 0) + ' €', detail: 'El precio está cerca de tu primer escalón (' + nf(activeRungs[0].priceUsd, 0) + ' $). Guarda estos USDC para ejecutar o amortizar si perfora los ' + nf(lowestRungPx, 0) + ' $.' };
   }
 
   return {
-    syms, sym, live, hasReal, usingLive: hasReal && !cfg.simOverride,
-    priceUsd, usdFx, liveRate, annualCostEur,
+    sym, usingLive: hasReal && !cfg.simOverride, priceUsd, annualCostEur,
     real: {
-      qty: baseQty, debtUsd: baseDebtUsd, equityUsd: baseEquityUsd, equityEur: baseEquityEur,
-      notionalUsd: baseNotionalUsd, lev: baseLev, entryUsd: baseEntryUsd, entryEstimated: baseEntryEstimated,
-      pnlUsd: basePnlUsd, pnlEur: basePnlUsd / usdFx,
-      liqUsd: baseLiqUsd, liqDistPct: baseLiqDistPct, mgnRatio, health: baseHealth,
-      costOwnUsd: baseCostOwnUsd
+      qty: baseQty, debtUsd: baseDebtUsd, equityUsd: baseEquityUsd, equityEur: baseEquityUsd / usdFx,
+      lev: baseLev, entryUsd: baseEntryUsd, entryEstimated: baseEntryEstimated,
+      liqUsd: baseLiqUsd, liqDistPct: baseLiqDistPct, mgnRatio, health: baseHealth
     },
     ladder: {
-      rungs, activeCount: activeRungs.length, extraPlannedUsd, avgLadderEntry,
+      rungs, activeCount: activeRungs.length, extraPlannedUsd,
       finalQty, finalDebtUsd, finalAvgEntryUsd, finalLiqUsd, finalLiqDistPct,
-      lowestRungPx, lowestRungNum, lowestCushionPct,
+      lowestRungNum, lowestCushionPct,
       health: planHealthForDist(Math.max(0, finalLiqDistPct), finalDebtUsd > 0),
       anyNeed10x: activeRungs.some(r => r.okxStatus === 'need10x'),
       anyBlocked: activeRungs.some(r => r.okxStatus === 'blocked' || r.okxStatus === 'liq')
     },
     shield: {
       enabled: !!cfg.applyMonthlyShield,
-      monthlyEur, monthlyUsd,
-      todayLiqUsd: shieldLiqToday, ladderLiqUsd: shieldLiqLadder,
+      monthlyEur,
       activeLiqUsd: activeShieldLiq, activeDebtUsd: activeShieldDebt,
       activeLiqDistPct: activeShieldLiqDistPct, activeHealth: activeShieldHealth
     },
     orders: live?.orders || [],
-    selectorLev,
     scenarios,
     monthlyAction
   };
@@ -627,7 +553,7 @@ function computePlanSimulation(s) {
 function simulateAutoRepay(s, exitPriceUsd, scope = planAutoRepayScope) {
   const sim = computePlanSimulation(s);
   const sym = sim.sym || 'BTC';
-  const { usdFx, liveRate } = s;
+  const { usdFx } = s;
   const useLadder = scope === 'ladder' && sim.ladder.activeCount > 0;
   const debtUsd = useLadder ? sim.ladder.finalDebtUsd : sim.real.debtUsd;
   const totalQty = useLadder ? sim.ladder.finalQty : sim.real.qty;
@@ -642,55 +568,32 @@ function simulateAutoRepay(s, exitPriceUsd, scope = planAutoRepayScope) {
   const keptBtc = Math.max(0, totalQty - btcToSell);
   const netAfterTaxEur = Math.max(0, (keptBtc * exitPriceUsd) / usdFx - irpfEur);
   return {
-    sym, scope: useLadder ? 'ladder' : 'real',
-    exitPriceUsd, debtUsd, totalQty, btcToSell, proceedsEur, costBasisEur,
-    gainEur, irpfEur, keptBtc, netAfterTaxEur,
-    usedRealFifo: !!(cb && cb.qty > 0 && cb.cost > 0), liveRate
+    sym, exitPriceUsd, debtUsd, btcToSell, proceedsEur, gainEur, irpfEur, keptBtc, netAfterTaxEur,
+    usedRealFifo: !!(cb && cb.qty > 0 && cb.cost > 0)
   };
 }
 
 function strategyAlerts() {
-  const s = computeStrategyState(), { cfg, ind, btc } = s;
+  const s = computeStrategyState(), { cfg, ind, btc } = s, live = s.mode === 'live';
   const out = [];
-  if (s.mode === 'live' && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioDanger) {
-    out.push({
-      id: 'strat_mgn_danger', lvl: 'err',
-      title: 'Margen OKX en peligro (MMR ' + nf(btc.mgnRatio * 100, 0) + ' %)',
-      desc: 'Aporta colateral o amortiza deuda USDC para alejar la liquidación.',
-      txt: 'Plan: MMR OKX en ' + nf(btc.mgnRatio * 100, 0) + ' % (peligro).',
-      actionLabel: 'Abrir Plan', actionAttr: 'data-go="inversiones" data-inv-plan="1"'
-    });
-  } else if (s.mode === 'live' && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioWarn) {
-    out.push({
-      id: 'strat_mgn_warn', lvl: 'warn',
-      title: 'Vigilar margen OKX (MMR ' + nf(btc.mgnRatio * 100, 0) + ' %)',
-      desc: 'El margen está por debajo del umbral de confort configurado.',
-      txt: 'Plan: MMR OKX en ' + nf(btc.mgnRatio * 100, 0) + ' % · vigilar margen.',
-      actionLabel: 'Abrir Plan', actionAttr: 'data-go="inversiones" data-inv-plan="1"'
-    });
+  const add = (id, lvl, title, desc, txt) => out.push({ id, lvl, title, desc, txt, actionLabel: 'Abrir Plan', actionAttr: 'data-go="inversiones" data-inv-plan="1"' });
+  const mmr = nf((btc.mgnRatio || 0) * 100, 0) + ' %';
+  if (live && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioDanger) {
+    add('strat_mgn_danger', 'err', 'Margen OKX en peligro (MMR ' + mmr + ')', 'Aporta colateral o amortiza deuda USDC para alejar la liquidación.', 'Plan: MMR OKX en ' + mmr + ' (peligro).');
+  } else if (live && btc.mgnRatio != null && btc.mgnRatio <= cfg.mgnRatioWarn) {
+    add('strat_mgn_warn', 'warn', 'Vigilar margen OKX (MMR ' + mmr + ')', 'El margen está por debajo del umbral de confort configurado.', 'Plan: MMR OKX en ' + mmr + ' · vigilar margen.');
   }
-  if (s.mode === 'live' && s.liveRate >= cfg.usdcAprAlert) {
-    out.push({
-      id: 'strat_usdc_apr', lvl: 'warn',
-      title: 'Préstamo USDC caro (' + nf(s.liveRate, 1) + ' % TAE)',
-      desc: 'Supera el ' + nf(cfg.usdcAprAlert, 0) + ' % TAE: prioriza amortizar deuda con tu aporte mensual.',
-      txt: 'Plan: préstamo USDC al ' + nf(s.liveRate, 1) + ' % TAE.',
-      actionLabel: 'Abrir Plan', actionAttr: 'data-go="inversiones" data-inv-plan="1"'
-    });
+  if (live && s.liveRate >= cfg.usdcAprAlert) {
+    const apr = nf(s.liveRate, 1) + ' % TAE';
+    add('strat_usdc_apr', 'warn', 'Préstamo USDC caro (' + apr + ')', 'Supera el ' + nf(cfg.usdcAprAlert, 0) + ' % TAE: prioriza amortizar deuda con tu aporte mensual.', 'Plan: préstamo USDC al ' + apr + '.');
   }
   // Solo alertar por 50W SMA si el apalancamiento o cercanía a liquidación supone riesgo real
   const activeRows = s.allLiveAssets.filter(x => x.netDebtUsd > 0);
   const maxEffLev = activeRows.length ? Math.max(...activeRows.map(x => x.effLev || 0)) : 0;
   const dists = activeRows.map(x => x.liqDistPct).filter(x => x != null && isFinite(x));
   const minLiqDist = dists.length ? Math.min(...dists) : null;
-  if (ind.closedBelow50w >= 2 && s.mode === 'live' && s.totalDebtUsd > 0 && (maxEffLev >= 2.5 || (minLiqDist != null && minLiqDist < 30))) {
-    out.push({
-      id: 'strat_50w_exit', lvl: 'warn',
-      title: 'BTC bajo la media 50W (' + ind.closedBelow50w + ' semanas)',
-      desc: 'Tu apalancamiento actual es ' + nf(maxEffLev, 2) + 'x. Revisa tus escalones de caída y tu escudo mensual.',
-      txt: 'Plan: ' + ind.closedBelow50w + ' cierres bajo 50W SMA · vigilar apalancamiento (' + nf(maxEffLev, 1) + 'x).',
-      actionLabel: 'Abrir Plan', actionAttr: 'data-go="inversiones" data-inv-plan="1"'
-    });
+  if (ind.closedBelow50w >= 2 && live && s.totalDebtUsd > 0 && (maxEffLev >= 2.5 || (minLiqDist != null && minLiqDist < 30))) {
+    add('strat_50w_exit', 'warn', 'BTC bajo la media 50W (' + ind.closedBelow50w + ' semanas)', 'Tu apalancamiento actual es ' + nf(maxEffLev, 2) + 'x. Revisa tus escalones de caída y tu escudo mensual.', 'Plan: ' + ind.closedBelow50w + ' cierres bajo 50W SMA · vigilar apalancamiento (' + nf(maxEffLev, 1) + 'x).');
   }
   if (s.totalGrossEur >= cfg.m721WarnEur) {
     out.push({
@@ -752,7 +655,6 @@ function renderPlanPriceMapSVG(sim) {
   const sameLiq = sim.real.liqUsd > 0 && !hasLadderLiq;
 
   // Anclar la escala vertical a la zona accionable (precio actual, escalones y liquidaciones)
-  // acotando picos históricos lejanos para no aplastar los niveles en el tercio inferior.
   const levelVals = [sim.priceUsd, ...activeRungs.map(r => r.priceUsd), ...openOrds.map(o => +o.price)];
   if (sim.real.liqUsd > 0) levelVals.push(sim.real.liqUsd);
   if (activeRungs.length && sim.ladder.finalLiqUsd > 0) levelVals.push(sim.ladder.finalLiqUsd);
@@ -769,69 +671,14 @@ function renderPlanPriceMapSVG(sim) {
 
   const fmtDist = pctVal => pctVal <= 0 ? 'LIQ' : '−' + nf(pctVal, 0) + '%';
   const rawLevels = [];
-
-  if (sim.real.liqUsd > 0) {
-    rawLevels.push({
-      val: sim.real.liqUsd,
-      color: sameLiq ? 'var(--down)' : 'var(--warn)',
-      width: sameLiq ? '1.7' : '1.3',
-      dash: sameLiq ? '' : '4 3',
-      weight: '660',
-      text: (sameLiq ? 'Liq. ' : 'Liq. hoy ') + nf(sim.real.liqUsd, 0) + ' $ (' + fmtDist(sim.real.liqDistPct) + ')'
-    });
-  }
-  if (hasLadderLiq) {
-    rawLevels.push({
-      val: sim.ladder.finalLiqUsd,
-      color: 'var(--down)',
-      width: shieldOn ? '1.3' : '1.8',
-      dash: shieldOn ? '4 3' : '',
-      weight: '680',
-      text: (isMob ? 'Liq. esc. ' : 'Liq. escalera ') + nf(sim.ladder.finalLiqUsd, 0) + ' $ (' + fmtDist(sim.ladder.finalLiqDistPct) + ')'
-    });
-  }
-  if (shieldOn && sim.shield.activeLiqUsd > 0) {
-    rawLevels.push({
-      val: sim.shield.activeLiqUsd,
-      color: 'var(--flow)',
-      width: '1.6',
-      dash: '3 2',
-      weight: '670',
-      text: (isMob ? 'Escudo · ' : 'Escudo +' + nf(sim.shield.monthlyEur, 0) + '€ · ') + nf(sim.shield.activeLiqUsd, 0) + ' $ (' + fmtDist(sim.shield.activeLiqDistPct) + ')'
-    });
-  }
-  activeRungs.forEach(r => {
-    rawLevels.push({
-      val: r.priceUsd,
-      color: r.okxStatus === 'liq' ? 'var(--down)' : 'var(--up)',
-      width: '1.25',
-      dash: '4 3',
-      weight: '630',
-      text: 'E' + r.rungNum + ' · ' + nf(r.priceUsd, 0) + ' $ (+' + nf(r.amountUsd, 0) + '$)'
-    });
-  });
-  openOrds.forEach(o => {
-    const px = +o.price || 0;
-    rawLevels.push({
-      val: px,
-      color: 'var(--up)',
-      width: '1.5',
-      dash: '',
-      weight: '660',
-      text: 'OKX ' + nf(px, 0) + ' $ (' + nf(o.amountUsd, 0) + '$)'
-    });
-  });
-  rawLevels.push({
-    val: sim.priceUsd,
-    color: 'var(--brand)',
-    textColor: 'var(--ink)',
-    width: '2',
-    dash: '',
-    weight: '740',
-    size: isMob ? 10.5 : 11.5,
-    isNow: true,
-    text: esc(sim.sym) + ' hoy · ' + nf(sim.priceUsd, 0) + ' $'
-  });
+  const level = (val, color, width, dash, weight, text, extra) => rawLevels.push({ val, color, width, dash, weight, text, ...extra });
+  const usd = (v, dist) => nf(v, 0) + ' $ (' + fmtDist(dist) + ')';
+  if (sim.real.liqUsd > 0) level(sim.real.liqUsd, sameLiq ? 'var(--down)' : 'var(--warn)', sameLiq ? '1.7' : '1.3', sameLiq ? '' : '4 3', '660', (sameLiq ? 'Liq. ' : 'Liq. hoy ') + usd(sim.real.liqUsd, sim.real.liqDistPct));
+  if (hasLadderLiq) level(sim.ladder.finalLiqUsd, 'var(--down)', shieldOn ? '1.3' : '1.8', shieldOn ? '4 3' : '', '680', (isMob ? 'Liq. esc. ' : 'Liq. escalera ') + usd(sim.ladder.finalLiqUsd, sim.ladder.finalLiqDistPct));
+  if (shieldOn && sim.shield.activeLiqUsd > 0) level(sim.shield.activeLiqUsd, 'var(--flow)', '1.6', '3 2', '670', (isMob ? 'Escudo · ' : 'Escudo +' + nf(sim.shield.monthlyEur, 0) + '€ · ') + usd(sim.shield.activeLiqUsd, sim.shield.activeLiqDistPct));
+  activeRungs.forEach(r => level(r.priceUsd, r.okxStatus === 'liq' ? 'var(--down)' : 'var(--up)', '1.25', '4 3', '630', 'E' + r.rungNum + ' · ' + nf(r.priceUsd, 0) + ' $ (+' + nf(r.amountUsd, 0) + '$)'));
+  openOrds.forEach(o => level(+o.price, 'var(--up)', '1.5', '', '660', 'OKX ' + nf(+o.price, 0) + ' $ (' + nf(o.amountUsd, 0) + '$)'));
+  level(sim.priceUsd, 'var(--brand)', '2', '', '740', esc(sim.sym) + ' hoy · ' + nf(sim.priceUsd, 0) + ' $', { textColor: 'var(--ink)', size: isMob ? 10.5 : 11.5, isNow: true });
 
   const minGap = isMob ? 19 : 21;
   const h = Math.max(isMob ? 268 : 272, rawLevels.length * (minGap + 5) + padT + padB + 12);
@@ -849,7 +696,7 @@ function renderPlanPriceMapSVG(sim) {
   }).join(' ');
   const sparkArea = sparkPts + ' L' + splitX.toFixed(1) + ' ' + (h - padB).toFixed(1) + ' L' + padL.toFixed(1) + ' ' + (h - padB).toFixed(1) + ' Z';
 
-  // Zona sombreada de liquidación (se reduce visualmente al activar el escudo mensual)
+  // Zona sombreada de liquidación
   const baseDanger = (activeRungs.length && sim.ladder.finalLiqUsd > 0) ? sim.ladder.finalLiqUsd : sim.real.liqUsd;
   const dangerLiq = shieldOn
     ? (sim.shield.activeDebtUsd > 0 ? sim.shield.activeLiqUsd : 0)
@@ -867,9 +714,7 @@ function renderPlanPriceMapSVG(sim) {
       '<line x1="' + splitX + '" x2="' + lineEndX + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="' + lv.color + '" stroke-width="' + lv.width + '"' + (lv.dash ? ' stroke-dasharray="' + lv.dash + '"' : '') + ' opacity="' + (lv.isNow ? '1' : '0.92') + '"/>'
       + '<circle cx="' + lineEndX + '" cy="' + y.toFixed(1) + '" r="' + (lv.isNow ? '3' : '2.2') + '" fill="' + lv.color + '"/>'
     );
-    if (lv.isNow) {
-      lines.push('<circle cx="' + splitX + '" cy="' + y.toFixed(1) + '" r="4.2" fill="var(--brand)" stroke="var(--panel)" stroke-width="1.5"/>');
-    }
+    if (lv.isNow) lines.push('<circle cx="' + splitX + '" cy="' + y.toFixed(1) + '" r="4.2" fill="var(--brand)" stroke="var(--panel)" stroke-width="1.5"/>');
     return { ...lv, y };
   });
 
@@ -906,6 +751,8 @@ function renderPlanPriceMapSVG(sim) {
     + dangerRect + lines.join('') + labelSvg + '</svg>';
 }
 
+const planCell = (box, t, v, sub, c) => '<div class="' + box + '"><small>' + t + '</small><b' + (c == null ? '' : ' class="' + c + '"') + '>' + v + '</b><span>' + sub + '</span></div>';
+const roiTxt = v => '(' + (v >= 0 ? '+' : '') + nf(v, 0) + '%)';
 function renderPlanScenarioHTML(sim) {
   const sc = sim.scenarios;
   const isBtc = sim.sym === 'BTC';
@@ -915,20 +762,19 @@ function renderPlanScenarioHTML(sim) {
   const chips = isBtc ? [37000, 60000, 80000, 100000, 130000] : [0.8, 1.25, 1.75, 2.25, 3].map(m => Math.max(10, Math.round(sim.priceUsd * m)));
   const fmtChip = v => v >= 10000 ? nf(v / 1000, 0) + 'k $' : nf(v, 0) + ' $';
   const maxV = Math.max(100, sc.spotEndEur, sc.realEndEur, sc.ladderEndEur);
-  const wSpot = Math.max(4, Math.min(100, (sc.spotEndEur / maxV) * 100));
-  const wReal = sc.realHitLiq ? 4 : Math.max(4, Math.min(100, (sc.realEndEur / maxV) * 100));
-  const wLad = sc.ladderHitLiq ? 4 : Math.max(4, Math.min(100, (sc.ladderEndEur / maxV) * 100));
+  const barW = (v, liq) => liq ? 4 : Math.max(4, Math.min(100, (v / maxV) * 100));
+  const wSpot = barW(sc.spotEndEur), wReal = barW(sc.realEndEur, sc.realHitLiq), wLad = barW(sc.ladderEndEur, sc.ladderHitLiq);
   return '<div class="plan-whatif-ctrl">'
     + '<div class="plan-ctrl-head"><span>Si ' + esc(sim.sym) + ' llega a</span><b id="pv-targetExitUsd">' + nf(sc.targetExitUsd, 0) + ' $</b></div>'
     + '<input type="range" min="' + sMin + '" max="' + sMax + '" step="' + sStep + '" value="' + sc.targetExitUsd + '" data-plan-ctrl="targetExitUsd">'
     + '<div class="row mt-6">' + chips.map(v => '<button type="button" class="chip" aria-pressed="' + (sc.targetExitUsd === v) + '" data-plan-set="targetExitUsd" data-val="' + v + '">' + fmtChip(v) + '</button>').join('') + '</div>'
     + '</div>'
     + '<div id="plan-whatif-out" class="plan-whatif-bars">'
-    + '<div class="plan-cmp-row"><span>Spot equivalente (1x)</span><b>' + money(sc.spotEndEur, { d: 0 }) + ' <small class="' + cls(sc.spotRoiPct) + '">(' + (sc.spotRoiPct >= 0 ? '+' : '') + nf(sc.spotRoiPct, 0) + '%)</small></b></div>'
+    + '<div class="plan-cmp-row"><span>Spot equivalente (1x)</span><b>' + money(sc.spotEndEur, { d: 0 }) + ' <small class="' + cls(sc.spotRoiPct) + '">' + roiTxt(sc.spotRoiPct) + '</small></b></div>'
     + '<div class="bar"><i style="width:' + wSpot.toFixed(1) + '%;background:var(--ink3)"></i></div>'
-    + '<div class="plan-cmp-row mt-10"><span>Posición actual (' + nf(sim.real.lev, 2) + 'x)</span><b class="' + (sc.realHitLiq ? 'down' : cls(sc.realRoiPct)) + '">' + (sc.realHitLiq ? 'Liquidada (0 €)' : money(sc.realEndEur, { d: 0 }) + ' <small>(' + (sc.realRoiPct >= 0 ? '+' : '') + nf(sc.realRoiPct, 0) + '%)</small>') + '</b></div>'
+    + '<div class="plan-cmp-row mt-10"><span>Posición actual (' + nf(sim.real.lev, 2) + 'x)</span><b class="' + (sc.realHitLiq ? 'down' : cls(sc.realRoiPct)) + '">' + (sc.realHitLiq ? 'Liquidada (0 €)' : money(sc.realEndEur, { d: 0 }) + ' <small>' + roiTxt(sc.realRoiPct) + '</small>') + '</b></div>'
     + '<div class="bar"><i style="width:' + wReal.toFixed(1) + '%;background:' + (sc.realHitLiq ? 'var(--down)' : 'var(--brand)') + '"></i></div>'
-    + (sim.ladder.activeCount ? '<div class="plan-cmp-row mt-10"><span>Con escalera (' + sim.ladder.activeCount + ' escalones)</span><b class="' + (sc.ladderHitLiq ? 'down' : cls(sc.ladderRoiPct)) + '">' + (sc.ladderHitLiq ? 'Liquidada (0 €)' : money(sc.ladderEndEur, { d: 0 }) + ' <small>(' + (sc.ladderRoiPct >= 0 ? '+' : '') + nf(sc.ladderRoiPct, 0) + '%)</small>') + '</b></div>'
+    + (sim.ladder.activeCount ? '<div class="plan-cmp-row mt-10"><span>Con escalera (' + sim.ladder.activeCount + ' escalones)</span><b class="' + (sc.ladderHitLiq ? 'down' : cls(sc.ladderRoiPct)) + '">' + (sc.ladderHitLiq ? 'Liquidada (0 €)' : money(sc.ladderEndEur, { d: 0 }) + ' <small>' + roiTxt(sc.ladderRoiPct) + '</small>') + '</b></div>'
       + '<div class="bar"><i style="width:' + wLad.toFixed(1) + '%;background:' + (sc.ladderHitLiq ? 'var(--down)' : 'var(--up)') + '"></i></div>' : '')
     + '<p class="note mt-8">' + (sc.ladderHitLiq
       ? '<b class="down">A ' + nf(sc.targetExitUsd, 0) + ' $ la escalera toca liquidación (' + nf(sim.ladder.finalLiqUsd, 0) + ' $).</b> Activa el escudo mensual o reduce el importe de los últimos escalones.'
@@ -938,11 +784,12 @@ function renderPlanScenarioHTML(sim) {
 
 function stratSimOutputHTML(simTax) {
   const sym = simTax.sym || 'BTC';
+  const cell = (...a) => planCell('stat', ...a), qty = v => nf(v, sym === 'BTC' ? 5 : 3) + ' ' + esc(sym);
   return '<div class="stats strat-sim-stats mt-10">'
-    + '<div class="stat"><small>Vender para cancelar deuda</small><b>' + nf(simTax.btcToSell, sym === 'BTC' ? 5 : 3) + ' ' + esc(sym) + '</b><span>' + money(simTax.proceedsEur, { d: 0 }) + ' (' + nf(simTax.debtUsd, 0) + ' $)</span></div>'
-    + '<div class="stat"><small>' + esc(sym) + ' libres sin deuda</small><b>' + nf(simTax.keptBtc, sym === 'BTC' ? 5 : 3) + ' ' + esc(sym) + '</b><span>' + money((simTax.keptBtc * simTax.exitPriceUsd) / (fx('USD') || 1.08), { d: 0 }) + '</span></div>'
-    + '<div class="stat"><small>Plusvalía FIFO estimada</small><b class="' + cls(simTax.gainEur) + '">' + money(simTax.gainEur, { sign: true, d: 0 }) + '</b><span>' + (simTax.usedRealFifo ? 'FIFO real' : 'Sobre precio medio') + '</span></div>'
-    + '<div class="stat"><small>IRPF ahorro España</small><b>' + money(simTax.irpfEur, { d: 0 }) + '</b><span>Neto libre ~' + money(simTax.netAfterTaxEur, { d: 0 }) + '</span></div>'
+    + cell('Vender para cancelar deuda', qty(simTax.btcToSell), money(simTax.proceedsEur, { d: 0 }) + ' (' + nf(simTax.debtUsd, 0) + ' $)')
+    + cell(esc(sym) + ' libres sin deuda', qty(simTax.keptBtc), money((simTax.keptBtc * simTax.exitPriceUsd) / (fx('USD') || 1.08), { d: 0 }))
+    + cell('Plusvalía FIFO estimada', money(simTax.gainEur, { sign: true, d: 0 }), simTax.usedRealFifo ? 'FIFO real' : 'Sobre precio medio', cls(simTax.gainEur))
+    + cell('IRPF ahorro España', money(simTax.irpfEur, { d: 0 }), 'Neto libre ~' + money(simTax.netAfterTaxEur, { d: 0 }))
     + '</div>';
 }
 
@@ -961,11 +808,12 @@ function renderPlanAutoRepayHTML(s, sim) {
 function renderPlanLiveStageHTML(s, sim) {
   const r = sim.real;
   const mmrTxt = r.mgnRatio != null ? 'MMR ' + nf(r.mgnRatio * 100, 0) + ' %' : (sim.usingLive ? 'En vivo' : 'Sim.');
+  const cell = (...a) => planCell('kpi-card', ...a);
   const kpis = '<div class="kpi-strip mb-12">'
-    + '<div class="kpi-card"><small>' + esc(sim.sym) + ' · Capital propio ' + (sim.usingLive ? '<span class="tag ok">Real</span>' : '<span class="tag">Sim.</span>') + '</small><b>' + money(r.equityEur, { d: 0 }) + '</b><span>' + nf(r.qty, r.qty < 1 ? 5 : 2) + ' ' + esc(sim.sym) + ' · entrada ' + (r.entryEstimated ? '~' : '') + nf(r.entryUsd, 0) + ' $</span></div>'
-    + '<div class="kpi-card"><small>Apalancamiento</small><b class="' + (r.lev > 3.2 ? 'warn' : '') + '">' + nf(r.lev, 2) + 'x</b><span>Deuda ' + nf(r.debtUsd, 0) + ' $ · ' + mmrTxt + '</span></div>'
-    + '<div class="kpi-card"><small>Liquidación real hoy</small><b class="' + r.health.cls + '">' + (r.liqUsd > 0 ? nf(r.liqUsd, 0) + ' $' : 'Sin liq.') + '</b><span>' + (r.liqUsd > 0 ? 'Aguanta −' + nf(r.liqDistPct, 1) + ' %' : 'Spot 1x sin deuda') + '</span></div>'
-    + '<div class="kpi-card"><small>Coste margen</small><b>' + nf(s.liveRate, 1) + ' % TAE</b><span>~' + money(sim.annualCostEur / 12, { d: 1 }) + '/mes</span></div>'
+    + cell(esc(sim.sym) + ' · Capital propio ' + (sim.usingLive ? '<span class="tag ok">Real</span>' : '<span class="tag">Sim.</span>'), money(r.equityEur, { d: 0 }), nf(r.qty, r.qty < 1 ? 5 : 2) + ' ' + esc(sim.sym) + ' · entrada ' + (r.entryEstimated ? '~' : '') + nf(r.entryUsd, 0) + ' $')
+    + cell('Apalancamiento', nf(r.lev, 2) + 'x', 'Deuda ' + nf(r.debtUsd, 0) + ' $ · ' + mmrTxt, r.lev > 3.2 ? 'warn' : '')
+    + cell('Liquidación real hoy', r.liqUsd > 0 ? nf(r.liqUsd, 0) + ' $' : 'Sin liq.', r.liqUsd > 0 ? 'Aguanta −' + nf(r.liqDistPct, 1) + ' %' : 'Spot 1x sin deuda', r.health.cls)
+    + cell('Coste margen', nf(s.liveRate, 1) + ' % TAE', '~' + money(sim.annualCostEur / 12, { d: 1 }) + '/mes')
     + '</div>';
 
   const shieldActive = sim.shield.enabled;
@@ -997,7 +845,7 @@ function renderPlanLiveStageHTML(s, sim) {
 
   const chartPanel = '<div class="panel">'
     + '<div class="module-title"><b>' + (planChartTab === 'map' ? 'Mapa de precio, escalones y liquidación' : planChartTab === 'whatif' ? 'Escenarios de salida y ROI' : 'Auto-Repay e IRPF España') + '</b>'
-    + '<div class="seg"><button type="button" data-planchart="map" aria-pressed="' + (planChartTab === 'map') + '">Mapa</button><button type="button" data-planchart="whatif" aria-pressed="' + (planChartTab === 'whatif') + '">Escenarios</button><button type="button" data-planchart="autorepay" aria-pressed="' + (planChartTab === 'autorepay') + '">Auto-Repay</button></div></div>'
+    + '<div class="seg">' + [['map', 'Mapa'], ['whatif', 'Escenarios'], ['autorepay', 'Auto-Repay']].map(([k, n]) => '<button type="button" data-planchart="' + k + '" aria-pressed="' + (planChartTab === k) + '">' + n + '</button>').join('') + '</div></div>'
     + chartBody
     + '</div>';
 
@@ -1017,7 +865,7 @@ function rungMetaHTML(r, targetExitUsd) {
   const targetLbl = targetExitUsd >= 10000 ? nf(targetExitUsd / 1000, 0) + 'k $' : nf(targetExitUsd, 0) + ' $';
   const targetOut = r.hitLiqAtTarget
     ? '<span class="down">Liquidada (0 $)</span>'
-    : nf(r.equityAtTargetUsd, 0) + ' $ (' + (r.roiAtTargetPct >= 0 ? '+' : '') + nf(r.roiAtTargetPct, 0) + '%)';
+    : nf(r.equityAtTargetUsd, 0) + ' $ ' + roiTxt(r.roiAtTargetPct);
   return '<span class="tag ' + badgeCls + '">' + badgeTxt + '</span>'
     + '<small>Acum. <b>' + nf(r.cumQty, 4) + '</b> · deuda ' + nf(r.cumDebtUsd, 0) + ' $ · Liq. <b class="' + (r.cushionBelowRungPct < 10 ? 'down' : r.cushionBelowRungPct < 20 ? 'warn' : 'up') + '">' + nf(r.newLiq, 0) + ' $</b> (' + cushTxt + ')</small>'
     + '<small class="faint">En ' + targetLbl + ': ' + targetOut + '</small>';
@@ -1055,9 +903,7 @@ function renderPlanLadderPanelHTML(s, sim) {
   return '<aside class="panel plan-controls">'
     + '<div class="module-title"><b>Escalera DCA en caídas</b><div class="row">' + btn('+ Escalón', 'data-plan-add-rung="1"', 'ghost small') + '</div></div>'
     + '<div class="row mb-8"><span class="faint">Presets:</span>'
-    + '<button type="button" class="chip" data-plan-preset="dca4">DCA 4 escalones</button>'
-    + '<button type="button" class="chip" data-plan-preset="two2">2 asimétricas</button>'
-    + '<button type="button" class="chip" data-plan-preset="clear">Vaciar</button>'
+    + [['dca4', 'DCA 4 escalones'], ['two2', '2 asimétricas'], ['clear', 'Vaciar']].map(([k, n]) => '<button type="button" class="chip" data-plan-preset="' + k + '">' + n + '</button>').join('')
     + '</div>'
     + '<div class="plan-ctrl">'
     + '<div class="plan-ctrl-head"><span>Selector margen OKX (solo margen inicial)</span><div class="seg">' + [3, 5, 10].map(v => '<button type="button" data-plan-selector="' + v + '" aria-pressed="' + (cfg.okxSelectorLev === v) + '">' + v + 'x</button>').join('') + '</div></div>'
@@ -1074,13 +920,14 @@ function renderPlanLadderPanelHTML(s, sim) {
 function renderPlanDetailsHTML(s, sim) {
   const { ind, cfg, santander } = s;
   const m721Pct = Math.min(100, (s.totalGrossEur / cfg.m721LimitEur) * 100);
+  const cell = (...a) => planCell('strat-ind', ...a), usd = v => v ? nf(v, 0) + ' $' : '—';
   return '<div class="strat-ind-grid">'
-    + '<div class="strat-ind"><small>200W SMA</small><b>' + (ind.sma200w ? nf(ind.sma200w, 0) + ' $' : '—') + '</b><span>' + (ind.mult200w ? nf(ind.mult200w, 2) + 'x' : '—') + '</span></div>'
-    + '<div class="strat-ind"><small>50W SMA</small><b>' + (ind.sma50w ? nf(ind.sma50w, 0) + ' $' : '—') + '</b><span>' + ind.closedBelow50w + ' cierres debajo</span></div>'
-    + '<div class="strat-ind"><small>21W EMA</small><b>' + (ind.ema21w ? nf(ind.ema21w, 0) + ' $' : '—') + '</b><span>' + (ind.aboveBmsb ? 'Sobre banda' : 'Bajo banda') + '</span></div>'
-    + '<div class="strat-ind"><small>RSI 14 sem.</small><b>' + (ind.rsi14w != null ? nf(ind.rsi14w, 1) : '—') + '</b><span>Euforia ≥ ' + cfg.euphoriaRsiW + '</span></div>'
-    + '<div class="strat-ind"><small>ETH / BTC</small><b>' + (ind.ethBtc ? nf(ind.ethBtc, 4) : '—') + '</b><span>Objetivo ≤ ' + cfg.ethBtcMax + '</span></div>'
-    + '<div class="strat-ind"><small>Aportes mes</small><b>' + money(santander.monthEur, { d: 0 }) + '</b><span>de ' + money(cfg.monthlyEur, { d: 0 }) + '</span></div>'
+    + cell('200W SMA', usd(ind.sma200w), ind.mult200w ? nf(ind.mult200w, 2) + 'x' : '—')
+    + cell('50W SMA', usd(ind.sma50w), ind.closedBelow50w + ' cierres debajo')
+    + cell('21W EMA', usd(ind.ema21w), ind.aboveBmsb ? 'Sobre banda' : 'Bajo banda')
+    + cell('RSI 14 sem.', ind.rsi14w != null ? nf(ind.rsi14w, 1) : '—', 'Euforia ≥ ' + cfg.euphoriaRsiW)
+    + cell('ETH / BTC', ind.ethBtc ? nf(ind.ethBtc, 4) : '—', 'Objetivo ≤ ' + cfg.ethBtcMax)
+    + cell('Aportes mes', money(santander.monthEur, { d: 0 }), 'de ' + money(cfg.monthlyEur, { d: 0 }))
     + '</div>'
     + '<div class="plan-ctrl-head mt-12"><small>Modelo 721 (saldo bruto exchanges)</small><b>' + money(s.totalGrossEur, { d: 0 }) + ' / ' + money(cfg.m721LimitEur, { d: 0 }) + '</b></div>'
     + '<div class="bar mt-6"><i style="width:' + m721Pct.toFixed(0) + '%;background:' + (s.totalGrossEur >= cfg.m721LimitEur ? 'var(--down)' : s.totalGrossEur >= cfg.m721WarnEur ? 'var(--warn)' : 'var(--up)') + '"></i></div>'
@@ -1131,27 +978,24 @@ function renderStrategyView(isMobile = false) {
 function updatePlanLiveUI(changedKey = '') {
   const s = computeStrategyState(), sim = computePlanSimulation(s);
   const stage = $('strat-live-stage');
+  for (const r of sim.ladder.rungs) {
+    const el = $('rung-meta-' + r.id);
+    if (el) el.innerHTML = rungMetaHTML(r, sim.scenarios.targetExitUsd);
+  }
   if (changedKey === 'targetExitUsd') {
     if (planChartTab === 'whatif') {
       const out = $('plan-whatif-out');
       const tmp = document.createElement('div');
       tmp.innerHTML = renderPlanScenarioHTML(sim);
-      const nextOut = tmp.querySelector('#plan-whatif-out');
-      if (out && nextOut) out.innerHTML = nextOut.innerHTML;
+      if (out) out.innerHTML = tmp.querySelector('#plan-whatif-out').innerHTML;
       const lbl = $('pv-targetExitUsd');
       if (lbl) lbl.textContent = nf(sim.scenarios.targetExitUsd, 0) + ' $';
       document.querySelectorAll('[data-plan-set="targetExitUsd"]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.val === sim.scenarios.targetExitUsd)));
-    }
-    for (const r of sim.ladder.rungs) {
-      const el = $('rung-meta-' + r.id);
-      if (el) el.innerHTML = rungMetaHTML(r, sim.scenarios.targetExitUsd);
     }
     return;
   }
   if (stage) stage.innerHTML = renderPlanLiveStageHTML(s, sim);
   for (const r of sim.ladder.rungs) {
-    const el = $('rung-meta-' + r.id);
-    if (el) el.innerHTML = rungMetaHTML(r, sim.scenarios.targetExitUsd);
     const numEl = document.querySelector('.plan-rung[data-rung-id="' + r.id + '"] .plan-rung-num');
     if (numEl) numEl.textContent = 'E' + r.rungNum;
   }
@@ -1159,8 +1003,7 @@ function updatePlanLiveUI(changedKey = '') {
   if (sumWrap) {
     const tmp = document.createElement('div');
     tmp.innerHTML = renderPlanLadderPanelHTML(s, sim);
-    const nextSum = tmp.querySelector('#plan-ladder-summary-wrap');
-    if (nextSum) sumWrap.innerHTML = nextSum.innerHTML;
+    sumWrap.innerHTML = tmp.querySelector('#plan-ladder-summary-wrap').innerHTML;
   }
   const pvM = $('pv-monthlyEur');
   if (pvM) pvM.innerHTML = money(s.cfg.monthlyEur, { d: 0 }) + '/mes';

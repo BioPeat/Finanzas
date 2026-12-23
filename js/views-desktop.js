@@ -116,10 +116,6 @@ function changeGridHTML(tag = 'div', attrs = '') {
   if (!cells.length) return '';
   return '<' + tag + ' class="change-grid' + (cells.length === 2 ? ' cols-2' : cells.length === 1 ? ' cols-1' : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + cells.join('') + '</' + tag + '>';
 }
-function accountLine(a, rows) {
-  const v = accValue(a, rows), auto = !!(state.apiBal[a.id] || a.ebUid), kind = KIND_NAMES[a.kind] || 'Cuenta';
-  return '<button class="account-line" type="button" data-acc="' + a.id + '">' + accAvatar(a, 'sm') + '<span><b>' + esc(a.name) + '</b><small>' + esc(kind) + (auto ? ' · auto' : '') + '</small></span><strong>' + money(v, { d: 0 }) + '</strong></button>';
-}
 function homeAssets(rows) {
   const by = {};
   for (const r of rows.filter(x => !x.bank)) {
@@ -328,7 +324,7 @@ function vResumenDesktop() {
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
   const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), al = alerts(), up = upcoming(31).slice(0, 3);
-  const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 6);
+  const last = txByDate().slice(0, 6);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const assets = homeAssets(nw.rows), ders = derivRows();
   const monthWord = monthLong(m).split(' ')[0];
@@ -695,17 +691,15 @@ function selfTransferCalloutHTML(m) {
 let movLimit = 40;
 function filtered() {
   const q = filt.q.toLowerCase();
-  return state.tx.filter(t => (!filt.m || monthKey(t.date) === filt.m) && (!filt.day || t.date === filt.day) && (!filt.cat || t.cat === filt.cat) && (!filt.acc || t.acc === filt.acc) && (!filt.type || (filt.type === 'out' ? t.amount < 0 && !isInternal(t) : filt.type === 'in' ? t.amount > 0 && !isInternal(t) : isInternal(t))) && (!q || (t.desc + ' ' + (t.note || '')).toLowerCase().includes(q)))
-    .sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0));
+  return txByDate().filter(t => (!filt.m || monthKey(t.date) === filt.m) && (!filt.day || t.date === filt.day) && (!filt.cat || t.cat === filt.cat) && (!filt.acc || t.acc === filt.acc) && (!filt.type || (filt.type === 'out' ? t.amount < 0 && !isInternal(t) : filt.type === 'in' ? t.amount > 0 && !isInternal(t) : isInternal(t))) && (!q || (t.desc + ' ' + (t.note || '')).toLowerCase().includes(q)));
 }
 function buildMovsContext() {
-  const months = calcMemo('txMonths', () => [...new Set(state.tx.map(t => monthKey(t.date)))].sort().reverse());
+  const months = txMemo('txMonths', () => [...txIndex().month.keys()].sort().reverse());
   if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
   const rows = filtered();
   let inc = 0, exp = 0, intMoved = 0;
   const byCat = {};
-  for (const t of state.tx) {
-    if (filt.m && monthKey(t.date) !== filt.m) continue;
+  for (const t of filt.m ? txIndex().month.get(filt.m) || [] : state.tx) {
     if (isInternal(t)) {
       if (t.amount < 0) {
         intMoved -= t.amount;
@@ -721,9 +715,9 @@ function buildMovsContext() {
   const catTot = filt.type === 'int' ? intMoved : exp;
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
-  const otrosCount = calcMemo('otrosCount', () => state.tx.filter(t => t.cat === 'otros').length);
-  const canReapply = otrosCount > 0 && calcMemo('canReapply', () => state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros'));
-  const dupCount = calcMemo('dupPairs', () => typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0);
+  const otrosCount = txMemo('otrosCount', () => state.tx.filter(t => t.cat === 'otros').length);
+  const canReapply = otrosCount > 0 && txMemo('canReapply', () => state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros'));
+  const dupCount = txMemo('dupPairs', () => typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0);
   const bankAccs = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash');
   return { months, rows, inc, exp, intMoved, heroLbl, heroVal, catTot, cats, maxCat, prevExp, otrosCount, canReapply, dupCount, bankAccs };
 }

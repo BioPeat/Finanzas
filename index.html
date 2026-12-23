@@ -7,15 +7,15 @@
 <meta name="theme-color" content="#f2f3f6">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hzryctrR/KlA9aLb6yyDGwuinwCVmZ3F0AW1Yu+QIGY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:*; frame-src 'self' https://s.tradingview.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-lOQ0pXQcK4B95Dhphuduq+cd7qIXQcJF845tkJMUx9I=' 'sha256-L9F32nlJQdjMnHNIfwXwOHcQT/xFlfwPVxcy9AjYKIA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:*; frame-src 'self' https://s.tradingview.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-maskable-512.png">
-<script>try{var s=JSON.parse(localStorage.getItem('caudal_v1')||'{}').settings||{};var t=s.theme==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):(s.theme||'light');document.documentElement.dataset.theme=t;var mc=document.querySelector('meta[name=theme-color]');if(mc)mc.content=t==='light'?'#f2f3f6':'#0b0c0f';}catch(e){}</script>
-<link rel="stylesheet" href="css/app.css">
+<script>try{window.__s=localStorage.getItem('caudal_v1')||'';var t=(__s.match(/"theme":"(\w+)"/)||[])[1]||'light';if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;var mc=document.querySelector('meta[name=theme-color]');if(mc)mc.content=t==='light'?'#f2f3f6':'#0b0c0f';}catch(e){}</script>
+<link rel="stylesheet" href="css/app.css?v=32">
 </head>
 <body>
 <div class="app" id="app-root">
@@ -72,16 +72,17 @@
 <dialog id="modal" aria-labelledby="modal-title"><div class="dlg-h"><h3 id="modal-title"></h3><button class="btn ghost small" type="button" id="modal-close" aria-label="Cerrar">Cerrar</button></div><div class="dlg-b" id="modal-body"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button type="button" id="toast-undo" hidden>Deshacer</button></div>
 <input type="file" id="file-in" accept=".xlsx,.csv,.txt,.json,.ofx,.qfx,.qif,.pdf,.png,.jpg,.jpeg,.webp" multiple hidden>
-<script src="js/state.js" defer></script>
-<script src="js/finance.js" defer></script>
-<script src="js/charts.js" defer></script>
-<script src="js/importers.js" defer></script>
-<script src="js/live.js" defer></script>
-<script src="js/connectors.js" defer></script>
-<script src="js/strategy.js" defer></script>
-<script src="js/ai.js" defer></script>
-<script src="js/views-desktop.js" defer></script>
-<script src="js/views-mobile.js" defer></script>
-<script src="js/app.js" defer></script>
+<script>try{var h=location.hash,b=JSON.parse(localStorage.getItem('finanzas_inicio'));if(b&&(!h||h==='#resumen')&&b.v===document.querySelector('link[rel=stylesheet]').href.split('v=')[1]&&b.n===matchMedia('(max-width:1023.98px)').matches&&/"accounts":\[\{/.test(__s)){if(/"hide":true/.test(__s))document.body.classList.add('hide-amounts');document.body.dataset.view='resumen';for(var k in b.h)document.getElementById(k).innerHTML=b.h[k];document.getElementById('main').dataset.v='resumen';window.__boot={html:b.h.main,tap:function(e){__boot.el=e.target.closest('button')}};document.addEventListener('click',__boot.tap,true)}}catch(e){}window.__s=''</script>
+<script src="js/state.js?v=32" defer></script>
+<script src="js/finance.js?v=32" defer></script>
+<script src="js/charts.js?v=32" defer></script>
+<script src="js/importers.js?v=32" defer></script>
+<script src="js/live.js?v=32" defer></script>
+<script src="js/connectors.js?v=32" defer></script>
+<script src="js/strategy.js?v=32" defer></script>
+<script src="js/ai.js?v=32" defer></script>
+<script src="js/views-desktop.js?v=32" defer></script>
+<script src="js/views-mobile.js?v=32" defer></script>
+<script src="js/app.js?v=32" defer></script>
 </body>
 </html>

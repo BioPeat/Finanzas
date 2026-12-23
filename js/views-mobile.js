@@ -12,7 +12,7 @@ function vResumenMobile() {
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
   const m = flowMonth || monthKey(today()), mt = monthTotals(m), up = upcoming(31).slice(0, 3), al = alerts();
-  const last = state.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || (a.ord ?? 0) - (b.ord ?? 0)).slice(0, 4);
+  const last = txByDate().slice(0, 4);
   const monthWord = monthLong(m).split(' ')[0], monthCap = monthWord.replace(/^./, c => c.toUpperCase());
 
   return '<div class="mobile-home v12-mobile claridad">'

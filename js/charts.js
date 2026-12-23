@@ -7,7 +7,7 @@ let selectedSymbol = 'BTC', chartMode = 'candles', chartInterval = '1d', movView
 let activeAccId = '', activeChatId = '', flowMonth = '', derivIncludePlan = true, taxBusy = false, taxExtra = 0, m721 = null;
 
 const CHARTS = {};
-const narrow = () => innerWidth < 1024;
+const NARROW_MQ = matchMedia('(max-width:1023.98px)'), narrow = () => NARROW_MQ.matches; // sin innerWidth: obligaba a recalcular la página
 const RANGES = [['1S', 7], ['1M', 30], ['6M', 180], ['1A', 365], ['Máx', 3650]];
 const rangeDays = () => (RANGES.find(r => r[0] === range) || RANGES[2])[1];
 const RANGE_TXT = { '1S': 'esta semana', '1M': 'en 30 días', '6M': 'en 6 meses', '1A': 'en un año', 'Máx': 'desde el principio' };
@@ -236,8 +236,8 @@ function donut(entries, { id = 'cats', label = 'Gastado', total } = {}) {
 }
 
 function bindCharts(root = document) {
-  for (const el of root.querySelectorAll('.ichart:not([data-b])')) {
-    el.dataset.b = '1'; const C = CHARTS[el.dataset.chart], tip = el.querySelector('.tip'), svg = el.querySelector('svg'); if (!C) continue;
+  for (const el of root.querySelectorAll('.ichart')) {
+    if (el._b) continue; el._b = 1; const C = CHARTS[el.dataset.chart], tip = el.querySelector('.tip'), svg = el.querySelector('svg'); if (!C) continue;
     let cachedRect = null, rafId = 0, lastClientX = 0;
     const curLine = svg.querySelector('.cur');
     const cdot = C.type === 'line' ? el.querySelector('.cdot') : null;
@@ -307,8 +307,8 @@ function bindCharts(root = document) {
     el.addEventListener('pointerleave', hide, { passive: true });
     el.addEventListener('pointercancel', hide, { passive: true });
   }
-  for (const el of root.querySelectorAll('.donut:not([data-b])')) {
-    el.dataset.b = '1'; const C = CHARTS[el.dataset.chart]; if (!C) continue;
+  for (const el of root.querySelectorAll('.donut')) {
+    if (el._b) continue; el._b = 1; const C = CHARTS[el.dataset.chart]; if (!C) continue;
     const b = el.querySelector('.center b'), s = el.querySelector('.center small');
     const pick = i => {
       el.classList.toggle('focus', i != null); el.querySelectorAll('circle[data-seg]').forEach(c => c.classList.toggle('on', +c.dataset.seg === i));

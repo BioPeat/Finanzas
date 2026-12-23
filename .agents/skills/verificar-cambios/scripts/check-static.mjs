@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,6 +95,22 @@ if (appVer && ctxAppVer && appVer === ctxAppVer && wVer && ctxWVer && wVer === c
 } else {
   fail(`Desajuste de versiones: state=${appVer}/${appRev}, worker=${wVer}, contexto=${ctxAppVer}/${ctxWVer}`);
 }
+
+// 5b. Archivos con ?v=revisión, caché del Service Worker y huellas CSP de los scripts en línea
+const vers = [...html.matchAll(/(?:css|js)\/[\w-]+\.(?:css|js)(?:\?v=(\d+))?"/g)].map((m) => m[1]);
+const swRev = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').match(/finanzas-v\d+-(\d+)/)?.[1];
+const badHash = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].filter((m) => !html.includes("'sha256-" + crypto.createHash('sha256').update(m[1].replace(/\r\n/g, '\n')).digest('base64') + "'"));
+if (vers.length === JS_MODULES.length + 1 && vers.every((x) => x === appRev) && swRev === appRev && !badHash.length) ok('Revisión de archivos, caché y huellas CSP al día');
+else fail('Revisión o huellas CSP desfasadas: ejecuta python tools/sincronizar_version.py');
+
+// 5c. Los archivos ?v=revisión salen de la caché sin preguntar a la red: publicar cambios con la misma revisión no llegaría a nadie
+try {
+  const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const pubRev = git('show', 'origin/main:js/state.js').match(/APP_REVISION\s*=\s*(\d+)/)?.[1];
+  const changed = git('diff', '--name-only', 'origin/main', '--', 'js', 'css', 'index.html').trim();
+  if (changed && +appRev <= +pubRev) fail(`Hay cambios sin subir APP_REVISION (${appRev}): súbela y ejecuta python tools/sincronizar_version.py`);
+  else ok('La revisión sube cuando cambian los archivos de la app');
+} catch { console.log('  · Sin origin/main: no se compara la revisión con la publicada'); }
 
 // 6. Contratos protegidos y máscara de privacidad
 const missingMarkers = ["STORE = 'caudal_v1'", "'caudal:'", "'X-Caudal-Token'"].filter((m) => !jsAll.includes(m));

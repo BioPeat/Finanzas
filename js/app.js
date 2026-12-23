@@ -18,36 +18,41 @@ const TABS = [
   ['cuentas', 'Cuentas', 'bank'],
   ['copiloto', 'Copiloto', 'brain']
 ];
-const CORE_VIEWS = TABS.map(x => x[0]);
+const CORE_VIEWS = TABS.map(x => x[0]), EASE = 'cubic-bezier(.2,.8,.2,1)';
+const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const vResumen = () => narrow() ? vResumenMobile() : vResumenDesktop();
 const vMovs = () => narrow() ? vMovsMobile() : vMovsDesktop();
 const vInv = () => narrow() ? vInvMobile() : vInvDesktop();
 const vCuentas = () => narrow() ? vCuentasMobile() : vCuentasDesktop();
 const vCopilot = () => narrow() ? vCopilotMobile() : vCopilotDesktop();
-const vGoals = () => vGoalsDesktop();
 
-function go(v, f) {
+// Al entrar en Movimientos se parte sin filtros (salvo que se pidan)
+function enterFilters(v) {
+  if (v === 'movimientos') { if (view !== 'movimientos') filt = { ...filt, day: '', cat: '', acc: '', q: '' }; movLimit = narrow() ? 60 : 120; }
+}
+function go(v, f, swipe = null) {
   closeDrawer();
   lastSwipe = 0;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, old = view;
-  if (f) filt = { ...filt, day: '', ...f };
-  else if (v === 'movimientos' && view !== 'movimientos') {
-    filt.day = ''; filt.cat = ''; filt.acc = ''; filt.q = '';
-  }
-  if (v === 'movimientos') movLimit = narrow() ? 60 : 120;
+  const old = view;
+  if (f) { filt = { ...filt, day: '', ...f }; movLimit = narrow() ? 60 : 120; } else enterFilters(v);
   if (v !== 'cuentas') activeAccId = '';
   if (old === v && !f) return;
   view = v;
-  render();
-  window.scrollTo({ top: 0 });
+  if (swipe) commitPane(v, swipe);
+  else {
+    // Se sube antes de pintar: hacerlo después obligaba a calcular la página dos veces
+    dropPanes();
+    if (window.scrollY) window.scrollTo(0, 0);
+    render();
+  }
   try { history.replaceState(null, '', '#' + v); } catch (e) { }
   if (v === 'inversiones' && chartMode === 'candles' && candlesAvailable(selectedSymbol)) loadOHLCV(selectedSymbol, chartInterval);
-  if (v === 'inversiones' && typeof ensureRadarFresh === 'function') ensureRadarFresh();
-  if (!reduce && old !== v && $('main').animate) {
+  if (v === 'inversiones') ensureRadarFresh();
+  if (!swipe && old !== v && !lessMotion()) {
     const oi = CORE_VIEWS.indexOf(old), ni = CORE_VIEWS.indexOf(v);
     const dir = (oi >= 0 && ni >= 0 && oi !== ni) ? (ni > oi ? 18 : -18) : 0;
-    $('main').animate(dir ? [{ opacity: .78, transform: 'translateX(' + dir + 'px)' }, { opacity: 1, transform: 'translateX(0)' }] : [{ opacity: .82 }, { opacity: 1 }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    $('main').animate(dir ? [{ opacity: .78, transform: 'translateX(' + dir + 'px)' }, { opacity: 1, transform: 'translateX(0)' }] : [{ opacity: .82 }, { opacity: 1 }], { duration: 160, easing: EASE });
   }
 }
 
@@ -82,9 +87,7 @@ function sideAccountsHTML() {
         + '</button>';
     }).join('');
 }
-function drawerNav() { return sideNav(); }
-
-let _tabsBuilt = false, _drawerAlerts = -1, _verPainted = false;
+let _drawerAlerts = -1, _verPainted = false;
 function updateChromeIcons() {
   const dark = document.documentElement.dataset.theme !== 'light', hid = !!state.settings.hide;
   const themeLbl = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro', tIco = dark ? 'sun' : 'moon';
@@ -102,20 +105,19 @@ function updateChromeIcons() {
 }
 function renderNav() {
   if (!narrow()) {
-    $('nav-side').innerHTML = sideNav() + sideAccountsHTML();
+    patchHTML($('nav-side'), sideNav() + sideAccountsHTML());
   } else {
     const alCount = (state.priceAlerts || []).filter(x => x.active).length;
     const dr = $('nav-drawer');
     if (dr) {
-      if (_drawerAlerts !== alCount || !dr.childElementCount) { dr.innerHTML = drawerNav(); _drawerAlerts = alCount; }
+      if (_drawerAlerts !== alCount || !dr.childElementCount) { dr.innerHTML = sideNav(); _drawerAlerts = alCount; }
       else for (const b of dr.querySelectorAll('[data-go]')) {
         if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       }
     }
     const nt = $('nav-tabs');
-    if (!_tabsBuilt) {
+    if (!nt.childElementCount) {
       nt.innerHTML = TABS.map(([id, n, i]) => '<button type="button" data-go="' + id + '"' + (view === id ? ' aria-current="page"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>').join('');
-      _tabsBuilt = true;
     } else {
       for (const b of nt.children) {
         if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -132,9 +134,44 @@ function renderNav() {
   paintSync();
 }
 
-function render() {
-  const useBatch = typeof beginCalcBatch === 'function';
-  if (useBatch) beginCalcBatch();
+// ===== Pintado: solo se toca lo que ha cambiado de verdad =====
+function syncAttrs(a, b) {
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(name === 'open' && a.nodeName === 'DETAILS')) a.removeAttribute(name);
+}
+const isField = el => /^(INPUT|TEXTAREA|SELECT)$/.test(el.nodeName);
+const sameField = (a, b) => a.value === b.value && a.checked === b.checked;
+function fieldsTouched(a, b) {
+  const x = a.querySelectorAll('input,textarea,select'), y = x.length ? b.querySelectorAll('input,textarea,select') : [];
+  return [...x].some((f, i) => !y[i] || !sameField(f, y[i]));
+}
+function patchNode(a, b, depth) {
+  if (a.nodeType === 1 && a.nodeName === b.nodeName) {
+    if (isField(a)) { if (a.nodeName !== 'SELECT' && a.type === b.type && sameField(a, b)) syncAttrs(a, b); else if (!a.isEqualNode(b) || !sameField(a, b)) a.replaceWith(b); return; }
+    const same = a.isEqualNode(b);
+    if (same && !fieldsTouched(a, b)) return;
+    if (depth && a.childElementCount && a.childNodes.length === b.childNodes.length && !a.matches('svg,.ichart,.donut')) {
+      if (!same) syncAttrs(a, b);
+      const x = [...a.childNodes], y = [...b.childNodes];
+      for (let i = 0; i < x.length; i++) patchNode(x[i], y[i], depth - 1);
+      return;
+    }
+  } else if (a.isEqualNode(b)) return;
+  a.replaceWith(b);
+}
+function patchHTML(el, html) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  const x = [...el.childNodes], y = [...t.content.childNodes];
+  if (!x.length || x.length !== y.length) el.replaceChildren(t.content); else x.forEach((n, i) => patchNode(n, y[i], 8));
+}
+
+let mainHTML = '', liveDirty = false, renderPending = false;
+const viewHTML = v => ({ resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoalsDesktop, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vAjustes }[v] || vResumen)();
+// soft: repintado de fondo (precios nuevos); si no cambia nada, no se toca la pantalla
+function render(soft = false) {
+  if (gesture?.pane && Date.now() - gesture.t0 < 5000) { renderPending = true; return; }
+  renderPending = false;
+  beginCalcBatch();
   try {
     const th = state.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : state.settings.theme;
     document.documentElement.dataset.theme = th;
@@ -142,13 +179,30 @@ function render() {
     document.body.classList.toggle('hide-amounts', !!state.settings.hide);
     document.body.dataset.view = view;
     renderNav();
-    const f = { resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoals, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vAjustes }[view] || vResumen;
-    $('main').innerHTML = f();
+    const m = $('main'), html = viewHTML(view), same = m.dataset.v === view;
+    if (!same) { m.innerHTML = html; m.dataset.v = view; }
+    else if (!soft || liveDirty || html !== mainHTML) patchHTML(m, html);
+    mainHTML = html; liveDirty = false;
     afterRender();
-    schedulePushPlan();
-  } finally {
-    if (useBatch) endCalcBatch();
-  }
+  } finally { endCalcBatch(); }
+  afterPaint();
+}
+// Tareas que esperan a que la pantalla esté pintada y quieta
+let calmTimer = 0;
+const whenIdle = fn => typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 50);
+function afterPaint() {
+  panes = {}; schedulePushPlan();
+  clearTimeout(calmTimer);
+  calmTimer = setTimeout(() => whenIdle(() => { saveBoot(); preparePanes(); }), 350);
+}
+// Foto de Inicio: al abrir la app se pinta al instante mientras carga lo demás (el código que la usa está en index.html)
+let bootSaved = '';
+function saveBoot() {
+  if (!state.accounts.length) { localStorage.removeItem(BOOT); bootSaved = ''; return; }
+  if (view !== 'resumen' || range !== '1M' || flowMonth || mainHTML === bootSaved) return;
+  const h = { main: mainHTML };
+  for (const id of narrow() ? ['nav-tabs', 'hide-top', 'theme-top'] : ['nav-side', 'hide-side', 'theme-side']) h[id] = $(id).innerHTML;
+  try { localStorage.setItem(BOOT, JSON.stringify({ v: String(APP_REVISION), n: narrow(), h })); bootSaved = mainHTML; } catch (e) { localStorage.removeItem(BOOT); }
 }
 
 // ===== PWA =====
@@ -422,6 +476,67 @@ function openDrawer() { const d = $('mobile-drawer'), s = $('drawer-scrim'); if 
 function closeDrawer() { const d = $('mobile-drawer'), s = $('drawer-scrim'); if (!d) return; resetDrawerGesture(); d.classList.remove('open'); s.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); document.querySelector('[data-act=drawer]')?.setAttribute('aria-expanded', 'false'); }
 
 let gesture = null, lastSwipe = 0, lastTouchTs = 0, swipePillEl = null;
+// Pestañas vecinas ya preparadas en reposo: al deslizar solo hay que colocarlas y moverlas
+let panes = {}, leaving = null;
+const neighbor = dir => { const i = CORE_VIEWS.indexOf(view); return i < 0 ? '' : CORE_VIEWS[i + dir] || ''; };
+function buildPane(v) {
+  const keep = { view, filt, movLimit, activeAccId };
+  let html = '';
+  beginCalcBatch();
+  try { enterFilters(v); activeAccId = ''; view = v; html = viewHTML(v); }
+  finally { endCalcBatch(); ({ view, filt, movLimit, activeAccId } = keep); }
+  const el = document.createElement('main');
+  el.className = 'vpane'; el.dataset.v = v; el.inert = true; el.innerHTML = html;
+  return panes[v] = { v, el, html };
+}
+function preparePanes() {
+  if (!narrow() || gesture || document.hidden || $('modal').open) return;
+  const v = [1, -1].map(neighbor).find(x => x && !panes[x] && (x !== 'copiloto' || state.aiChats.length));
+  if (v) { buildPane(v); whenIdle(preparePanes); }
+}
+function dropPanes() {
+  if (leaving) { for (const a of leaving.anims) a.cancel(); for (const el of leaving.els) el.remove(); leaving = null; }
+}
+const slideX = (el, x) => { el.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : ''; };
+function showPane(g, dir) {
+  const v = neighbor(dir);
+  if (g.pane && g.pane.v !== v) { g.pane.el.remove(); g.pane = null; }
+  if (!v || g.pane) return;
+  const p = panes[v] || buildPane(v), m = $('main');
+  p.el.style.top = (g.top + window.scrollY) + 'px';
+  slideX(p.el, dir * g.w); m.after(p.el);
+  g.pane = p;
+}
+function dragPage(g, dx) {
+  const m = $('main'), dir = dx < 0 ? 1 : -1;
+  if (!g.w) { g.w = m.offsetWidth; g.top = m.offsetTop; }
+  showPane(g, dir);
+  // Sin más pestañas en ese lado: tope elástico
+  g.off = g.pane ? Math.max(-g.w, Math.min(g.w, dx)) : -dir * g.w * .5 * (1 - 1 / (Math.abs(dx) * .55 / g.w + 1));
+  slideX(m, g.off);
+  if (g.pane) slideX(g.pane.el, g.off + dir * g.w);
+}
+const slideMs = (left, v) => Math.round(Math.max(130, Math.min(280, left / Math.max(Math.abs(v), 1.1))));
+function slideOut(els, from, to, ms, drop) {
+  const anims = els.map((el, i) => { slideX(el, to[i]); return el.animate([{ transform: 'translate3d(' + from[i] + 'px,0,0)' }, { transform: 'translate3d(' + to[i] + 'px,0,0)' }], { duration: lessMotion() ? 1 : ms, easing: EASE }); });
+  const me = leaving = { anims, els: drop };
+  anims[0].onfinish = () => { if (leaving === me) dropPanes(); };
+}
+// El gesto termina cambiando de pestaña: la vecina pasa a ser la pantalla y la anterior sale sin volver a pintarse
+function commitPane(v, g) {
+  const old = $('main'), p = g.pane, dir = g.off < 0 ? 1 : -1, y = window.scrollY;
+  old.id = ''; old.inert = true; old.classList.add('vpane'); old.style.top = (g.top - y) + 'px';
+  p.el.id = 'main'; p.el.inert = false; p.el.classList.remove('vpane'); p.el.style.top = '';
+  if (y) window.scrollTo(0, 0);
+  mainHTML = p.html; liveDirty = false;
+  render(true);
+  slideOut([p.el, old], [g.off + dir * g.w, g.off], [0, -dir * g.w], slideMs(g.w - Math.abs(g.off), g.v), [old]);
+}
+function cancelPane(g) {
+  const m = $('main'), dir = g.off < 0 ? 1 : -1, els = g.pane ? [m, g.pane.el] : [m];
+  slideOut(els, [g.off, g.off + dir * g.w], [0, dir * g.w], slideMs(Math.abs(g.off), g.v), els.slice(1));
+  if (renderPending) setTimeout(render, 300);
+}
 function showSwipePill(side, label) {
   if (!swipePillEl) {
     swipePillEl = document.createElement('div');
@@ -445,48 +560,53 @@ function gPoint(e) {
   const t = e.touches?.[0] || e.changedTouches?.[0] || e;
   return { x: t.clientX, y: t.clientY, id: t.identifier ?? e.pointerId ?? 0 };
 }
-let _gestureMoveBound = false;
-const _onTouchMove = e => gestureMove(e, true);
+// Los toques se escuchan en el propio elemento tocado: si un precio nuevo lo sustituye a mitad del gesto, siguen llegando
+let gestureEl = null;
+const _onTouchMove = e => gestureMove(e, true), _onTouchEnd = e => gestureEnd(e, true);
 const _onPointerMove = e => gestureMove(e, false);
-function bindGestureMove() {
-  if (_gestureMoveBound) return;
-  _gestureMoveBound = true;
-  document.addEventListener('touchmove', _onTouchMove, { passive: false });
+const touchEvents = [['touchmove', _onTouchMove], ['touchend', _onTouchEnd], ['touchcancel', _onTouchEnd]];
+function bindGestureMove(el) {
+  unbindGestureMove();
+  gestureEl = el;
+  for (const [t, fn] of touchEvents) el.addEventListener(t, fn, { passive: false });
   document.addEventListener('pointermove', _onPointerMove, { passive: false });
 }
 function unbindGestureMove() {
-  if (!_gestureMoveBound) return;
-  _gestureMoveBound = false;
-  document.removeEventListener('touchmove', _onTouchMove);
+  if (!gestureEl) return;
+  for (const [t, fn] of touchEvents) gestureEl.removeEventListener(t, fn);
   document.removeEventListener('pointermove', _onPointerMove);
+  gestureEl = null;
 }
 function gestureStart(e, isTouch = false) {
   if (isTouch) lastTouchTs = Date.now();
   else if (Date.now() - lastTouchTs < 500) return;
-  if (innerWidth >= 1024 || e.isPrimary === false || (e.pointerType === 'mouse' && e.buttons === 0)) return;
-  if (e.touches && e.touches.length > 1) { gesture = null; unbindGestureMove(); return; }
+  if (!narrow() || e.isPrimary === false || (e.pointerType === 'mouse' && e.buttons === 0)) return;
+  if (gesture?.dragged) cancelPane(gesture); // un segundo dedo, o un gesto que se quedó sin final
+  gesture = null;
+  if (e.touches && e.touches.length > 1) { unbindGestureMove(); return; }
+  dropPanes();
   const pt = gPoint(e), target = e.target instanceof Element ? e.target : document.body;
   if ($('modal')?.open) {
     if (!target.closest('input,select,textarea,.tv-frame') && (target.closest('.dlg-h') || ($('modal-body')?.scrollTop || 0) <= 2)) {
       gesture = { mode: 'sheet', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '' };
-      bindGestureMove();
+      bindGestureMove(e.target);
     }
     return;
   }
   if ($('mobile-drawer')?.classList.contains('open')) {
     gesture = { mode: 'drawer', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', drawerW: $('mobile-drawer')?.offsetWidth || 320 };
-    bindGestureMove();
+    bindGestureMove(e.target);
     return;
   }
   if (target.closest('input,select,textarea,[type=range],.tabs,.ichart,.m-carousel,.scroll,.months,.wl-strip,.catgrid,.quick-cats,.ai-suggestions,.tv-frame,.tbl,[data-no-swipe]') || hasScrollableParent(target)) return;
   if (pt.x <= 48) {
     gesture = { mode: 'edge', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', drawerW: $('mobile-drawer')?.offsetWidth || 320 };
-    bindGestureMove();
+    bindGestureMove(e.target);
     return;
   }
   const onTopbar = !!target.closest('.topbar');
   gesture = { mode: onTopbar ? 'edge' : 'page', x: pt.x, y: pt.y, id: pt.id, t0: Date.now(), locked: '', onTopbar, row: onTopbar ? null : target.closest('.item[data-tx]'), drawerW: $('mobile-drawer')?.offsetWidth || 320 };
-  bindGestureMove();
+  bindGestureMove(e.target);
 }
 function gestureMove(e, isTouch = false) {
   if (isTouch) lastTouchTs = Date.now();
@@ -495,6 +615,9 @@ function gestureMove(e, isTouch = false) {
   const pt = gPoint(e);
   if (gesture.id != null && pt.id != null && pt.id !== gesture.id) return;
   const dx = pt.x - gesture.x, dy = pt.y - gesture.y;
+  // Velocidad del dedo en el último tramo (px/ms): decide si el gesto sigue o vuelve
+  const now = performance.now(), dtm = Math.max(4, now - (gesture.lt || now - 16));
+  gesture.v = .7 * (dx - (gesture.dx || 0)) / dtm + .3 * (gesture.v || 0); gesture.vy = .7 * (dy - (gesture.dy || 0)) / dtm + .3 * (gesture.vy || 0); gesture.lt = now;
   gesture.dx = dx; gesture.dy = dy;
 
   if (!gesture.locked) {
@@ -509,8 +632,7 @@ function gestureMove(e, isTouch = false) {
   }
   if (gesture.locked === 'v' && gesture.mode !== 'sheet') return;
 
-  const ci = CORE_VIEWS.indexOf(view);
-  if (gesture.mode === 'page' && dx > 12 && (ci <= 0)) gesture.mode = 'edge';
+  if (gesture.mode === 'page' && dx > 12 && !gesture.dragged && CORE_VIEWS.indexOf(view) <= 0) gesture.mode = 'edge';
 
   if (gesture.mode === 'edge') {
     if (dx <= 0) return;
@@ -534,21 +656,17 @@ function gestureMove(e, isTouch = false) {
     if (e.cancelable) e.preventDefault();
     gesture.swiped = true;
     $('modal').classList.add('dragging');
-    $('modal').style.transform = 'translateY(' + Math.min(220, dy) + 'px)';
+    $('modal').style.transform = 'translateY(' + dy + 'px)';
   } else if (gesture.mode === 'page') {
     if (e.cancelable) e.preventDefault();
     gesture.swiped = true;
-    if (gesture.row && dx < 0) {
+    if (gesture.row && !gesture.dragged && dx < 0) {
       gesture.row.style.transform = 'translateX(' + Math.max(-84, dx * 0.5) + 'px)';
       showSwipePill('right', 'Categoría'); return;
     }
-    const nextIdx = dx < 0 ? ci + 1 : ci - 1;
-    const hasTarget = ci >= 0 && nextIdx >= 0 && nextIdx < CORE_VIEWS.length;
-    const damp = hasTarget ? 0.36 : 0.12;
-    $('main').style.transition = 'none';
-    $('main').style.transform = 'translateX(' + Math.max(-68, Math.min(68, dx * damp)) + 'px)';
-    if (hasTarget) showSwipePill(dx > 0 ? 'left' : 'right', TABS[nextIdx][1]);
-    else hideSwipePill();
+    if (gesture.row) { gesture.row.style.transform = ''; gesture.row = null; hideSwipePill(); }
+    gesture.dragged = true;
+    dragPage(gesture, dx);
   }
 }
 function gestureEnd(e, isTouch = false) {
@@ -561,16 +679,10 @@ function gestureEnd(e, isTouch = false) {
   const g = gesture; gesture = null;
   hideSwipePill();
   const dt = Math.max(16, Date.now() - (g.t0 || Date.now()));
-  const dx = g.dx || 0, dy = g.dy || 0;
-  const vx = dx / dt;
-  const passPage = g.mode === 'page' && g.locked === 'h' && (Math.abs(dx) > 54 || (Math.abs(dx) > 26 && Math.abs(vx) > 0.32));
-  const i = CORE_VIEWS.indexOf(view), n = dx < 0 ? i + 1 : i - 1;
-  const rowCat = g.row && dx < 0;
+  const dx = g.dx || 0, dy = g.dy || 0, vx = dx / dt;
+  const rowCat = g.row && dx < 0 && !g.dragged && g.locked === 'h' && (dx < -54 || (dx < -26 && vx < -0.32));
   if (g.row) g.row.style.transform = '';
-  const willGo = passPage && !rowCat && i >= 0 && n >= 0 && n < CORE_VIEWS.length;
-  $('main').style.transition = willGo ? '' : 'transform .22s var(--ease)';
-  $('main').style.transform = '';
-  if (!willGo) setTimeout(() => { if ($('main')) $('main').style.transition = ''; }, 230);
+  if (performance.now() - (g.lt || 0) > 90) g.v = g.vy = 0; // el dedo se paró antes de soltar
   if (g.swiped) lastSwipe = Date.now();
 
   if (g.mode === 'edge') {
@@ -579,11 +691,12 @@ function gestureEnd(e, isTouch = false) {
     if (dx < -52 || (dx < -24 && vx < -0.3)) closeDrawer(); else openDrawer();
   } else if (g.mode === 'sheet') {
     const m = $('modal'); m.classList.remove('dragging'); m.style.transform = '';
-    if (dy > 72) m.close();
-  } else if (rowCat) {
-    if (passPage) quickCat(g.row.dataset.tx);
-  } else if (willGo) {
-    go(CORE_VIEWS[n]);
+    if (dy > 90 && g.vy > -0.2 || (dy > 24 && g.vy > 0.5)) m.close();
+  } else if (rowCat) quickCat(g.row.dataset.tx);
+  else if (g.dragged) {
+    const ahead = g.v * Math.sign(g.off); // > 0: sigue hacia la vecina
+    if (e.type !== 'touchcancel' && e.type !== 'pointercancel' && g.pane && (ahead > 0.3 || (Math.abs(g.off) > g.w * .28 && ahead > -0.15))) go(g.pane.v, null, g);
+    else cancelPane(g);
   }
 }
 
@@ -639,7 +752,7 @@ async function act(a, el) {
     }
     case 'load-ohlcv': await loadOHLCV(id || selectedSymbol, chartInterval, true); break;
     case 'add-watch': openAddWatchModal(); break;
-    case 'flow-detail': openFlowDetailModal(id || monthKey(today())); break;
+    case 'flow-detail': beginCalcBatch(); try { openFlowDetailModal(id || monthKey(today())); } finally { endCalcBatch(); } break;
     case 'import': $('file-in').click(); break;
     case 'refresh': await syncBalances(true); break;
     case 'sync-banks': await syncConnectedBanks(true); break;
@@ -683,7 +796,7 @@ async function act(a, el) {
       if (box) box.innerHTML = renderMovsListHTML(filtered(), !narrow());
       break;
     }
-    case 'add-tx': case 'quick': quickAdd(); break;
+    case 'quick': quickAdd(); break;
     case 'q-save': {
       const amt = Math.abs(numv('q-amt') || 0);
       if (!amt) return toast('Escribe el importe.');
@@ -829,7 +942,7 @@ async function act(a, el) {
     case 'acc-del': if (!confirmTwice(el)) return; change(() => { state.accounts = state.accounts.filter(a => a.id !== id); state.tx = state.tx.filter(t => t.acc !== id); state.ledger = state.ledger.filter(l => l.acc !== id); delete state.apiBal[id]; state.deleted[id] = Date.now(); if (activeAccId === id) activeAccId = ''; }, 'Cuenta eliminada'); $('modal').close(); break;
     case 'rule-del': change(() => state.rules.splice(+id, 1), 'Regla quitada'); break;
     case 'export': download('Finanzas_copia_' + today() + '.json', JSON.stringify(syncPayload(), null, 1)); break;
-    case 'wipe': if (!confirmTwice(el)) return; { const keep = clone(state.settings); change(() => { state = defaults(); state.settings = keep; }, 'Datos borrados'); } break;
+    case 'wipe': if (!confirmTwice(el)) return; localStorage.removeItem(BOOT); { const keep = clone(state.settings); change(() => { state = defaults(); state.settings = keep; }, 'Datos borrados'); } break;
     case 'gen-token': $('set-token').value = randKey(24); $('set-token').dataset.fresh = '1'; toast('TOKEN nuevo generado y enmascarado. Cópialo y cámbialo también en Cloudflare.'); break;
     case 'copy-token': { const t = val('set-token'); if (!t) return toast('Primero genera o pega un TOKEN nuevo.'); await copyText(t, 'TOKEN nuevo copiado. Pégalo como secreto TOKEN en Cloudflare.'); break; }
     case 'copy-worker': try { const r = await fetch('worker.js', { cache: 'no-store' }); if (!r.ok) throw 0; await copyText(await r.text(), 'Código del Worker copiado.'); } catch (e) { toast('No encuentro worker.js junto a la app.'); } break;
@@ -866,12 +979,6 @@ async function act(a, el) {
     }
     case 'strat-config-reset': {
       saveStrategy(st => { st.cfg = strategyDefaults().cfg; }, 'Plan restaurado');
-      break;
-    }
-    case 'strat-copy-order': {
-      const s = computeStrategyState(), sim = computePlanSimulation(s);
-      const txt = sim.sym + ' · Capital ' + round(sim.real.equityEur, 0) + ' € · ' + nf(sim.real.lev, 2) + 'x · Liq. hoy ' + (sim.real.liqUsd ? nf(sim.real.liqUsd, 0) + ' $' : 'N/A') + ' · Escalera ' + sim.ladder.activeCount + ' escalones (liq. ' + (sim.ladder.finalLiqUsd ? nf(sim.ladder.finalLiqUsd, 0) + ' $' : 'N/A') + ')';
-      copyText(txt, 'Resumen del Plan copiado');
       break;
     }
     case 'ai-retry': {
@@ -1091,8 +1198,6 @@ document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { if (!e.target.closest('#drop')) { e.preventDefault(); if (e.dataTransfer?.files?.length) importFiles([...e.dataTransfer.files]); } });
 $('modal-close').onclick = () => { $('modal').close(); $('modal').classList.remove('asset-dialog'); };
 document.addEventListener('touchstart', e => gestureStart(e, true), { passive: true });
-document.addEventListener('touchend', e => gestureEnd(e, true), { passive: true });
-document.addEventListener('touchcancel', e => gestureEnd(e, true), { passive: true });
 document.addEventListener('pointerdown', e => gestureStart(e, false), { passive: true });
 document.addEventListener('pointerup', e => gestureEnd(e, false), { passive: true });
 document.addEventListener('pointercancel', e => gestureEnd(e, false), { passive: true });
@@ -1149,7 +1254,9 @@ function init() {
   if (h === 'quick' || h === 'compartido') view = 'resumen';
   let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }
   filt.m = maxM;
-  ready = true; snapshot(); render(); scheduleAutoBackup();
+  ready = true;
+  beginCalcBatch(); try { snapshot(); render(); } finally { endCalcBatch(); }
+  scheduleAutoBackup();
   document.body.dataset.ready = 'true';
   if (h === 'compartido') openShared();
   if (state.accounts.length) refreshPrices();
@@ -1175,4 +1282,11 @@ function init() {
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncRetryTimer) syncNow(); paintSync(); }, 60e3);
   setInterval(() => { if (document.visibilityState !== 'visible') return; if (workerEndpoints().length) syncBalances(); else if (state.accounts.length) refreshPrices(); snapshot(); }, Math.max(5, +state.settings.autoMinutes || 15) * 60e3);
 }
-init();
+// Con la foto de Inicio ya en pantalla, se deja que el navegador la enseñe antes de seguir; los toques hechos mientras tanto se atienden después
+const boot = window.__boot;
+if (boot) {
+  document.removeEventListener('click', boot.tap, true);
+  mainHTML = boot.html;
+  const start = () => { if (ready) return; init(); if (boot.el?.isConnected) boot.el.click(); };
+  requestAnimationFrame(() => setTimeout(start)); setTimeout(start, 300);
+} else init();

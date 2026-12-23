@@ -134,7 +134,7 @@ async def browser_checks():
             if errs: fail(name + ': ' + errs[0][:200]); errs.clear()
 
         print('2. Arranque vacío')
-        await pg.goto(url); await ev("localStorage.clear()"); await pg.reload(); await pg.wait_for_function("document.body.dataset.ready==='true'")
+        await pg.goto(url); await ev("localStorage.clear()"); await pg.reload(); await pg.wait_for_selector("body[data-ready=true]", state='attached')
         ok('Arranca y enseña los primeros pasos') if 'empieza en 3 pasos' in (await ev("document.body.innerText")).lower() else fail('No sale el inicio')
         check('Arranque')
 
@@ -212,7 +212,7 @@ async def browser_checks():
         await pg2.route('https://worker.test/**', worker); await pg2.route('https://worker-backup.test/**', worker); await pg2.route('https://data-api.binance.vision/**', lambda r: asyncio.ensure_future(r.abort()))
         await pg2.route('https://s.tradingview.com/**', lambda r: asyncio.ensure_future(r.abort()))
         sync_opts['put_count'] = 0
-        await pg2.goto(link); await pg2.wait_for_function("document.body.dataset.ready==='true'"); await pg2.wait_for_timeout(1200)
+        await pg2.goto(link); await pg2.wait_for_selector("body[data-ready=true]", state='attached'); await pg2.wait_for_timeout(1200)
         r = await pg2.evaluate("({home:!!document.querySelector('.mobile-home'),tabs:document.querySelectorAll('#nav-tabs button').length,fb:state.settings.workerFallback,tx:state.tx.length,ss:syncState,minTap:Math.min(...[...document.querySelectorAll('#nav-tabs button,.mobile-fab,.topbar .iconbtn')].filter(x=>x.offsetParent!==null).map(x=>Math.min(x.getBoundingClientRect().width,x.getBoundingClientRect().height)))})")
         ok('Móvil propio, 5 pestañas y controles >= 44 px') if r['home'] and r['tabs'] == 5 and r['minTap'] >= 44 else fail('Diseño móvil: ' + str(r))
         ok('Vinculación conserva respaldo y móvil vacío no fuerza PUT') if r['fb'] == 'https://worker-backup.test' and r['tx'] == 40 and r['ss'] == 'ok' and sync_opts['put_count'] == 0 else fail('Vinculación móvil: ' + str(r) + ' puts=' + str(sync_opts['put_count']))
@@ -462,7 +462,7 @@ async def interaction_checks():
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, locale='es-ES'); pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         await ctx.route(re.compile(r'^https://'), lambda r: r.abort())
-        await pg.goto(base + 'index.html'); await pg.wait_for_function("document.body.dataset.ready==='true'")
+        await pg.goto(base + 'index.html'); await pg.wait_for_selector("body[data-ready=true]", state='attached')
         await pg.evaluate("""()=>{state.accounts=[{id:'b1',name:'Banco',kind:'bank',inst:'Santander',currency:'EUR',_m:1},{id:'k1',name:'Kraken',kind:'exchange',inst:'Kraken',currency:'EUR',_m:1}];
           state.tx=[0,1,2,3].map(i=>({id:'t'+i,acc:'b1',date:today(),desc:i<3?'COMERCIO RARO SL':'OTRO SITIO',amount:-10-i,bal:null,cat:'otros',_m:1}));
           state.ledger=[{id:'l1',acc:'k1',t:today()+' 12:00:00',asset:'BTC',change:0.1,kind:'trade',ref:'l1',_m:1}];
@@ -486,6 +486,40 @@ async def interaction_checks():
           const o={h:[...new Uint8Array(h)].slice(0,6).map(x=>x.toString(16).padStart(2,'0')).join(''),svg:!!document.querySelector('#modal .qr'),push:!!document.querySelector('[data-act="push"]'),tok:document.body.innerHTML.includes('TOKEN-PRUEBA')};
           $('modal').close();await new Promise(r=>setTimeout(r,100));o.wiped=!document.querySelector('#modal .qr');state.settings.worker='';state.settings.sync='';save(false);return o}""")
         chk(r['h'] == '8f1fc3fad57a' and r['svg'] and r['push'] and r['wiped'] and not r['tok'], 'Vincular con QR y panel de avisos', f'QR: {r}')
+        # Deslizar 1:1 con la pestaña vecina a la vista; si se arrepiente, vuelve a su sitio
+        r = await pg.evaluate("""async()=>{go('resumen');const el=document.querySelector('.mobile-hero .position-eyebrow'),x=()=>new DOMMatrix(getComputedStyle($('main')).transform).m41;
+          const fire=(t,x)=>el.dispatchEvent(new PointerEvent(t,{bubbles:true,pointerId:11,pointerType:'touch',isPrimary:true,clientX:x,clientY:120})),w=ms=>new Promise(r=>setTimeout(r,ms));
+          await w(600);fire('pointerdown',330);fire('pointermove',310);fire('pointermove',200);const o={sigue:Math.round(x()),vecina:document.querySelector('main.vpane')?.dataset.v};
+          await w(120);fire('pointermove',318);await w(120);fire('pointerup',318);o.queda=view;await w(450);o.x=x();o.sobran=document.querySelectorAll('main').length;
+          fire('pointerdown',330);fire('pointermove',250);fire('pointermove',90);fire('pointerup',90);o.va=view;await w(450);o.main=$('main').dataset.v+$('main').className+document.querySelectorAll('main').length+$('main').inert;
+          o.igual=$('main').querySelectorAll('.item').length===state.tx.length;return o}""")
+        chk(r == {'sigue': -130, 'vecina': 'movimientos', 'queda': 'resumen', 'x': 0, 'sobran': 1, 'va': 'movimientos', 'main': 'movimientos1false', 'igual': True}, 'La pantalla sigue al dedo 1:1 y vuelve si te arrepientes', f'Deslizar 1:1: {r}')
+        # Toques reales: el elemento tocado desaparece a mitad del gesto (precio nuevo) y la pantalla no se queda atascada
+        cdp = await pg.context.new_cdp_session(pg)
+        async def dedo(t, x=None, y=0): await cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [] if x is None else [{'x': x, 'y': y}]})
+        await pg.evaluate("go('resumen')"); await pg.wait_for_timeout(600)
+        y = await pg.evaluate("()=>{const r=document.querySelector('.mobile-hero [data-live-nw] .money').getBoundingClientRect();return r.top+r.height/2}")
+        toca = await pg.evaluate("y=>!!document.elementFromPoint(90,y).closest('[data-live-nw]')", y)
+        r = []
+        for cambio in ("patchLiveDOM('BTC',50100,0,50000);flushLiveDOM()", "document.querySelectorAll('[data-live-nw]').forEach(e=>e.innerHTML=moneyBig(1))"):
+            await dedo('touchStart', 90, y); await dedo('touchMove', 78, y); await dedo('touchMove', 60, y); await pg.evaluate(cambio)
+            await dedo('touchMove', 50, y); await pg.wait_for_timeout(120); await dedo('touchMove', 88, y); await pg.wait_for_timeout(120); await dedo('touchEnd'); await pg.wait_for_timeout(500)
+            r.append(await pg.evaluate("[view,document.querySelectorAll('main').length,$('main').style.transform,gesture===null]"))
+        pinta = await pg.evaluate("async()=>{for(let i=0;i<300&&pendingLiveTicks.size;i++)await new Promise(requestAnimationFrame);return !pendingLiveTicks.size}")  # el precio aplazado acaba pintándose
+        chk(toca and pinta and r == [['resumen', 1, '', True]] * 2, 'Un precio en directo a mitad del gesto no atasca la pantalla', f'Gesto con precio: {toca} {r}')
+        # Guardado: solo se sella lo que cambia, se escribe enseguida, se deshace y los precios no rehacen lo ya calculado
+        r = await pg.evaluate("""async()=>{const at=()=>JSON.parse(localStorage.caudal_v1),m=Object.fromEntries(state.tx.map(t=>[t.id,t._m]));change(()=>{state.tx[1].note='hola';state.tx=state.tx.filter(t=>t.id!=='t3');state.budgets.super=50});
+          const o={sellos:state.tx.filter(t=>t._m!==m[t.id]).map(t=>t.id).join(),borrado:state.deleted.t3>0,mapa:state.stamps.budgets.super>0};await new Promise(r=>setTimeout(r,150));const d=at();o.disco=d.tx.length===3&&d.tx.some(t=>t.note==='hola');
+          change(()=>{state.tx[0].note='x'});dispatchEvent(new Event('pagehide'));o.cierre=at().tx[0].note==='x';undo();undo();o.deshacer=state.tx.length===4&&!state.tx.some(t=>t.note)&&!state.budgets.super&&!state.deleted.t3;
+          go('resumen');invalidatePriceCache();state.prices.BTC.eur=77000;beginCalcBatch();const a=viewHTML('resumen');endCalcBatch();invalidateCalcCache();beginCalcBatch();const b=viewHTML('resumen');endCalcBatch();o.calculo=a===b&&/7[.]700/.test(a.replace(/<[^>]+>/g,''));state.prices.BTC.eur=50000;save(false);
+          render();const n=document.createElement('main');n.innerHTML=viewHTML('resumen');o.parche=n.innerHTML===$('main').innerHTML;return o}""")
+        chk(r == {'sellos': 't1', 'borrado': True, 'mapa': True, 'disco': True, 'cierre': True, 'deshacer': True, 'calculo': True, 'parche': True}, 'Guardar, deshacer y recalcular dan lo mismo que antes', f'Guardado: {r}')
+        # Foto de Inicio: se pinta antes de cargar la app, respeta el modo privacidad y se borra con los datos
+        r = await pg.evaluate("async()=>{state.settings.hide=true;save(false);go('cuentas');go('resumen');await new Promise(r=>setTimeout(r,900));return !!localStorage.finanzas_inicio&&!localStorage.finanzas_inicio.includes('TOKEN')}")
+        await pg.goto('about:blank'); await pg.add_init_script("new MutationObserver((l,o)=>{if(document.querySelector('#main .position-value')){window.__pronto={sinApp:document.body.dataset.ready!=='true'&&typeof render==='undefined',oculto:document.body.classList.contains('hide-amounts')};o.disconnect()}}).observe(document,{subtree:true,childList:true})")
+        await pg.goto(base + 'index.html'); await pg.wait_for_selector("body[data-ready=true]", state='attached')
+        r2 = await pg.evaluate("()=>{const o={...window.__pronto,val:!!document.querySelector('#main [data-live-nw]')};state.settings.hide=false;save(false);render();return o}")
+        chk(r and r2 == {'sinApp': True, 'oculto': True, 'val': True}, 'Inicio se pinta al instante al abrir y respeta la privacidad', f'Foto de Inicio: {r} {r2}')
         await pg.set_viewport_size({'width': 1300, 'height': 900})
         r = await pg.evaluate("()=>{go('cuentas');state.prices.BTC={usd:60000,eur:60000,chg:0,ts:Date.now()};invalidateCalcCache();patchLiveDOM('BTC',60000,0,50000);flushLiveDOM();const els=[...document.querySelectorAll('[data-live-acc=\"k1\"]')].map(e=>e.textContent.replace(/[^0-9]/g,''));return {n:els.length,els}}")
         chk(r['n'] >= 2 and r['els'] and all(x == '6000' for x in r['els']), 'Saldos por cuenta al ritmo de los precios en directo', f'Saldos en directo: {r}')
@@ -496,13 +530,13 @@ async def interaction_checks():
         # Compartir un extracto desde otra app y copia sin conexión siempre al día
         await pg.evaluate("async()=>{await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;for(let i=0;i<50&&!navigator.serviceWorker.controller;i++)await new Promise(r=>setTimeout(r,100))}")
         await pg.evaluate("async()=>{const c=await caches.open((await caches.keys()).find(k=>k.startsWith('finanzas-')));await c.put('index.html',new Response('VIEJO'))}")
-        await pg.goto(base + 'index.html?r=1'); await pg.wait_for_function("document.body.dataset.ready==='true'"); await pg.wait_for_timeout(500)
+        await pg.goto(base + 'index.html?r=1'); await pg.wait_for_selector("body[data-ready=true]", state='attached'); await pg.wait_for_timeout(500)
         chk(await pg.evaluate("async()=>!(await (await caches.match('index.html')).text()).startsWith('VIEJO')"), 'La copia sin conexión se renueva al abrir', 'El Service Worker no renueva index.html')
         import base64
         x = base64.b64encode((ROOT / 'tests' / 'santander_ejemplo.xlsx').read_bytes()).decode()
         await pg.evaluate("""x=>{const f=document.createElement('form'),i=document.createElement('input'),d=new DataTransfer();f.method='POST';f.action='share';f.enctype='multipart/form-data';i.type='file';i.name='files';
           d.items.add(new File([Uint8Array.from(atob(x),c=>c.charCodeAt(0))],'extracto ñ.xlsx'));i.files=d.files;f.append(i);document.body.append(f);setTimeout(()=>f.submit(),50)}""", x)
-        await pg.wait_for_timeout(1500); await pg.wait_for_function("document.body.dataset.ready==='true'"); await pg.wait_for_timeout(700)
+        await pg.wait_for_timeout(1500); await pg.wait_for_selector("body[data-ready=true]", state='attached'); await pg.wait_for_timeout(700)
         r2 = await pg.evaluate("async()=>({imp:!!$('imp-ok'),left:await caches.has('compartido-finanzas'),hash:location.hash})")
         chk(r2 == {'imp': True, 'left': False, 'hash': ''}, 'Compartir un extracto abre el importador', f'Compartir: {r2}')
         r = await pg.evaluate("""async()=>{const mk=s=>{const o=defaults();o.snaps=s;return o},J=JSON.stringify;
@@ -510,7 +544,7 @@ async def interaction_checks():
           return [same({'2026-11-01':{total:100,_m:5}},{'2026-11-01':{total:200,_m:9}}),same({'2026-11-01':{total:300,bank:1}},{'2026-11-01':{total:200}}),same({'2026-11-01':{total:100}},{'2026-11-01':{total:200}})]}""")
         chk(r == [200, 300, 200], 'El historial de patrimonio queda igual en los dos dispositivos', f'Historial: {r}')
         await pg.evaluate("()=>{state.accounts=[{id:'b1',name:'Banco',kind:'bank',currency:'EUR',manualBal:10,_m:1}];state.tx=[{id:'q',acc:'b1',date:today(),desc:'ORIGINAL',amount:-1,cat:'otros',_m:1}];persistState();for(let i=1;i<=9;i++)localStorage.setItem('caudal_backup_'+addDays(today(),-i),JSON.stringify({created:Date.now()-i*864e5,version:'v12',data:{...syncPayload(),marca:i}}))}")
-        await pg.goto('about:blank'); await pg.goto(base + 'index.html'); await pg.wait_for_function("document.body.dataset.ready==='true'")
+        await pg.goto('about:blank'); await pg.goto(base + 'index.html'); await pg.wait_for_selector("body[data-ready=true]", state='attached')
         r = await pg.evaluate("""async()=>{await _bkReady;await autoBackup(true);const i=backupInfo(),old=bkOldKeys().length,y=JSON.parse(await bkRun('readonly',s=>s.get(addDays(today(),-1)))).data.marca;
           const n=(await bkRun('readonly',s=>s.getAllKeys())).length;state.tx=[];window.confirm=()=>true;await restoreAutomaticBackup();const back=state.tx.map(t=>t.desc).join();
           const real=indexedDB.open;IDBFactory.prototype.open=()=>{throw Error('no')};await autoBackup(true);const fb=bkOldKeys().length;IDBFactory.prototype.open=real;

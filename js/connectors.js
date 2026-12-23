@@ -25,6 +25,7 @@ function rememberWorkerMirrors(info) {
 }
 
 async function api(path, opts = {}) {
+  if (_saveDefTimer) flushSave(); // local primero: lo pendiente se guarda antes de usar la red
   const bases = workerEndpoints();
   if (!bases.length) throw Error('Falta configurar el Worker en Ajustes.');
   const httpErr = (msg, status, data = null) => { const e = Error(msg); e.status = status; e.data = data; return e; };

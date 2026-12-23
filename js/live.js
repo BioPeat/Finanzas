@@ -21,14 +21,14 @@ function startLiveStream() {
         const msg = JSON.parse(ev.data), d = msg.data; if (!d || !d.s) return;
         const rawSym = d.s, last = +d.c, open = +d.o;
         if (!isFinite(last) || last <= 0) return;
-        if (rawSym === 'EURUSDT') { state.prices.EURUSD = { rate: last, ts: Date.now() }; if (typeof invalidateCalcCache === 'function') invalidateCalcCache(); return; }
+        if (rawSym === 'EURUSDT') { state.prices.EURUSD = { rate: last, ts: Date.now() }; invalidatePriceCache(); return; }
         const sym = rawSym.replace(/USDT$/, '');
         const prevEur = state.prices[sym]?.eur || 0;
         const eurusdRate = fx('USD') || 1.08;
         const eur = last / eurusdRate;
         const chg = open ? ((last / open - 1) * 100) : (state.prices[sym]?.chg ?? null);
         state.prices[sym] = { usd: last, eur, chg, ts: Date.now() };
-        if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
+        invalidatePriceCache();
         patchLiveDOM(sym, eur, chg, prevEur);
         checkPriceAlertsLive(sym, eur);
       } catch (e) { }
@@ -50,10 +50,11 @@ function stopLiveStream() {
 function flushLiveDOM() {
   liveFlushTimer = 0; liveFlushRaf = 0;
   if (!pendingLiveTicks.size) return;
+  if (gesture?.dragged) { liveFlushTimer = setTimeout(flushLiveDOM, 400); return; }
   const ticks = new Map(pendingLiveTicks);
   pendingLiveTicks.clear();
-  const useBatch = typeof beginCalcBatch === 'function';
-  if (useBatch) beginCalcBatch();
+  liveDirty = true;
+  beginCalcBatch();
   try {
     const syms = new Set();
     for (const [sym, t] of ticks) {
@@ -92,7 +93,7 @@ function flushLiveDOM() {
       }
     }
   } finally {
-    if (useBatch) endCalcBatch();
+    endCalcBatch();
   }
 }
 function patchLiveDOM(sym, eur, chg, prevEur) {
@@ -131,7 +132,7 @@ async function refreshPrices(force = false) {
       const y = res.yahoo?.[state.assets[s]?.yahoo || s];
       if (y && y.price) { const eur = y.cur === 'EUR' ? y.price : y.cur === 'GBp' ? y.price / 100 / fx('GBP') : y.price / (fx(y.cur) || fx('USD')); state.prices[s] = { eur, raw: y.price, isIndex: isIndexSym(s), chg: y.chg ?? null, ts: now, cur: y.cur }; }
     }
-    save(false); if (ready) render();
+    saveDeferred(false); if (ready) render(true);
     if (Date.now() - lastWSRestart > 60000) { lastWSRestart = Date.now(); startLiveStream(); }
   } finally { pricesBusy = false; }
 }

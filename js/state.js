@@ -1,6 +1,7 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 31, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 32, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -15,7 +16,6 @@ function addDays(s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDat
 const monthKey = s => String(s || '').slice(0, 7);
 function monthAdd(m, n) { const [y, mm] = m.split('-').map(Number), d = new Date(y, mm - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-const monthName = m => MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(2, 4);
 const monthLong = m => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
 const _nfCache = Object.create(null), DAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 function fmtDate(s, o) {
@@ -92,7 +92,6 @@ const ICON = {
   tax: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   bank: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
-  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -119,7 +118,6 @@ const ICON = {
   news: '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>',
-  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3h2.6l2.4 12h11l2-8H6.2"/>',
   fork: '<path d="M7 2v8a2 2 0 0 0 4 0V2M9 10v12"/><path d="M17 2c-1.8 1.4-2.5 3.6-2.5 6.5V13H17v9"/>',
   train: '<rect x="5" y="3" width="14" height="13" rx="3"/><path d="M5 10h14M9 20l-2 2M15 20l2 2M8 16l-1 4M16 16l1 4"/><circle cx="9" cy="13" r=".8"/><circle cx="15" cy="13" r=".8"/>',
@@ -259,6 +257,7 @@ function persistState(silent = false) {
     try {
       const bks = Object.keys(localStorage).filter(k => k.startsWith('caudal_backup_')).sort();
       for (const k of bks.slice(0, Math.max(1, bks.length - 1))) localStorage.removeItem(k);
+      localStorage.removeItem(BOOT);
       state.ohlcv = {}; state.hist = {}; state.market = {};
       localStorage.setItem(STORE, JSON.stringify(state));
       return true;
@@ -273,35 +272,50 @@ function scheduleAutoBackup() {
   const run = () => { _backupDefTimer = 0; autoBackup(); };
   _backupDefTimer = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 1500);
 }
-function save(sync = true) {
-  if (_saveDefTimer) { clearTimeout(_saveDefTimer); _saveDefTimer = 0; }
-  state.updated = Date.now();
-  if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
-  if (persistState()) scheduleAutoBackup();
+// Marca el estado como cambiado. «light»: solo precios, patrimonio diario o ajustes de pantalla; lo calculado con los movimientos sigue valiendo.
+function touchState(light = false) {
+  const prev = state.updated; state.updated = Date.now();
+  if (light) invalidatePriceCache(prev); else invalidateCalcCache();
+}
+function flushSave() { clearTimeout(_saveDefTimer); _saveDefTimer = 0; if (persistState()) scheduleAutoBackup(); }
+function save(sync = true, light = false) { touchState(light); flushSave(); if (sync) scheduleSync(); }
+// Guarda en cuanto la pantalla ya se ha pintado. Si la app se oculta, se cierra o va a usar la red, se escribe antes (flushSave).
+function saveDeferred(sync = false, light = true, ms = 180) {
+  touchState(light);
+  clearTimeout(_saveDefTimer); _saveDefTimer = setTimeout(flushSave, ms);
   if (sync) scheduleSync();
 }
-function saveDeferred(sync = false) {
-  state.updated = Date.now();
-  if (_saveDefTimer) clearTimeout(_saveDefTimer);
-  _saveDefTimer = setTimeout(() => { _saveDefTimer = 0; persistState(true); if (sync) scheduleSync(); }, 180);
-}
-if (typeof addEventListener === 'function') {
-  addEventListener('pagehide', () => { if (_saveDefTimer) { clearTimeout(_saveDefTimer); _saveDefTimer = 0; persistState(true); } });
-}
+addEventListener('pagehide', () => { if (_saveDefTimer) flushSave(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && _saveDefTimer) flushSave(); });
 function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);
 }
+// Foto previa a un cambio: un texto por elemento, así se ve qué ha cambiado sin volver a leer todo el estado
+function coreSnapshot() {
+  const { ohlcv, hist, market, ...core } = state, lists = {}, ids = {};
+  for (const k of LISTS) { ids[k] = core[k].map(x => x && x.id); lists[k] = core[k].map(x => JSON.stringify(x) || 'null'); delete core[k]; }
+  return { ids, lists, rest: JSON.stringify(core) };
+}
+function restoreSnapshot(s, caches) {
+  const o = JSON.parse(s.rest);
+  for (const k of LISTS) o[k] = JSON.parse('[' + s.lists[k].join(',') + ']');
+  return migrate(Object.assign(o, caches));
+}
 function markStamp(grp, key) { const g = state.stamps[grp] = state.stamps[grp] || {}; g[key] = Math.max(Date.now(), (g[key] || 0) + 1); }
 // Ajuste compartido cambiado sin pasar por change(): se sella para que llegue al otro dispositivo
 function touchSetting(key) { markStamp('settings', key); state.dirty = (state.dirty || 0) + 1; saveDeferred(true); }
-function stampChanges(before) {
-  const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 });
+function stampChanges(before, snap) {
+  const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 }), obj = p => typeof p === 'string' ? JSON.parse(p) : p;
   for (const k of LISTS) {
-    const prev = new Map((before[k] || []).map(x => [x.id, x]));
+    const prev = new Map(snap ? snap.lists[k].map((s, i) => [snap.ids[k][i], s]) : (before[k] || []).map(x => [x.id, x]));
     const nowIds = new Set();
-    for (const x of state[k]) { if (!x.id) continue; nowIds.add(x.id); const p = prev.get(x.id); if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1); }
-    for (const [id, p] of prev) if (!nowIds.has(id)) state.deleted[id] = Math.max(now, (p._m || 0) + 1);
+    for (const x of state[k]) {
+      if (!x.id) continue; nowIds.add(x.id);
+      let p = prev.get(x.id); if (snap && p === JSON.stringify(x)) continue;
+      p = obj(p); if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
+    }
+    for (const [id, p] of prev) if (id && !nowIds.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
   }
   for (const k of MAPS) {
     const a = before[k] || {}, b = state[k] || {};
@@ -311,16 +325,16 @@ function stampChanges(before) {
   state.dirty = (state.dirty || 0) + 1;
 }
 function change(fn, msg) {
-  const before = stateCoreJson(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
-  try { fn(); } catch (e) { state = migrate(Object.assign(JSON.parse(before), caches)); toast(e.message); return false; }
-  stampChanges(JSON.parse(before));
+  const before = coreSnapshot(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
+  try { fn(); } catch (e) { state = restoreSnapshot(before, caches); toast(e.message); return false; }
+  stampChanges(JSON.parse(before.rest), before);
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
-  save(); render(); if (msg) toast(msg, true); return true;
+  saveDeferred(true, false, 60); render(); if (msg) toast(msg, true); return true;
 }
 function undo() {
   const b = undoStack.pop(); if (!b) return;
-  const cur = JSON.parse(stateCoreJson()), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
-  state = migrate(Object.assign(JSON.parse(b), caches));
+  const cur = JSON.parse(stateCoreJson());
+  state = restoreSnapshot(b, { ohlcv: state.ohlcv, hist: state.hist, market: state.market });
   for (const k of LOCAL_ONLY) state.settings[k] = cur.settings[k];
   for (const k of LISTS) for (const x of state[k]) if (x.id && cur.deleted[x.id]) delete cur.deleted[x.id];
   state.deleted = { ...cur.deleted, ...state.deleted };
@@ -336,7 +350,7 @@ function b64u(b) { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < 
 const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 async function syncKey() { const raw = ub64(state.settings.sync); return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function syncId() { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('caudal:' + state.settings.sync)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40); }
-function syncPayload() { const o = clone(state); for (const k of LOCAL_ONLY) delete o.settings[k]; delete o.workerInfo; delete o.syncError; delete o.ohlcv; delete o.hist; delete o.market; delete o.prices; return o; }
+function syncPayload() { const { workerInfo, syncError, ohlcv, hist, market, prices, ...o } = state; o.settings = { ...state.settings }; for (const k of LOCAL_ONLY) delete o.settings[k]; return clone(o); }
 async function encrypt(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12)), data = new TextEncoder().encode(JSON.stringify(obj));
   let body = data; if (typeof CompressionStream === 'function') body = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
@@ -405,7 +419,7 @@ async function syncNow(manual = false) {
         state.settings.lastRemote = r.updated; changed = true;
         // Si aquí hay días pasados mejores que los del remoto, se suben para que ambos dispositivos muestren lo mismo
         if (Object.keys(state.snaps).some(d => d < today() && JSON.stringify(state.snaps[d]) !== JSON.stringify(remote.snaps[d]))) state.dirty = (state.dirty || 0) + 1;
-        if (typeof invalidateCalcCache === 'function') invalidateCalcCache();
+        invalidateCalcCache();
         if (typeof filt === 'object' && filt && (!filt.m || !state.tx.some(t => monthKey(t.date) === filt.m)) && state.tx.length) {
           let maxM = ''; for (const t of state.tx) { const mk = monthKey(t.date); if (mk > maxM) maxM = mk; }
           filt.m = maxM;
