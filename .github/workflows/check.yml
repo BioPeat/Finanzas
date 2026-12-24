@@ -16,12 +16,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: node .agents/skills/verificar-cambios/scripts/check-static.mjs
       - run: node tests/worker_smoke.mjs
-      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: pip install playwright && python -m playwright install --with-deps --only-shell chromium
       - run: python tests/smoke.py
       - name: Actualizar CONTEXTO y MAPA automáticamente (solo si pasan las pruebas)
         if: github.event_name != 'pull_request'
