@@ -349,7 +349,9 @@ function change(fn, msg) {
   try { fn(); } catch (e) { state = restoreSnapshot(before, caches); toast(e.message); return false; }
   stampChanges(JSON.parse(before.rest), before);
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
-  saveDeferred(true, false, 60); render(); if (msg) toast(msg, true); return true;
+  saveDeferred(true, false, 60); render();
+  if (_saveDefTimer) { clearPendingSave(); queueSave(60); } // se cuenta desde aquí para que primero se vea el cambio; si el pintado falla, vale el aviso anterior
+  if (msg) toast(msg, true); return true;
 }
 function undo() {
   const b = undoStack.pop(); if (!b) return;

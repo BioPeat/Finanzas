@@ -40,26 +40,26 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `touchSetting(key)` · js/state.js:327
 - `stampChanges(before, snap)` · js/state.js:328
 - `change(fn, msg)` · js/state.js:347
-- `undo()` · js/state.js:354
-- `toast(text, canUndo = false)` · js/state.js:363
-### Sincronización cifrada entre dispositivos · línea 368
-- `b64u(b)` · js/state.js:369
-- `syncKey()` · js/state.js:371
-- `syncId()` · js/state.js:372
-- `syncPayload()` · js/state.js:374
-- `encrypt(obj)` · js/state.js:375
-- `decrypt(s)` · js/state.js:381
-- `snapWins(a, b)` · js/state.js:387
-- `mergeStates(local, remote)` · js/state.js:391
-- `scheduleSync(ms = 1500)` · js/state.js:422
-- `syncNow(manual = false)` · js/state.js:423
-- `ago(t)` · js/state.js:483
-- `paintSync()` · js/state.js:484
-- `pairLink()` · js/state.js:491
-- `isSafeWorkerUrl(u)` · js/state.js:497
-- `readPair()` · js/state.js:506
-- `instKey(a)` · js/state.js:541
-- `assetColor(sym)` · js/state.js:550
+- `undo()` · js/state.js:356
+- `toast(text, canUndo = false)` · js/state.js:365
+### Sincronización cifrada entre dispositivos · línea 370
+- `b64u(b)` · js/state.js:371
+- `syncKey()` · js/state.js:373
+- `syncId()` · js/state.js:374
+- `syncPayload()` · js/state.js:376
+- `encrypt(obj)` · js/state.js:377
+- `decrypt(s)` · js/state.js:383
+- `snapWins(a, b)` · js/state.js:389
+- `mergeStates(local, remote)` · js/state.js:393
+- `scheduleSync(ms = 1500)` · js/state.js:424
+- `syncNow(manual = false)` · js/state.js:425
+- `ago(t)` · js/state.js:485
+- `paintSync()` · js/state.js:486
+- `pairLink()` · js/state.js:493
+- `isSafeWorkerUrl(u)` · js/state.js:499
+- `readPair()` · js/state.js:508
+- `instKey(a)` · js/state.js:543
+- `assetColor(sym)` · js/state.js:552
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
@@ -372,59 +372,59 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 ### Pintado: solo se toca lo que ha cambiado de verdad · línea 137
 - `syncAttrs(a, b)` · js/app.js:138
 - `fieldsTouched(a, b)` · js/app.js:144
-- `patchNode(a, b, depth)` · js/app.js:149
-- `patchHTML(el, html)` · js/app.js:165
-- `render(soft = false)` · js/app.js:174
-- `afterPaint()` · js/app.js:196
-- `saveBoot()` · js/app.js:203
-### PWA · línea 211
-- `installState()` · js/app.js:216
-- `installApp()` · js/app.js:217
-- `repairPWA()` · js/app.js:222
-### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 228
-- `modal(title, html)` · js/app.js:229
-- `setTxCategory(t, cat, all)` · js/app.js:240
-- `quickCat(id)` · js/app.js:248
-- `editTx(id)` · js/app.js:253
-- `quickAdd()` · js/app.js:265
-- `editOp(id)` · js/app.js:287
-- `editDeriv(id)` · js/app.js:300
-- `closeDerivModal(id)` · js/app.js:312
-- `editAcc(id)` · js/app.js:318
-- `editWalletModal()` · js/app.js:329
-- `editGoal(id)` · js/app.js:337
-- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:347
-- `openAddWatchModal()` · js/app.js:356
-- `openFlowDetailModal(m = monthKey(today()` · js/app.js:382
-- `assetIntelHTML(sym)` · js/app.js:413
-- `assetDetail(sym)` · js/app.js:422
-- `openCommandPalette()` · js/app.js:435
-### Drawer móvil y Gestos · línea 476
-- `resetDrawerGesture()` · js/app.js:477
-- `openDrawer()` · js/app.js:478
-- `closeDrawer()` · js/app.js:479
-- `buildPane(v)` · js/app.js:485
-- `preparePanes()` · js/app.js:495
-- `dropPanes()` · js/app.js:500
-- `showPane(g, dir)` · js/app.js:504
-- `dragPage(g, dx)` · js/app.js:513
-- `slideOut(els, from, to, ms, drop)` · js/app.js:523
-- `commitPane(v, g)` · js/app.js:529
-- `cancelPane(g)` · js/app.js:538
-- `showSwipePill(side, label)` · js/app.js:543
-- `hideSwipePill()` · js/app.js:554
-- `hasScrollableParent(el)` · js/app.js:557
-- `gPoint(e)` · js/app.js:562
-- `bindGestureMove(el)` · js/app.js:571
-- `unbindGestureMove()` · js/app.js:577
-- `gestureStart(e, isTouch = false)` · js/app.js:583
-- `gestureMove(e, isTouch = false)` · js/app.js:614
-- `gestureEnd(e, isTouch = false)` · js/app.js:675
-### Acciones centralizadas · línea 706
-- `confirmTwice(el)` · js/app.js:707
-- `act(a, el)` · js/app.js:709
-- `openShared()` · js/app.js:1179
-- `afterRender()` · js/app.js:1188
-- `refreshAll(force)` · js/app.js:1217
-- `readWorkerInputs(allowEmpty)` · js/app.js:1228
-- `init()` · js/app.js:1244
+- `patchNode(a, b, depth)` · js/app.js:148
+- `patchHTML(el, html)` · js/app.js:162
+- `render(soft = false)` · js/app.js:171
+- `afterPaint()` · js/app.js:193
+- `saveBoot()` · js/app.js:200
+### PWA · línea 208
+- `installState()` · js/app.js:213
+- `installApp()` · js/app.js:214
+- `repairPWA()` · js/app.js:219
+### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 225
+- `modal(title, html)` · js/app.js:226
+- `setTxCategory(t, cat, all)` · js/app.js:237
+- `quickCat(id)` · js/app.js:245
+- `editTx(id)` · js/app.js:250
+- `quickAdd()` · js/app.js:262
+- `editOp(id)` · js/app.js:284
+- `editDeriv(id)` · js/app.js:297
+- `closeDerivModal(id)` · js/app.js:309
+- `editAcc(id)` · js/app.js:315
+- `editWalletModal()` · js/app.js:326
+- `editGoal(id)` · js/app.js:334
+- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:344
+- `openAddWatchModal()` · js/app.js:353
+- `openFlowDetailModal(m = monthKey(today()` · js/app.js:379
+- `assetIntelHTML(sym)` · js/app.js:410
+- `assetDetail(sym)` · js/app.js:419
+- `openCommandPalette()` · js/app.js:432
+### Drawer móvil y Gestos · línea 473
+- `resetDrawerGesture()` · js/app.js:474
+- `openDrawer()` · js/app.js:475
+- `closeDrawer()` · js/app.js:476
+- `buildPane(v)` · js/app.js:482
+- `preparePanes()` · js/app.js:492
+- `dropPanes()` · js/app.js:497
+- `showPane(g, dir)` · js/app.js:501
+- `dragPage(g, dx)` · js/app.js:510
+- `slideOut(els, from, to, ms, drop)` · js/app.js:520
+- `commitPane(v, g)` · js/app.js:526
+- `cancelPane(g)` · js/app.js:535
+- `showSwipePill(side, label)` · js/app.js:540
+- `hideSwipePill()` · js/app.js:551
+- `hasScrollableParent(el)` · js/app.js:554
+- `gPoint(e)` · js/app.js:559
+- `bindGestureMove(el)` · js/app.js:568
+- `unbindGestureMove()` · js/app.js:574
+- `gestureStart(e, isTouch = false)` · js/app.js:580
+- `gestureMove(e, isTouch = false)` · js/app.js:611
+- `gestureEnd(e, isTouch = false)` · js/app.js:672
+### Acciones centralizadas · línea 703
+- `confirmTwice(el)` · js/app.js:704
+- `act(a, el)` · js/app.js:706
+- `openShared()` · js/app.js:1176
+- `afterRender()` · js/app.js:1185
+- `refreshAll(force)` · js/app.js:1214
+- `readWorkerInputs(allowEmpty)` · js/app.js:1225
+- `init()` · js/app.js:1241
