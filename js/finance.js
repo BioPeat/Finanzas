@@ -41,7 +41,7 @@ function txIndex() {
     const month = new Map(), flow = new Map(), acc = new Map();
     let first = '', last = '';
     for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
-      const t = list[i], d = t.date || '', m = d.length >= 7 ? d.slice(0, 7) : '';
+      const t = list[i], d = t.date || '', m = monthKey(d);
       let a = month.get(m); if (a) a.push(t); else month.set(m, [t]);
       if (!isInternal(t)) { a = flow.get(m); if (a) a.push(t); else flow.set(m, [t]); }
       a = acc.get(t.acc); if (a) a.push(t); else acc.set(t.acc, [t]);
@@ -399,7 +399,7 @@ function snapshot() {
   beginCalcBatch(); let nw; try { nw = netWorth(); } finally { endCalcBatch(); }
   const d = today(), prev = state.snaps[d];
   const v = { total: round(nw.total), ...Object.fromEntries(Object.entries(nw.parts).map(([k, x]) => [k, round(x)])) };
-  if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; saveDeferred(false); }
+  if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; saveQuiet(); }
 }
 function bankHistory(days = 365) {
   return txMemo('bh:' + days, () => {

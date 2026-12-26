@@ -145,11 +145,14 @@ function fieldsTouched(a, b) {
   const x = a.querySelectorAll('input,textarea,select'), y = x.length ? b.querySelectorAll('input,textarea,select') : [];
   return [...x].some((f, i) => !y[i] || !sameField(f, y[i]));
 }
+const rowIds = el => [...el.querySelectorAll('[data-tx]')].map(x => x.dataset.tx).join();
 function patchNode(a, b, depth) {
   if (a.nodeType === 1 && a.nodeName === b.nodeName) {
     if (isField(a)) { if (a.nodeName !== 'SELECT' && a.type === b.type && sameField(a, b)) syncAttrs(a, b); else if (!a.isEqualNode(b) || !sameField(a, b)) a.replaceWith(b); return; }
     const same = a.isEqualNode(b);
     if (same && !fieldsTouched(a, b)) return;
+    // Otra lista de movimientos: cambiarla entera cuesta mucho menos que compararla fila a fila
+    if (a.id === 'mov-list' && rowIds(a) !== rowIds(b)) { a.replaceChildren(...b.childNodes); return; }
     if (depth && a.childElementCount && a.childNodes.length === b.childNodes.length && !a.matches('svg,.ichart,.donut')) {
       if (!same) syncAttrs(a, b);
       const x = [...a.childNodes], y = [...b.childNodes];
@@ -193,7 +196,7 @@ const whenIdle = fn => typeof requestIdleCallback === 'function' ? requestIdleCa
 function afterPaint() {
   panes = {}; schedulePushPlan();
   clearTimeout(calmTimer);
-  calmTimer = setTimeout(() => whenIdle(() => { saveBoot(); }), 350);
+  calmTimer = setTimeout(() => whenIdle(() => { saveBoot(); preparePanes(); }), 350);
 }
 // Foto de Inicio: al abrir la app se pinta al instante mientras carga lo demás (el código que la usa está en index.html)
 let bootSaved = '';

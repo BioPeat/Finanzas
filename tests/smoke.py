@@ -514,6 +514,33 @@ async def interaction_checks():
           go('resumen');invalidatePriceCache();state.prices.BTC.eur=77000;beginCalcBatch();const a=viewHTML('resumen');endCalcBatch();invalidateCalcCache();beginCalcBatch();const b=viewHTML('resumen');endCalcBatch();o.calculo=a===b&&/7[.]700/.test(a.replace(/<[^>]+>/g,''));state.prices.BTC.eur=50000;save(false);
           render();const n=document.createElement('main');n.innerHTML=viewHTML('resumen');o.parche=n.innerHTML===$('main').innerHTML;return o}""")
         chk(r == {'sellos': 't1', 'borrado': True, 'mapa': True, 'disco': True, 'cierre': True, 'deshacer': True, 'calculo': True, 'parche': True}, 'Guardar, deshacer y recalcular dan lo mismo que antes', f'Guardado: {r}')
+        # Guardado aplazado con el navegador siempre ocupado (nunca llega el tiempo libre): nada se queda sin escribir
+        r = await pg.evaluate("""async()=>{const w=ms=>new Promise(r=>setTimeout(r,ms)),at=()=>JSON.parse(localStorage.caudal_v1),o={},rq=window.requestIdleCallback,cq=window.cancelIdleCallback,rf=window.fetch,set=Storage.prototype.setItem;
+          window.requestIdleCallback=()=>987654;window.cancelIdleCallback=()=>{};
+          const precio=v=>{state.prices.PRUEBA={usd:v,eur:v,chg:0,ts:Date.now()};typeof saveQuiet==='function'?saveQuiet():saveDeferred(false)},enDisco=()=>at().prices.PRUEBA?.usd;
+          await w(200);flushSave();precio(51001);await w(750);let visto=0;window.fetch=async()=>{visto=enDisco();return new Response('{}')};
+          state.settings.worker='https://worker.test';await api('/x').catch(()=>{});state.settings.worker='';window.fetch=rf;o.red=visto===51001;
+          precio(51002);await w(750);dispatchEvent(new Event('pagehide'));o.cierre=enDisco()===51002;
+          precio(51003);await w(750);Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));delete document.visibilityState;o.oculta=enDisco()===51003;
+          precio(51004);change(()=>{state.tx[0].note='ya'});precio(51005);await w(160);o.cambio=at().tx[0].note==='ya';undo();
+          act('theme',document.body);precio(51006);await w(300);o.ajuste=at().settings.theme===state.settings.theme;act('theme',document.body);flushSave();
+          let n=0;Storage.prototype.setItem=function(k,v){if(k===STORE)n++;return set.call(this,k,v)};change(()=>{state.tx[0].note='z'});persistState(true);await w(250);o.unaVez=n===1&&at().tx[0].note==='z';Storage.prototype.setItem=set;undo();
+          window.requestIdleCallback=rq;window.cancelIdleCallback=cq;delete state.prices.PRUEBA;save(false);return o}""")
+        chk(r and all(r.values()), 'Lo pendiente se guarda antes de usar la red, al cerrar y al ocultar, y los cambios del usuario no esperan', f'Guardado aplazado: {r}')
+        # Listas e índices memorizados: mismo contenido y orden que recorriéndolo todo, también tras editar, borrar, importar o sincronizar
+        r = await pg.evaluate("""()=>{const guarda=[state.tx,filt],o={},ids=a=>a.map(t=>t.id).join();
+          state.tx=Array.from({length:240},(_,i)=>({id:'n'+i,acc:i%3?'b1':'k1',date:i%50===7?'2026':addDays('2026-11-20',-(i%40)),ord:i%4?undefined:i%5,desc:i%2?'CAFÉ PEÑA '+i%6:'Cafe\u0301 Pen\u0303a '+i%6,amount:i%7?-5:9,bal:null,cat:i%11?'otros':'interno',_m:1}));
+          const lento=()=>state.tx.slice().sort(byDateDesc).filter(t=>(!filt.m||monthKey(t.date)===filt.m)&&(!filt.acc||t.acc===filt.acc)&&(!filt.type||(filt.type==='int'?isInternal(t):t.amount<0&&!isInternal(t)))&&(!filt.q||t.desc.toLowerCase().includes(filt.q)));
+          const igual=()=>['','2026-11','2026-10','2026'].every(m=>['','b1','k1'].every(acc=>['','out','int'].every(type=>['','peña'].every(q=>{filt={q,m,cat:'',acc,type,day:''};return ids(filtered())===ids(lento())}))));
+          save(false);o.inicial=igual();change(()=>{state.tx[3].date='2026-10-02';state.tx[4].acc='k1'});o.editar=igual();change(()=>{state.tx=state.tx.filter((t,i)=>i%9)});o.borrar=igual();
+          change(()=>{state.tx.push({id:'imp',acc:'b1',date:'2026-11-20',desc:'PEÑA',amount:-1,cat:'otros'})});o.importar=igual()&&(filt={q:'',m:'2026-11',cat:'',acc:'',type:'',day:''},filtered().some(t=>t.id==='imp'));
+          const rem=clone(state);rem.tx.push({id:'rem',acc:'b1',date:'2026-11-20',desc:'PEÑA',amount:-1,cat:'otros',_m:Date.now()+9});state=migrate(mergeStates(state,rem));invalidateCalcCache();o.sincronizar=igual()&&(filt={q:'',m:'2026-11',cat:'',acc:'',type:'',day:''},filtered().some(t=>t.id==='rem'));
+          const d=(id,desc,date)=>({id,acc:'z',date,desc,amount:-12.35,bal:null,src:'enablebanking'});
+          o.acentos=_findBankDuplicatePairsRaw([d('a','CAFÉ  PEÑA','2026-11-01'),d('b','Cafe\u0301 pen\u0303a','2026-11-02'),d('c','CAFE PENA..','2026-11-02'),d('e','OTRO SITIO','2026-11-02')]).pairs.length===2;
+          [state.tx,filt]=guarda;undoStack.length=0;save(false);return o}""")
+        chk(r and all(r.values()), 'Filtros y duplicados dan lo mismo que recorriendo todos los movimientos', f'Listas memorizadas: {r}')
+        r = await pg.evaluate("async()=>{go('resumen');render();for(let i=0;i<40&&!panes.movimientos;i++)await new Promise(r=>setTimeout(r,100));return !!panes.movimientos}")
+        chk(r, 'La pestaña vecina está preparada antes del primer gesto', 'La pestaña vecina se construye a mitad del gesto')
         # Foto de Inicio: se pinta antes de cargar la app, respeta el modo privacidad y se borra con los datos
         r = await pg.evaluate("async()=>{state.settings.hide=true;save(false);go('cuentas');go('resumen');await new Promise(r=>setTimeout(r,900));return !!localStorage.finanzas_inicio&&!localStorage.finanzas_inicio.includes('TOKEN')}")
         await pg.goto('about:blank'); await pg.add_init_script("new MutationObserver((l,o)=>{if(document.querySelector('#main .position-value')){window.__pronto={sinApp:document.body.dataset.ready!=='true'&&typeof render==='undefined',oculto:document.body.classList.contains('hide-amounts')};o.disconnect()}}).observe(document,{subtree:true,childList:true})")

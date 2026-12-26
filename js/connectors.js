@@ -25,7 +25,7 @@ function rememberWorkerMirrors(info) {
 }
 
 async function api(path, opts = {}) {
-  if (_saveDefTimer) flushSave(); // local primero: lo pendiente se guarda antes de usar la red
+  flushPending(); // local primero: lo pendiente se guarda antes de usar la red
   const bases = workerEndpoints();
   if (!bases.length) throw Error('Falta configurar el Worker en Ajustes.');
   const httpErr = (msg, status, data = null) => { const e = Error(msg); e.status = status; e.data = data; return e; };
@@ -973,7 +973,7 @@ async function uploadPushPlan(sub = null) {
   const r = await api('/push', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId, plan, sub }) });
   state.settings.pushSig = String(h);
   if (!r.active) { state.settings.pushOn = false; toast('Los avisos con la app cerrada se han desactivado. Vuelve a activarlos en Ajustes.'); }
-  saveDeferred(false);
+  saveQuiet();
 }
 let pushTimer = 0;
 function schedulePushPlan() {

@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 33, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 34, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -247,10 +247,10 @@ async function restoreAutomaticBackup() {
     state.dirty = (state.dirty || 0) + 1; save(); render(); toast('Copia automática recuperada y mezclada.');
   } catch (e) { toast('No se pudo recuperar: ' + e.message); }
 }
-let _saveDefTimer = 0, _backupDefTimer = 0;
 function persistState(silent = false) {
   try {
     localStorage.setItem(STORE, JSON.stringify(state));
+    if (savePending()) { clearPendingSave(); scheduleAutoBackup(); } // lo pendiente ya va incluido: no se escribe dos veces
     return true;
   } catch (e) {
     // Recuperación ante QuotaExceededError: purga cachés regenerables y backups viejos antes de rendirse
@@ -271,37 +271,42 @@ function scheduleAutoBackup() {
   if (_backupDefTimer) return;
   const run = () => {
     _backupDefTimer = 0;
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => autoBackup(), { timeout: 6000 });
-    else autoBackup();
+    autoBackup();
   };
-  _backupDefTimer = setTimeout(run, 4000);
+  // Deja libre el arranque, pero como mucho a los 3 s
+  _backupDefTimer = setTimeout(() => typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 1500 }) : run(), 1500);
 }
 // Marca el estado como cambiado. «light»: solo precios, patrimonio diario o ajustes de pantalla; lo calculado con los movimientos sigue valiendo.
 function touchState(light = false) {
   const prev = state.updated; state.updated = Date.now();
   if (light) invalidatePriceCache(prev); else invalidateCalcCache();
 }
-let _saveDefIdle = 0;
-function flushSave() {
-  clearTimeout(_saveDefTimer); _saveDefTimer = 0;
-  if (_saveDefIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(_saveDefIdle); _saveDefIdle = 0; }
-  if (persistState()) scheduleAutoBackup();
+// Un solo guardado pendiente a la vez: lo que se escribe es siempre el estado más reciente
+let _saveDefTimer = 0, _saveDefIdle = 0, _saveDefAt = 0, _backupDefTimer = 0;
+const savePending = () => !!(_saveDefTimer || _saveDefIdle);
+function clearPendingSave() {
+  clearTimeout(_saveDefTimer); if (_saveDefIdle) cancelIdleCallback(_saveDefIdle);
+  _saveDefTimer = _saveDefIdle = _saveDefAt = 0;
+}
+function flushSave() { clearPendingSave(); if (persistState()) scheduleAutoBackup(); }
+// Nunca retrasa un guardado que ya estaba en marcha. «quiet» espera además a que la app esté libre (2,1 s como mucho).
+function queueSave(ms, quiet = false) {
+  const at = performance.now() + ms;
+  if (savePending() && (quiet || (_saveDefTimer && _saveDefAt <= at))) return;
+  clearPendingSave(); _saveDefAt = at;
+  _saveDefTimer = setTimeout(() => {
+    if (!quiet || typeof requestIdleCallback !== 'function') return flushSave();
+    _saveDefTimer = 0; _saveDefIdle = requestIdleCallback(flushSave, { timeout: 1500 });
+  }, ms);
 }
 function save(sync = true, light = false) { touchState(light); flushSave(); if (sync) scheduleSync(); }
-// Guarda en cuanto la pantalla ya se ha pintado. Si la app se oculta, se cierra o va a usar la red, se escribe antes (flushSave).
-function saveDeferred(sync = false, light = true, ms = 600) {
-  touchState(light);
-  clearTimeout(_saveDefTimer);
-  if (_saveDefIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(_saveDefIdle); _saveDefIdle = 0; }
-  _saveDefTimer = setTimeout(() => {
-    _saveDefTimer = 0;
-    if (typeof requestIdleCallback === 'function') _saveDefIdle = requestIdleCallback(() => { _saveDefIdle = 0; flushSave(); }, { timeout: 1500 });
-    else flushSave();
-  }, ms);
-  if (sync) scheduleSync();
-}
-addEventListener('pagehide', () => { if (_saveDefTimer || _saveDefIdle) flushSave(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && (_saveDefTimer || _saveDefIdle)) flushSave(); });
+// Cambios del usuario: se guardan en cuanto la pantalla ya se ha pintado. Si la app se oculta, se cierra o va a usar la red, se escribe antes (flushSave).
+function saveDeferred(sync = false, light = true, ms = 180) { touchState(light); queueSave(ms); if (sync) scheduleSync(); }
+// Solo para lo que se vuelve a obtener solo (precios, velas, radar, patrimonio de hoy): nunca para algo que haya hecho el usuario
+function saveQuiet() { touchState(true); queueSave(600, true); }
+const flushPending = () => { if (savePending()) flushSave(); };
+addEventListener('pagehide', flushPending);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
 function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);
@@ -365,7 +370,8 @@ function b64u(b) { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < 
 const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 async function syncKey() { const raw = ub64(state.settings.sync); return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function syncId() { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('caudal:' + state.settings.sync)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40); }
-function syncPayload() { const { workerInfo, syncError, ohlcv, hist, market, prices, ...o } = state; o.settings = { ...state.settings }; for (const k of LOCAL_ONLY) delete o.settings[k]; return clone(o); }
+// No es una copia: quien la pide la convierte en texto en el acto
+function syncPayload() { const { workerInfo, syncError, ohlcv, hist, market, prices, ...o } = state; o.settings = { ...state.settings }; for (const k of LOCAL_ONLY) delete o.settings[k]; return o; }
 async function encrypt(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12)), data = new TextEncoder().encode(JSON.stringify(obj));
   let body = data; if (typeof CompressionStream === 'function') body = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());

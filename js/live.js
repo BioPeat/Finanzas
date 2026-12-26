@@ -132,7 +132,7 @@ async function refreshPrices(force = false) {
       const y = res.yahoo?.[state.assets[s]?.yahoo || s];
       if (y && y.price) { const eur = y.cur === 'EUR' ? y.price : y.cur === 'GBp' ? y.price / 100 / fx('GBP') : y.price / (fx(y.cur) || fx('USD')); state.prices[s] = { eur, raw: y.price, isIndex: isIndexSym(s), chg: y.chg ?? null, ts: now, cur: y.cur }; }
     }
-    saveDeferred(false); if (ready) render(true);
+    saveQuiet(); if (ready) render(true);
     if (Date.now() - lastWSRestart > 60000) { lastWSRestart = Date.now(); startLiveStream(); }
   } finally { pricesBusy = false; }
 }
@@ -194,7 +194,7 @@ async function fetchOHLCV(sym, interval, force, limit) {
     }
     if (res && res.candles?.length) {
       state.ohlcv[key] = { ts: Date.now(), source: res.source || 'Mercado', candles: res.candles };
-      save(false);
+      saveQuiet();
       if (ready && (view === 'inversiones' || $('modal')?.open)) render();
     }
   } catch (e) { console.warn('ohlcv', e.message); }
@@ -209,7 +209,7 @@ async function loadStrategyMarketData(force = false) {
   ];
   if (state.settings.worker) {
     tasks.push(api('/okx-rates').then(r => {
-      if (r && r.usdcApr != null) { state.market._okxRates = { ts: Date.now(), usdcApr: +r.usdcApr, source: r.source || 'OKX' }; save(false); }
+      if (r && r.usdcApr != null) { state.market._okxRates = { ts: Date.now(), usdcApr: +r.usdcApr, source: r.source || 'OKX' }; saveQuiet(); }
     }).catch(() => { }));
   }
   await Promise.allSettled(tasks);
@@ -237,7 +237,7 @@ async function loadAssetIntel(sym) {
   const [ohlcv, ser, mkt] = await Promise.all(tasks);
   const pts = ser?.points?.length ? ser.points : (ohlcv?.candles || []).map(c => [new Date(c[0]).toISOString().slice(0, 10), c[4]]);
   state.market[sym] = { ts: Date.now(), series: pts, news: mkt?.news || [] };
-  save(false);
+  saveQuiet();
   if ($('modal')?.open) assetDetail(sym);
   else if (ready) render();
 }
@@ -295,7 +295,7 @@ async function loadRadar(silent = false) {
       volume = clean.slice().sort((a, b) => b.volume - a.volume).slice(0, 15);
     }
     state.market._trends = { ts: Date.now(), rows, volume, macro, source };
-    save(false);
+    saveQuiet();
     if (ready) render();
   } catch (e) {
     if (!silent) toast('Radar: ' + e.message);

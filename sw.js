@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-v12-33', SHARE_CACHE = 'compartido-finanzas';
+const CACHE = 'finanzas-v12-34', SHARE_CACHE = 'compartido-finanzas';
 // index.html pide sus archivos con ?v=revisión: así nunca se mezclan piezas de dos versiones (lo mantiene tools/sincronizar_version.py)
 const V = '?v=' + CACHE.split('-').pop();
 const CORE = [

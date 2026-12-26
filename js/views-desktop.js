@@ -689,7 +689,9 @@ function selfTransferCalloutHTML(m) {
 }
 // ===== 3. Movimientos (compartido + Escritorio) =====
 let movLimit = 40;
-function filtered() {
+// La lista devuelta puede ser la memorizada: no ordenarla ni modificarla
+function filtered() { beginCalcBatch(); try { return filterTx(); } finally { endCalcBatch(); } }
+function filterTx() {
   const q = filt.q.toLowerCase();
   const base = filt.m
     ? txMemo('txm:' + filt.m, () => (txIndex().month.get(filt.m) || []).slice().sort(byDateDesc))
