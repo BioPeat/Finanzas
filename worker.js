@@ -23,6 +23,9 @@ async function hmac(hash, key, msg) {
   return crypto.subtle.sign('HMAC', k, typeof msg === 'string' ? enc.encode(msg) : msg);
 }
 
+// Petición ya lanzada que se recoge más tarde: si falla, el error salta al recogerla, no antes.
+const later = p => { p.catch(() => { }); return p; };
+
 async function getJSON(url, init = {}) {
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), init.timeout || 18000);
   try {
@@ -53,13 +56,19 @@ async function binance(env) {
   const spot = await binanceSigned(env, 'https://api.binance.com', '/api/v3/account', 'GET', 'omitZeroBalances=true');
   for (const b of spot.balances || []) add(assets, b.asset, (+b.free) + (+b.locked));
   const opt = async (name, fn) => { try { await fn(); } catch (e) { warnings.push(name + ': ' + e.message); } };
-  await opt('fondos', async () => { const r = await binanceSigned(env, 'https://api.binance.com', '/sapi/v1/asset/get-funding-asset', 'POST'); for (const x of r || []) add(assets, x.asset, (+x.free) + (+x.locked) + (+x.freeze) + (+x.withdrawing)); });
-  await opt('Earn flexible', async () => { const r = await binanceSigned(env, 'https://api.binance.com', '/sapi/v1/simple-earn/flexible/position', 'GET', 'size=100'); for (const x of r.rows || []) add(assets, x.asset, x.totalAmount); });
-  await opt('Earn bloqueado', async () => { const r = await binanceSigned(env, 'https://api.binance.com', '/sapi/v1/simple-earn/locked/position', 'GET', 'size=100'); for (const x of r.rows || []) add(assets, x.asset, x.amount); });
+  // Las peticiones salen a la vez y se suman siempre en el mismo orden.
+  const pFund = later(binanceSigned(env, 'https://api.binance.com', '/sapi/v1/asset/get-funding-asset', 'POST'));
+  const pFlex = later(binanceSigned(env, 'https://api.binance.com', '/sapi/v1/simple-earn/flexible/position', 'GET', 'size=100'));
+  const pLock = later(binanceSigned(env, 'https://api.binance.com', '/sapi/v1/simple-earn/locked/position', 'GET', 'size=100'));
+  const pAcc = later(binanceSigned(env, 'https://fapi.binance.com', '/fapi/v2/account'));
+  const pRisk = later(pAcc.then(() => binanceSigned(env, 'https://fapi.binance.com', '/fapi/v2/positionRisk')));
+  await opt('fondos', async () => { const r = await pFund; for (const x of r || []) add(assets, x.asset, (+x.free) + (+x.locked) + (+x.freeze) + (+x.withdrawing)); });
+  await opt('Earn flexible', async () => { const r = await pFlex; for (const x of r.rows || []) add(assets, x.asset, x.totalAmount); });
+  await opt('Earn bloqueado', async () => { const r = await pLock; for (const x of r.rows || []) add(assets, x.asset, x.amount); });
   await opt('futuros', async () => {
-    const acc = await binanceSigned(env, 'https://fapi.binance.com', '/fapi/v2/account');
+    const acc = await pAcc;
     for (const x of acc.assets || []) add(assets, x.asset, x.marginBalance);
-    const risk = await binanceSigned(env, 'https://fapi.binance.com', '/fapi/v2/positionRisk');
+    const risk = await pRisk;
     for (const p of risk || []) if (+p.positionAmt) {
       const amt = +p.positionAmt, lev = +p.leverage || 1, mark = +p.markPrice || +p.entryPrice;
       const margin = +p.isolatedMargin || (Math.abs(amt) * mark / lev);
@@ -258,20 +267,26 @@ async function kucoin(env) {
     }
   };
 
+  // La primera petición de futuros decide la región (com o eu); las demás salen juntas detrás de ella.
+  const futCcy = ['USDT', 'BTC', 'USDC'], overview = ccy => later(kcFutReq('/api/v1/account-overview?currency=' + ccy));
+  const pEarn = later(kucoinReq(env.KUCOIN_KEY, env.KUCOIN_SECRET, env.KUCOIN_PASSPHRASE, kcBase, '/api/v1/earn/hold-assets'));
+  const pFirst = overview(futCcy[0]), ready = pFirst.catch(() => { });
+  const pOver = [pFirst, ...futCcy.slice(1).map(ccy => later(ready.then(() => overview(ccy))))];
+  const pPos = later(ready.then(() => kcFutReq('/api/v1/positions')));
   await opt('earn', async () => {
-    const er = await kucoinReq(env.KUCOIN_KEY, env.KUCOIN_SECRET, env.KUCOIN_PASSPHRASE, kcBase, '/api/v1/earn/hold-assets');
+    const er = await pEarn;
     for (const item of (er.data && er.data.items) || []) add(assets, item.currency, item.holdAmount);
   });
   await opt('futuros saldo', async () => {
-    for (const ccy of ['USDT', 'BTC', 'USDC']) {
+    for (const [i, ccy] of futCcy.entries()) {
       try {
-        const ov = await kcFutReq('/api/v1/account-overview?currency=' + ccy);
+        const ov = await pOver[i];
         if (ov.data && +ov.data.accountEquity) add(assets, ccy, ov.data.accountEquity);
       } catch (e) { }
     }
   });
   await opt('futuros posiciones', async () => {
-    const pos = await kcFutReq('/api/v1/positions');
+    const pos = await pPos;
     for (const p of pos.data || []) {
       const qty = +p.currentQty || 0; if (!qty) continue;
       const side = qty < 0 ? 'short' : 'long';
@@ -380,12 +395,17 @@ async function okxAccount(env, creds = null, exId = 'okx') {
       margin.liabs[d.ccy] = { liab, crossLiab, isoLiab, interest };
     }
   }
+  // Con la región ya decidida, el resto sale a la vez y se procesa en el mismo orden de siempre.
+  const ask = path => later(okxReq(env, path, okxBase, creds));
+  const pFund = ask('/api/v5/asset/balances'), pPos = ask('/api/v5/account/positions');
+  const pRate = ask('/api/v5/account/interest-rate?ccy=USDC'), pAccrued = ask('/api/v5/account/interest-accrued?limit=50');
+  const pOrders = Promise.allSettled([ask('/api/v5/trade/orders-pending?instType=MARGIN'), ask('/api/v5/trade/orders-pending?instType=SPOT')]);
   try {
-    const fr = await okxReq(env, '/api/v5/asset/balances', okxBase, creds);
+    const fr = await pFund;
     for (const d of fr.data || []) add(assets, d.ccy, d.bal != null ? d.bal : ((+d.availBal || 0) + (+d.frozenBal || 0)));
   } catch (e) { warnings.push('fondos: ' + e.message); }
   try {
-    const pr = await okxReq(env, '/api/v5/account/positions', okxBase, creds);
+    const pr = await pPos;
     for (const p of pr.data || []) {
       const sz = +p.pos || 0; if (!sz) continue;
       const side = p.posSide === 'short' || sz < 0 ? 'short' : 'long';
@@ -394,7 +414,7 @@ async function okxAccount(env, creds = null, exId = 'okx') {
     }
   } catch (e) { warnings.push('posiciones: ' + e.message); }
   try {
-    const ir = await okxReq(env, '/api/v5/account/interest-rate?ccy=USDC', okxBase, creds);
+    const ir = await pRate;
     const row = ir && ir.data && ir.data[0];
     if (row && row.interestRate != null) margin.borrowRateUsdc = parseOkxBorrowApr(row.interestRate);
   } catch (e) { }
@@ -403,7 +423,7 @@ async function okxAccount(env, creds = null, exId = 'okx') {
     if (pub && pub.usdcApr != null) margin.borrowRateUsdc = pub.usdcApr;
   }
   try {
-    const ia = await okxReq(env, '/api/v5/account/interest-accrued?limit=50', okxBase, creds);
+    const ia = await pAccrued;
     let totInt = 0;
     for (const x of ia.data || []) {
       if (String(x.ccy || '').toUpperCase() === 'USDC') totInt += Math.abs(+x.interest || 0);
@@ -411,10 +431,7 @@ async function okxAccount(env, creds = null, exId = 'okx') {
     if (totInt > 0) margin.accruedInterestUsdc = +totInt.toFixed(4);
   } catch (e) { }
   try {
-    const [mgnOrds, spotOrds] = await Promise.allSettled([
-      okxReq(env, '/api/v5/trade/orders-pending?instType=MARGIN', okxBase, creds),
-      okxReq(env, '/api/v5/trade/orders-pending?instType=SPOT', okxBase, creds)
-    ]);
+    const [mgnOrds, spotOrds] = await pOrders;
     const seenOrd = new Set();
     for (const res of [mgnOrds, spotOrds]) {
       if (res.status !== 'fulfilled') continue;
@@ -602,15 +619,14 @@ async function eurusd() {
 }
 async function prices(url) {
   const list = k => (url.searchParams.get(k) || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
-  const out = { eurusd: await eurusd(), crypto: {}, yahoo: {} };
-  await Promise.all(list('crypto').map(async s => { out.crypto[s] = await cryptoPrice(s); }));
-  await Promise.all(list('yahoo').map(async s => { try { out.yahoo[s] = await yahoo(s); } catch (e) { out.yahoo[s] = null; } }));
-  return out;
+  const all = async (names, fn) => { const v = await Promise.all(names.map(fn)); return Object.fromEntries(names.map((s, i) => [s, v[i]])); };
+  const [fx, crypto, yh] = await Promise.all([eurusd(), all(list('crypto'), cryptoPrice), all(list('yahoo'), s => yahoo(s).catch(() => null))]);
+  return { eurusd: fx, crypto, yahoo: yh };
 }
 async function hist(url) {
   const sym = (url.searchParams.get('sym') || '').toUpperCase(), t = +url.searchParams.get('t'); if (!sym || !t) throw new Error('Faltan sym o t');
   const k = async s => { try { const r = await getJSON('https://data-api.binance.vision/api/v3/klines?symbol=' + s + '&interval=1h&startTime=' + t + '&limit=1'); return r[0] ? +r[0][1] : null; } catch (e) { return null; } };
-  const eu = await k('EURUSDT'); let usd = ['USDT', 'USDC', 'FDUSD', 'DAI', 'BUSD', 'TUSD'].includes(sym) || sym === 'USD' ? 1 : await k(sym + 'USDT');
+  let [eu, usd] = await Promise.all([k('EURUSDT'), ['USDT', 'USDC', 'FDUSD', 'DAI', 'BUSD', 'TUSD'].includes(sym) || sym === 'USD' ? 1 : k(sym + 'USDT')]);
   if (!usd) { try { const sec = Math.floor(t / 1000), r = await getJSON('https://api.kucoin.com/api/v1/market/candles?type=1hour&symbol=' + sym + '-USDT&startAt=' + sec + '&endAt=' + (sec + 3600)); const c = (r.data || []).at(-1); if (c) usd = +c[1]; } catch (e) { } }
   return { eur: usd && eu ? usd / eu : null };
 }
@@ -783,11 +799,12 @@ async function onchain(url) {
     add(assets, 'SOL', (+(r.result && r.result.value) || 0) / 1e9);
   } else if (EVM_CHAINS[chain]) {
     const cfg = EVM_CHAINS[chain];
+    const tokens = getJSON(cfg.bs + encodeURIComponent(address) + '/token-balances', { timeout: 8000 }).catch(() => null);
     const r = await getJSON(cfg.rpc, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [address, 'latest'] }) });
     if (r.error) throw new Error(r.error.message || 'Error RPC EVM');
     add(assets, cfg.sym, Number(BigInt(r.result || '0x0')) / 1e18);
     try {
-      const bs = await getJSON(cfg.bs + encodeURIComponent(address) + '/token-balances', { timeout: 8000 });
+      const bs = await tokens;
       for (const item of Array.isArray(bs) ? bs.slice(0, 15) : []) {
         const tk = item.token || {}, dec = +(tk.decimals || 18);
         if (!tk.symbol || !/^[A-Z0-9]{2,10}$/.test(tk.symbol.toUpperCase())) continue;
@@ -817,7 +834,17 @@ function pkcs1ToPkcs8(der) {
   for (const part of [seqHead, ver, algId, octHead, b]) { out.set(part, off); off += part.length; }
   return out;
 }
+// Firmar con RSA es lo más caro de cada petición al banco: la firma (válida 5 min) se reutiliza 4 min en memoria.
+// Solo se guarda la firma terminada: en Workers, esperar una promesa creada por otra petición puede dejarla colgada.
+let ebJwt = null;
 async function enableBankingJWT(env) {
+  const id = env.ENABLE_BANKING_APP_ID, pem = env.ENABLE_BANKING_PRIVATE_KEY, now = Date.now();
+  if (ebJwt && ebJwt.id === id && ebJwt.pem === pem && now >= ebJwt.at && now - ebJwt.at < 240e3) return ebJwt.jwt;
+  const jwt = await signEnableBankingJWT(env);
+  ebJwt = { id, pem, at: now, jwt };
+  return jwt;
+}
+async function signEnableBankingJWT(env) {
   if (!env.ENABLE_BANKING_APP_ID || !env.ENABLE_BANKING_PRIVATE_KEY) throw new Error('Enable Banking no está configurado en los secretos del Worker.');
   const appId = String(env.ENABLE_BANKING_APP_ID).trim().replace(/^["']|["']$/g, '');
   const rawPem = String(env.ENABLE_BANKING_PRIVATE_KEY).trim().replace(/^["']|["']$/g, '').replace(/\\n/g, '\n');
@@ -1123,14 +1150,19 @@ async function sha256Hex(s) {
   return hex(await crypto.subtle.digest('SHA-256', enc.encode(String(s || ''))));
 }
 
-async function checkToken(tok, env, origin, allowedOk, isSyncPath) {
+async function rememberOwner(env, t) {
+  const th = await sha256Hex(t);
+  const cur = await env.CAUDAL.get('auth:owner_sha256');
+  if (!cur || cur !== th) await env.CAUDAL.put('auth:owner_sha256', th);
+}
+async function checkToken(tok, env, origin, allowedOk, isSyncPath, ctx) {
   const t = String(tok || '');
   if (t.length < 20) return false;
   if (await safeEq(t, env.TOKEN)) {
     if (isSyncPath && env.CAUDAL) {
-      const th = await sha256Hex(t);
-      const cur = await env.CAUDAL.get('auth:owner_sha256');
-      if (!cur || cur !== th) await env.CAUDAL.put('auth:owner_sha256', th);
+      // El TOKEN ya es correcto: apuntar su huella no tiene que retrasar la respuesta.
+      const job = rememberOwner(env, t);
+      if (ctx?.waitUntil) ctx.waitUntil(job.catch(e => console.error('rememberOwner', String(e?.message || e)))); else await job;
     }
     return true;
   }
@@ -1303,7 +1335,7 @@ async function runPushChecks(env0, now = Date.now()) {
 
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(runPushChecks(env, ev.scheduledTime || Date.now())); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const origin = (req.headers.get('Origin') || '').replace(/\/$/, ''), allowedList = parseAllowedOrigins(env);
     const originAllowed = isOriginAllowed(origin, allowedList);
     if (allowedList.length && origin && !originAllowed) {
@@ -1321,7 +1353,7 @@ export default {
     const tok = req.headers.get('X-Caudal-Token') || '';
     const isSyncPath = /^\/sync\/[a-f0-9]{20,64}$/.test(url.pathname);
     const allowedOk = allowedList.length > 0 && !!origin && originAllowed;
-    if (!(await checkToken(tok, env, origin, allowedOk, isSyncPath))) {
+    if (!(await checkToken(tok, env, origin, allowedOk, isSyncPath, ctx))) {
       recordAuthFail(ip);
       return respond({ error: 'TOKEN no coincide. En Ajustes → Vincular otro dispositivo abre el enlace desde tu sesión principal o introduce el TOKEN configurado en Cloudflare.' }, 401);
     }
@@ -1505,11 +1537,12 @@ export default {
         if (req.method === 'PUT') {
           const body = await req.text(); if (body.length > 20e6) return respond({ error: 'Copia demasiado grande' }, 413);
           const o = JSON.parse(body); if (!o.data || !o.updated || typeof o.data !== 'string') return respond({ error: 'Copia no válida' }, 400);
-          const previousRaw = await env.CAUDAL.get(key); let previous = null; try { previous = previousRaw && JSON.parse(previousRaw); } catch (e) { }
+          const ikey = 'backup-index:' + m[1];
+          const [previousRaw, index] = await Promise.all([env.CAUDAL.get(key), env.CAUDAL.get(ikey, 'json')]); let previous = null; try { previous = previousRaw && JSON.parse(previousRaw); } catch (e) { }
           if (previous && o.baseUpdated != null && +o.baseUpdated !== +previous.updated) return respond({ error: 'Conflicto de sincronización: hay una versión más nueva.', currentUpdated: previous.updated, current: previous }, 409);
           if (previousRaw && previous && previous.updated) {
             // Copia de la versión anterior como mucho cada 6 h, o siempre que la nueva encoja mucho (posible borrado): así casi todas las subidas son 1 sola escritura
-            const ikey = 'backup-index:' + m[1], old = await env.CAUDAL.get(ikey, 'json') || [];
+            const old = index || [];
             if (Date.now() - (old[0]?.saved || 0) > 6 * 3600e3 || body.length < previousRaw.length * 0.8) {
               await env.CAUDAL.put('backup:' + m[1] + ':' + previous.updated, previousRaw, { expirationTtl: 2592000 });
               await env.CAUDAL.put(ikey, JSON.stringify([{ updated: previous.updated, device: previous.device || '', saved: Date.now() }, ...old.filter(x => x.updated !== previous.updated)].slice(0, 10)));
