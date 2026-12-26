@@ -691,7 +691,13 @@ function selfTransferCalloutHTML(m) {
 let movLimit = 40;
 function filtered() {
   const q = filt.q.toLowerCase();
-  return txByDate().filter(t => (!filt.m || monthKey(t.date) === filt.m) && (!filt.day || t.date === filt.day) && (!filt.cat || t.cat === filt.cat) && (!filt.acc || t.acc === filt.acc) && (!filt.type || (filt.type === 'out' ? t.amount < 0 && !isInternal(t) : filt.type === 'in' ? t.amount > 0 && !isInternal(t) : isInternal(t))) && (!q || (t.desc + ' ' + (t.note || '')).toLowerCase().includes(q)));
+  const base = filt.m
+    ? txMemo('txm:' + filt.m, () => (txIndex().month.get(filt.m) || []).slice().sort(byDateDesc))
+    : filt.acc
+      ? txMemo('txad:' + filt.acc, () => (txIndex().acc.get(filt.acc) || []).slice().sort(byDateDesc))
+      : txByDate();
+  if (!filt.day && !filt.cat && (!filt.acc || (!filt.m && filt.acc)) && !filt.type && !q) return base;
+  return base.filter(t => (!filt.day || t.date === filt.day) && (!filt.cat || t.cat === filt.cat) && (!filt.acc || t.acc === filt.acc) && (!filt.type || (filt.type === 'out' ? t.amount < 0 && !isInternal(t) : filt.type === 'in' ? t.amount > 0 && !isInternal(t) : isInternal(t))) && (!q || (t.desc + ' ' + (t.note || '')).toLowerCase().includes(q)));
 }
 function buildMovsContext() {
   const months = txMemo('txMonths', () => [...txIndex().month.keys()].sort().reverse());

@@ -193,7 +193,7 @@ const whenIdle = fn => typeof requestIdleCallback === 'function' ? requestIdleCa
 function afterPaint() {
   panes = {}; schedulePushPlan();
   clearTimeout(calmTimer);
-  calmTimer = setTimeout(() => whenIdle(() => { saveBoot(); preparePanes(); }), 350);
+  calmTimer = setTimeout(() => whenIdle(() => { saveBoot(); }), 350);
 }
 // Foto de Inicio: al abrir la app se pinta al instante mientras carga lo demás (el código que la usa está en index.html)
 let bootSaved = '';
