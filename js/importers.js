@@ -152,12 +152,9 @@ const txKey = t => t.acc + '|' + t.date + '|' + t.amount + '|' + t.desc.slice(0,
 const lgKey = l => l.acc + '|' + l.t + '|' + l.asset + '|' + l.change + '|' + l.kind + '|' + (l.ref || '');
 
 function txNormDesc(s) {
-  return String(s || '')
-    .toLowerCase()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/\.{2,}/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  let str = String(s || '').toLowerCase();
+  if (/[^\x00-\x7f]/.test(str)) str = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return str.replace(/\.{2,}/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function txDaysDiff(d1, d2) {
   const t1 = Date.parse(String(d1 || '').slice(0, 10) + 'T12:00:00Z');
@@ -197,6 +194,7 @@ let _dupCacheKey = '', _dupCacheRes = null;
 function findBankDuplicatePairs(txList, onlyAccId = '') {
   const isDefaultState = !onlyAccId && typeof state !== 'undefined' && txList === state.tx;
   if (isDefaultState) {
+    if (typeof txMemo === 'function') return txMemo('bankDups', () => _findBankDuplicatePairsRaw(txList, ''));
     const key = txList.length + '|' + (state.updated || 0) + '|' + (txList[0]?.id || '') + '|' + (txList[txList.length - 1]?.id || '');
     if (key === _dupCacheKey && _dupCacheRes) return _dupCacheRes;
     const res = _findBankDuplicatePairsRaw(txList, '');
@@ -206,12 +204,20 @@ function findBankDuplicatePairs(txList, onlyAccId = '') {
   return _findBankDuplicatePairsRaw(txList, onlyAccId);
 }
 function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
-  const list = (txList || []).filter(t => !onlyAccId || t.acc === onlyAccId);
+  const byAccAmt = new Map();
+  for (let i = 0, list = txList || [], len = list.length; i < len; i++) {
+    const t = list[i];
+    if (onlyAccId && t.acc !== onlyAccId) continue;
+    const ak = t.acc + '|' + Math.round((+t.amount || 0) * 100);
+    let arr = byAccAmt.get(ak); if (arr) arr.push(t); else byAccAmt.set(ak, [t]);
+  }
   const byGroup = new Map();
-  for (const t of list) {
-    const gk = t.acc + '|' + round(+t.amount || 0, 2) + '|' + txNormDesc(t.desc);
-    if (!byGroup.has(gk)) byGroup.set(gk, []);
-    byGroup.get(gk).push(t);
+  for (const bucket of byAccAmt.values()) {
+    if (bucket.length < 2) continue;
+    for (let i = 0; i < bucket.length; i++) {
+      const t = bucket[i], gk = t.acc + '|' + Math.round((+t.amount || 0) * 100) + '|' + txNormDesc(t.desc);
+      let arr = byGroup.get(gk); if (arr) arr.push(t); else byGroup.set(gk, [t]);
+    }
   }
   const pairs = [], used = new Set();
   for (const group of byGroup.values()) {

@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 32, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 33, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -269,24 +269,39 @@ function persistState(silent = false) {
 }
 function scheduleAutoBackup() {
   if (_backupDefTimer) return;
-  const run = () => { _backupDefTimer = 0; autoBackup(); };
-  _backupDefTimer = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 1500);
+  const run = () => {
+    _backupDefTimer = 0;
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => autoBackup(), { timeout: 6000 });
+    else autoBackup();
+  };
+  _backupDefTimer = setTimeout(run, 4000);
 }
 // Marca el estado como cambiado. «light»: solo precios, patrimonio diario o ajustes de pantalla; lo calculado con los movimientos sigue valiendo.
 function touchState(light = false) {
   const prev = state.updated; state.updated = Date.now();
   if (light) invalidatePriceCache(prev); else invalidateCalcCache();
 }
-function flushSave() { clearTimeout(_saveDefTimer); _saveDefTimer = 0; if (persistState()) scheduleAutoBackup(); }
+let _saveDefIdle = 0;
+function flushSave() {
+  clearTimeout(_saveDefTimer); _saveDefTimer = 0;
+  if (_saveDefIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(_saveDefIdle); _saveDefIdle = 0; }
+  if (persistState()) scheduleAutoBackup();
+}
 function save(sync = true, light = false) { touchState(light); flushSave(); if (sync) scheduleSync(); }
 // Guarda en cuanto la pantalla ya se ha pintado. Si la app se oculta, se cierra o va a usar la red, se escribe antes (flushSave).
-function saveDeferred(sync = false, light = true, ms = 180) {
+function saveDeferred(sync = false, light = true, ms = 600) {
   touchState(light);
-  clearTimeout(_saveDefTimer); _saveDefTimer = setTimeout(flushSave, ms);
+  clearTimeout(_saveDefTimer);
+  if (_saveDefIdle && typeof cancelIdleCallback === 'function') { cancelIdleCallback(_saveDefIdle); _saveDefIdle = 0; }
+  _saveDefTimer = setTimeout(() => {
+    _saveDefTimer = 0;
+    if (typeof requestIdleCallback === 'function') _saveDefIdle = requestIdleCallback(() => { _saveDefIdle = 0; flushSave(); }, { timeout: 1500 });
+    else flushSave();
+  }, ms);
   if (sync) scheduleSync();
 }
-addEventListener('pagehide', () => { if (_saveDefTimer) flushSave(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && _saveDefTimer) flushSave(); });
+addEventListener('pagehide', () => { if (_saveDefTimer || _saveDefIdle) flushSave(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && (_saveDefTimer || _saveDefIdle)) flushSave(); });
 function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);

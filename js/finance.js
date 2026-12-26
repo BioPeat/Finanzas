@@ -38,12 +38,15 @@ const txMemo = (key, fn) => calcMemo(key, fn, _txCache);
 // Movimientos agrupados una sola vez por mes y por cuenta. «flow» deja fuera los traspasos internos.
 function txIndex() {
   return txMemo('txi', () => {
-    const month = new Map(), flow = new Map(), acc = new Map(), add = (m, k, t) => { const a = m.get(k); if (a) a.push(t); else m.set(k, [t]); };
+    const month = new Map(), flow = new Map(), acc = new Map();
     let first = '', last = '';
-    for (const t of state.tx) {
-      const m = monthKey(t.date); add(month, m, t); if (!isInternal(t)) add(flow, m, t); add(acc, t.acc, t);
-      if (t.date && (!first || t.date < first)) first = t.date;
-      if (t.date > last) last = t.date;
+    for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
+      const t = list[i], d = t.date || '', m = d.length >= 7 ? d.slice(0, 7) : '';
+      let a = month.get(m); if (a) a.push(t); else month.set(m, [t]);
+      if (!isInternal(t)) { a = flow.get(m); if (a) a.push(t); else flow.set(m, [t]); }
+      a = acc.get(t.acc); if (a) a.push(t); else acc.set(t.acc, [t]);
+      if (d && (!first || d < first)) first = d;
+      if (d > last) last = d;
     }
     return { month, flow, acc, first, last };
   });
@@ -85,7 +88,7 @@ function merchantOf(desc) {
   else if ((m = d.match(/^RECIBO (.+?)(?: N[ºO] RECIBO|,|$)/))) res = m[1].trim();
   else if ((m = d.match(/^TRANSFERENCIA (?:INMEDIATA |SEPA |NACIONAL |RECIBIDA |EMITIDA )?(?:DE|A FAVOR DE) (.+?)(?:,? CONCEPTO|,|$)/))) res = m[1].trim();
   else res = d.split(/[,*]/)[0].slice(0, 40).trim();
-  if (_merchantCache.size > 2000) _merchantCache.clear();
+  if (_merchantCache.size > 8000) _merchantCache.clear();
   _merchantCache.set(key, res);
   return res;
 }
@@ -101,6 +104,7 @@ function fmtFreq(days) {
   if (d >= 360 && d <= 370) return 'Anual';
   return 'Cada ' + d + ' días';
 }
+const INIT_FAST_RE = /inicial|apertura/i;
 const INIT_ADJUST_RE = /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULARIZACI[OÓ]N\s+INICIAL/i;
 // ===== Traspasos a cuentas propias (titular = tú): nunca son gasto ni ingreso =====
 const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -137,7 +141,12 @@ function categorize(t) {
   if (/^TRANSFERENCIA DE/.test(d)) return 'ingresos';
   return t.amount > 0 ? 'ingresos' : 'otros';
 }
-const isInternal = t => catById(t.cat).kind === 'internal' || INIT_ADJUST_RE.test(String(t?.desc || ''));
+const isInternal = t => {
+  if (!t) return false;
+  if (t.cat === 'interno' || CAT_MAP.get(t.cat)?.kind === 'internal') return true;
+  const d = t.desc;
+  return !!(d && INIT_FAST_RE.test(d) && INIT_ADJUST_RE.test(d));
+};
 function reapplyRules() {
   let n = 0;
   for (const t of state.tx) {
@@ -501,13 +510,32 @@ function lastMonths(n) { const m = monthKey(today()), out = []; for (let i = n -
 const REC_EXCLUDE = new Set(['super', 'restaurantes', 'combustible', 'compras', 'movilidad', 'efectivo', 'otros']);
 function recurring() {
   return txMemo('recurring', () => {
-    const by = {};
-    for (const t of state.tx) if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) { const k = merchantOf(t.desc); (by[k] = by[k] || []).push(t); }
+    const by = new Map();
+    for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
+      const t = list[i];
+      if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) {
+        const k = merchantOf(t.desc);
+        let arr = by.get(k); if (arr) arr.push(t); else by.set(k, [t]);
+      }
+    }
     const out = [];
-    for (const [k, ts] of Object.entries(by)) {
-      const months = new Set(ts.map(t => monthKey(t.date))); if (months.size < 2) continue;
-      const amts = ts.map(t => -t.amount).sort((a, b) => a - b), med = amts[Math.floor(amts.length / 2)];
-      if (amts.every(a => Math.abs(a - med) <= Math.max(2, med * 0.15)) && ts.length <= months.size + 1) out.push({ name: k, amount: med, months: months.size, last: ts.map(t => t.date).sort().at(-1), cat: ts[0].cat });
+    for (const [k, ts] of by) {
+      if (ts.length < 2) continue;
+      const months = new Set();
+      let last = '';
+      const amts = new Array(ts.length);
+      for (let i = 0; i < ts.length; i++) {
+        const d = ts[i].date || '';
+        months.add(d.slice(0, 7));
+        if (d > last) last = d;
+        amts[i] = -ts[i].amount;
+      }
+      if (months.size < 2 || ts.length > months.size + 1) continue;
+      amts.sort((a, b) => a - b);
+      const med = amts[amts.length >> 1], tol = Math.max(2, med * 0.15);
+      let ok = true;
+      for (let i = 0; i < amts.length; i++) if (Math.abs(amts[i] - med) > tol) { ok = false; break; }
+      if (ok) out.push({ name: k, amount: med, months: months.size, last, cat: ts[0].cat });
     }
     return out.sort((a, b) => b.amount - a.amount);
   });
