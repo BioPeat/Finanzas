@@ -85,7 +85,8 @@ function sideAccountsHTML() {
         + '<span class="side-acc-name">' + esc(a.name) + '</span>'
         + '<span class="side-acc-val" data-live-acc="' + esc(a.id) + '">' + money(v, { d: 0 }) + '</span>'
         + '</button>';
-    }).join('');
+    }).join('')
+    + (state.accounts.length > 8 ? '<button type="button" class="side-acc side-acc-all" data-go="cuentas">Ver todas (' + state.accounts.length + ') ›</button>' : '');
 }
 let _drawerAlerts = -1, _verPainted = false;
 function updateChromeIcons() {
@@ -738,6 +739,10 @@ async function act(a, el) {
   switch (a) {
     case 'ai-run': try { el.disabled = true; el.textContent = 'Analizando…'; await runAI(id); } catch (e) { toast('No se pudo analizar: ' + e.message); } finally { el.disabled = false; } break;
     case 'ai-new-chat': change(() => { const th = { id: 'ch_' + uid(), title: 'Nuevo chat', msgs: [] }; state.aiChats.unshift(th); activeChatId = th.id; }); break;
+    case 'ai-del-chat': change(() => {
+      state.aiChats = state.aiChats.filter(c => c.id !== id);
+      if (activeChatId === id) activeChatId = state.aiChats[0]?.id || '';
+    }, 'Conversación eliminada'); break;
     case 'ai-cat': try { await aiCategorizeUnknowns(); } catch (e) { toast('IA categorías: ' + e.message); } break;
     case 'reapply-rules': {
       let fixed = 0;
@@ -912,7 +917,11 @@ document.addEventListener('click', async e => {
   const ask = e.target.closest('[data-chat-ask]');
   if (ask) { sendChatMessage(ask.dataset.chatAsk); return; }
   const t = e.target.closest('[data-go],[data-act],[data-tx],[data-range],[data-dismiss],[data-asset],[data-acc],[data-deriv],[data-op],[data-set],[data-invview],[data-invtab],[data-radartab],[data-planchart],[data-plan-asset],[data-plan-sync-live],[data-plan-set],[data-plan-shield],[data-plan-preset],[data-plan-import-orders],[data-plan-add-rung],[data-plan-rm-rung],[data-plan-selector],[data-plan-autorepay-scope],[data-flow-month],[data-select-sym],[data-deriv-chart],[data-chartmode],[data-interval],[data-movview],[data-fcat],[data-day],[data-qtype],[data-pick],[data-quick-cat],[data-goal],[data-month],[data-ftype],[data-qcat],[data-scenario],[data-chat-id]');
-  if (!t) return;
+  if (!t) {
+    const fc = e.target.closest('[data-flow-card]');
+    if (fc && !e.target.closest('button,a,input,select')) withBatch(() => openFlowDetailModal(fc.dataset.flowCard));
+    return;
+  }
   const d = t.dataset;
   if (d.act) { e.preventDefault(); await act(d.act, t); return; }
   if (d.go) { if ($('modal').open) $('modal').close(); if (d.invDeriv) { invView = 'derivs'; invTab = 'derivs'; } if (d.invPlan) { invView = 'plan'; invTab = 'plan'; loadStrategyMarketData(false); } go(d.go, d.gof ? JSON.parse(d.gof) : null); return; }
@@ -1022,8 +1031,8 @@ document.addEventListener('input', e => {
     clearTimeout(t._tm);
     t._tm = setTimeout(() => {
       movLimit = narrow() ? 60 : 120;
-      const box = $('mov-list');
-      if (box) withBatch(() => { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); });
+      const box = $('mov-list'), cnt = $('mov-count');
+      if (box) withBatch(() => { const r = filterTx(); box.innerHTML = renderMovsListHTML(r, !narrow()); if (cnt) cnt.outerHTML = movCountHTML(r); });
       else { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
     }, 100);
   }
@@ -1050,6 +1059,7 @@ document.addEventListener('change', e => {
     if (out) withBatch(() => { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); });
     return;
   }
+  if (t.id === 'ai-chat-sel') { activeChatId = t.value; render(); return; }
   if (t.id === 'tax-year') { state.settings.taxYear = t.value; m721 = null; save(false); render(); return; }
   if (t.id === 'tax-extra') { taxExtra = toNum(t.value) || 0; render(); return; }
   if (t.id === 'set-low') { change(() => { state.settings.lowBal = toNum(t.value) || 0; }); return; }

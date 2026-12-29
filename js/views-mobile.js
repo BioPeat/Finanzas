@@ -74,7 +74,7 @@ function vMovsMobile() {
     + '<section class="panel"><div class="bar-row mb-10">' + movSearchHTML('Buscar…') + btn(ico('upload'), 'data-act="import" aria-label="Importar extracto" title="Importar extracto"', 'ghost iconbtn') + '</div>'
     + movAccSelHTML(bankAccs, 'mb-10') + '<div class="mb-10">' + movTypeSegHTML('seg-full') + '</div>'
     + movBadgesHTML((canReapply ? '<button type="button" class="chip" data-act="reapply-rules">Aplicar reglas</button>' : '') + (otrosCount ? '<button type="button" class="chip" data-act="ai-cat">' + ico('brain') + 'Clasificar ' + otrosCount + '</button>' : ''))
-    + movDupHTML(dupCount)
+    + movDupHTML(dupCount) + movCountHTML(rows)
     + '<div id="mov-list">' + renderMovsListHTML(rows, false) + '</div>'
     + '</section></div>';
 }
@@ -93,8 +93,13 @@ function vCuentasMobile() {
 
 function vCopilotMobile() {
   const th = getActiveChat();
-  const has = th.msgs.length;
-  return (has ? head('Copiloto', '', btn(ico('bulb') + 'Resumen de hoy', 'data-act="ai-run" data-id="brief"', 'ghost small') + btn(ico('plus'), 'data-act="ai-new-chat" aria-label="Nuevo chat" title="Nuevo chat"', 'ghost iconbtn')) : '')
+  const has = th.msgs.length > 0;
+  const chatBar = state.aiChats.length > 1
+    ? '<div class="ai-chat-bar"><select id="ai-chat-sel" aria-label="Conversaciones">' + state.aiChats.slice(0, 12).map(c => '<option value="' + esc(c.id) + '"' + (c.id === th.id ? ' selected' : '') + '>' + esc(c.title || 'Nuevo chat') + '</option>').join('') + '</select>'
+      + '<button type="button" class="btn ghost iconbtn" data-act="ai-del-chat" data-id="' + esc(th.id) + '" aria-label="Borrar conversación" title="Borrar">×</button></div>'
+    : '';
+  return (has ? head('Copiloto', '', btn(ico('bulb') + 'Resumen', 'data-act="ai-run" data-id="brief"', 'ghost small') + btn(ico('plus'), 'data-act="ai-new-chat" aria-label="Nuevo chat" title="Nuevo chat"', 'ghost iconbtn')) : '')
+    + chatBar
     + '<div class="ai-studio' + (has ? '' : ' solo') + '"><section class="ai-chat-main">'
     + chatLogHTML(th, 'Hola, soy tu Copiloto', 'Pregúntame qué posiciones tienes abiertas, cómo están tus márgenes o revisa tus gastos.')
     + chatAsksHTML(th, [['¿Qué posiciones abiertas tengo y cómo están mis márgenes?', 'Posiciones y márgenes'], ['Resumen de mi mes y cuánto puedo gastar hoy', 'Gastos del mes'], ['¿Qué riesgos principales ves en mi cartera?', 'Riesgos']], '<button type="button" class="chip" data-act="ai-run" data-id="brief">Resumen de hoy</button>')

@@ -144,8 +144,10 @@ function svgDays(m) {
   const df = dailyFlow(m), n = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), w = narrow() ? 360 : 720, h = narrow() ? 92 : 104, bw = w / n, t = today();
   const incVals = [], expVals = [];
   for (let d = 1; d <= n; d++) { const row = df[m + '-' + String(d).padStart(2, '0')]; if (row?.inc > 0) incVals.push(row.inc); if (row?.exp > 0) expVals.push(row.exp); }
-  const maxInc = Math.max(0, ...incVals), maxExp = Math.max(0, ...expVals), max = Math.max(1, maxInc, maxExp);
-  const avgExp = expVals.length ? sum(expVals) / expVals.length : 0, avgY = avgExp > 0 ? Math.max(4, Math.min(h - 4, h - (avgExp / max) * h)) : null;
+  const maxInc = Math.max(0, ...incVals), maxExp = Math.max(0, ...expVals);
+  const incScale = Math.max(1, maxInc), expScale = Math.max(1, maxExp);
+  const splitScale = maxInc > 0 && maxExp > 0 && Math.max(maxInc, maxExp) / Math.min(maxInc, maxExp) > 1.8;
+  const avgExp = expVals.length ? sum(expVals) / expVals.length : 0, avgY = avgExp > 0 ? Math.max(4, Math.min(h - 4, h - (avgExp / expScale) * h)) : null;
   const data = []; let bars = '';
   const bar = (x, bh, f, wF, rF) => sRect(x, h - bh, bw * wF, bh, f, 'rx="' + Math.min(2, bw * rF) + '"');
   for (let d = 1; d <= n; d++) {
@@ -154,9 +156,9 @@ function svgDays(m) {
     data.push([k, inc, exp]);
     const expFill = sel ? 'var(--ink)' : exp === maxExp ? 'var(--down)' : 'color-mix(in srgb,var(--down) 62%,var(--panel))';
     let inner = sRect(x0, 0, bw, h, sel ? 'var(--panel3)' : 'transparent', sel ? 'rx="3" opacity="0.65"' : '');
-    if (inc > 0 && exp > 0) inner += bar(x0 + bw * 0.08, Math.max(5, inc / max * h), 'var(--up)', 0.4, 0.18) + bar(x0 + bw * 0.52, Math.max(5, exp / max * h), expFill, 0.4, 0.18);
-    else if (inc > 0) inner += bar(x0 + bw * 0.2, Math.max(5, inc / max * h), 'var(--up)', 0.6, 0.25);
-    else if (exp > 0) inner += bar(x0 + bw * 0.2, Math.max(5, exp / max * h), expFill, 0.6, 0.25);
+    if (inc > 0 && exp > 0) inner += bar(x0 + bw * 0.08, Math.max(5, inc / incScale * h), 'var(--up)', 0.4, 0.18) + bar(x0 + bw * 0.52, Math.max(5, exp / expScale * h), expFill, 0.4, 0.18);
+    else if (inc > 0) inner += bar(x0 + bw * 0.2, Math.max(5, inc / incScale * h), 'var(--up)', 0.6, 0.25);
+    else if (exp > 0) inner += bar(x0 + bw * 0.2, Math.max(5, exp / expScale * h), expFill, 0.6, 0.25);
     else inner += sRect(x0 + bw * 0.22, h - 2, bw * 0.56, 2, k > t ? 'var(--panel2)' : 'var(--panel3)', 'rx="1"');
     bars += '<g data-day="' + k + '" data-i="' + (d - 1) + '" style="cursor:pointer">' + inner + '</g>';
   }
@@ -168,7 +170,7 @@ function svgDays(m) {
     + ichartBox('days', w, h, 'Ingresos y gastos por día', avgLine + bars)
     + '<div class="axis"><span>1</span><span>15</span><span>' + n + '</span></div>'
     + '<div class="day-readout" id="day-readout" aria-live="polite">' + dayReadoutHTML(selRow ? filt.day : '', selRow) + '</div>'
-    + '<div class="legend"><span><i style="background:var(--up)"></i>Ingresos</span><span><i style="background:var(--down)"></i>Gastos</span>' + (avgY != null ? '<span class="faint">--- gasto medio por día</span>' : '') + '</div>';
+    + '<div class="legend"><span><i style="background:var(--up)"></i>Ingresos</span><span><i style="background:var(--down)"></i>Gastos</span>' + (splitScale ? '<span class="faint">escala propia</span>' : '') + (avgY != null ? '<span class="faint">--- gasto medio</span>' : '') + '</div>';
 }
 
 function svgMonths(months) {
@@ -241,7 +243,7 @@ function bindCharts(root = document) {
         cur(C.X(i));
         const dt = new Date(k[0]).toISOString().slice(0, 16).replace('T', ' '), ch = k[1] ? ((k[4] / k[1] - 1) * 100) : 0, u = C.unit || '€';
         const fp = v => nf(v, v < 10 ? 4 : 2), ro = $('ohlc-readout-' + el.dataset.chart);
-        if (ro) ro.innerHTML = '<span>' + dt + '</span><span>O <b>' + fp(k[1]) + ' ' + u + '</b></span><span>H <b>' + fp(k[2]) + '</b></span><span>L <b>' + fp(k[3]) + '</b></span><span>C <b class="' + (k[4] >= k[1] ? 'up' : 'down') + '">' + fp(k[4]) + ' ' + u + ' (' + pct(ch) + ')</b></span>';
+        if (ro) { ro.classList.add('active'); ro.innerHTML = '<span>' + dt + '</span><span>O <b>' + fp(k[1]) + ' ' + u + '</b></span><span>H <b>' + fp(k[2]) + '</b></span><span>L <b>' + fp(k[3]) + '</b></span><span>C <b class="' + (k[4] >= k[1] ? 'up' : 'down') + '">' + fp(k[4]) + ' ' + u + ' (' + pct(ch) + ')</b></span>'; }
         tip.innerHTML = '<b>' + fp(k[4]) + ' ' + u + '</b><small>' + dt + ' · ' + pct(ch) + '</small>';
         place(C.X(i) / C.w);
       } else if (C.type === 'cmp') {

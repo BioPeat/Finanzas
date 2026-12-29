@@ -149,10 +149,10 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `svgCompare(m)` · js/charts.js:113
 - `dayReadoutHTML(k, row, hint = '')` · js/charts.js:133
 - `svgDays(m)` · js/charts.js:143
-- `svgMonths(months)` · js/charts.js:174
-- `spendCalendarHTML(m)` · js/charts.js:181
-- `donut(entries, { id = 'cats', label = 'Gastado', to)` · js/charts.js:205
-- `bindCharts(root = document)` · js/charts.js:212
+- `svgMonths(months)` · js/charts.js:176
+- `spendCalendarHTML(m)` · js/charts.js:183
+- `donut(entries, { id = 'cats', label = 'Gastado', to)` · js/charts.js:207
+- `bindCharts(root = document)` · js/charts.js:214
 
 ## js/importers.js
 ### Importadores universales (XLSX, CSV, OFX, QIF, JSON y extracción IA) · línea 1
@@ -177,12 +177,12 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `parseOFX(text)` · js/importers.js:263
 - `parseQIF(text)` · js/importers.js:274
 - `readFile(file)` · js/importers.js:285
-- `importFiles(files)` · js/importers.js:301
-- `openImport(rows, det, fname, map)` · js/importers.js:315
-- `openMapper(rows, fname, rawText = '')` · js/importers.js:352
-- `openPositionsImport(rows, head, fname, map)` · js/importers.js:376
-- `importBackup(o)` · js/importers.js:400
-- `openAIImportModal(opts = {})` · js/importers.js:407
+- `importFiles(files)` · js/importers.js:302
+- `openImport(rows, det, fname, map)` · js/importers.js:316
+- `openMapper(rows, fname, rawText = '')` · js/importers.js:353
+- `openPositionsImport(rows, head, fname, map)` · js/importers.js:379
+- `importBackup(o)` · js/importers.js:403
+- `openAIImportModal(opts = {})` · js/importers.js:410
 
 ## js/live.js
 ### Datos en directo (WebSocket, precios, velas OHLCV, técnico, radar y TradingView) · línea 1
@@ -337,30 +337,30 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `watchlistSymbols(list)` · js/views-desktop.js:362
 - `renderRadarPanel(compact = false)` · js/views-desktop.js:366
 - `marketChartDeck(sym)` · js/views-desktop.js:405
-- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:431
-- `scenTrackHTML(p)` · js/views-desktop.js:481
-- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:493
-- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:522
-- `vInvDesktop()` · js/views-desktop.js:559
-- `selfTransferCalloutHTML(m)` · js/views-desktop.js:598
-### 3. Movimientos (compartido + Escritorio) · línea 604
-- `filtered()` · js/views-desktop.js:607
-- `filterTx()` · js/views-desktop.js:608
-- `buildMovsContext()` · js/views-desktop.js:618
-- `renderMovsListHTML(rows, isDesktop)` · js/views-desktop.js:652
-- `vMovsDesktop()` · js/views-desktop.js:683
-### 4. Cuentas y Detalle de Cuenta · línea 704
-- `vAccountDetail(accId)` · js/views-desktop.js:705
-- `accGroupsHTML(nw, tpl)` · js/views-desktop.js:741
-- `vCuentasDesktop()` · js/views-desktop.js:748
-### 5. Presupuestos y Alertas de precio · línea 761
-- `vGoalsDesktop()` · js/views-desktop.js:762
-### 6. Impuestos España · línea 778
-- `vTax()` · js/views-desktop.js:779
-### 7. Copiloto Studio (Escritorio) · línea 804
-- `vCopilotDesktop()` · js/views-desktop.js:807
-### 8. Ajustes · línea 824
-- `vAjustes()` · js/views-desktop.js:826
+- `computeDerivScenario(ctx, shockPct = marketShock, includePlan = de)` · js/views-desktop.js:433
+- `scenTrackHTML(p)` · js/views-desktop.js:483
+- `renderDerivScenarioOutHTML(ctx)` · js/views-desktop.js:495
+- `renderDerivsView(ctx, isMobile = false)` · js/views-desktop.js:524
+- `vInvDesktop()` · js/views-desktop.js:561
+- `selfTransferCalloutHTML(m)` · js/views-desktop.js:600
+### 3. Movimientos (compartido + Escritorio) · línea 606
+- `filtered()` · js/views-desktop.js:609
+- `filterTx()` · js/views-desktop.js:610
+- `buildMovsContext()` · js/views-desktop.js:620
+- `renderMovsListHTML(rows, isDesktop)` · js/views-desktop.js:654
+- `vMovsDesktop()` · js/views-desktop.js:690
+### 4. Cuentas y Detalle de Cuenta · línea 711
+- `vAccountDetail(accId)` · js/views-desktop.js:712
+- `accGroupsHTML(nw, tpl)` · js/views-desktop.js:748
+- `vCuentasDesktop()` · js/views-desktop.js:755
+### 5. Presupuestos y Alertas de precio · línea 768
+- `vGoalsDesktop()` · js/views-desktop.js:769
+### 6. Impuestos España · línea 785
+- `vTax()` · js/views-desktop.js:786
+### 7. Copiloto Studio (Escritorio) · línea 811
+- `vCopilotDesktop()` · js/views-desktop.js:814
+### 8. Ajustes · línea 832
+- `vAjustes()` · js/views-desktop.js:834
 
 ## js/views-mobile.js
 ### Vistas Móviles (Editorial Táctil) · línea 1
@@ -377,64 +377,64 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `navBtn(id, n, i, clsName = 'nav')` · js/app.js:59
 - `sideNav()` · js/app.js:63
 - `sideAccountsHTML()` · js/app.js:75
-- `updateChromeIcons()` · js/app.js:91
-- `renderNav()` · js/app.js:107
-### Pintado: solo se toca lo que ha cambiado de verdad · línea 140
-- `syncAttrs(a, b)` · js/app.js:141
-- `fieldsTouched(a, b)` · js/app.js:147
-- `patchNode(a, b, depth, hasFields)` · js/app.js:151
-- `patchHTML(el, html)` · js/app.js:165
-- `render(soft = false)` · js/app.js:176
-- `afterPaint()` · js/app.js:197
-- `saveBoot()` · js/app.js:204
-### PWA · línea 212
-- `installState()` · js/app.js:217
-- `installApp()` · js/app.js:218
-- `repairPWA()` · js/app.js:223
-### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 229
-- `modal(title, html)` · js/app.js:230
-- `setTxCategory(t, cat, all)` · js/app.js:241
-- `quickCat(id)` · js/app.js:249
-- `editTx(id)` · js/app.js:255
-- `quickAdd()` · js/app.js:267
-- `editOp(id)` · js/app.js:291
-- `editDeriv(id)` · js/app.js:303
-- `closeDerivModal(id)` · js/app.js:315
-- `editAcc(id)` · js/app.js:321
-- `editWalletModal()` · js/app.js:332
-- `editGoal(id)` · js/app.js:340
-- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:350
-- `openAddWatchModal()` · js/app.js:359
-- `openFlowDetailModal(m = monthKey(today()` · js/app.js:385
-- `assetIntelHTML(sym)` · js/app.js:416
-- `assetDetail(sym)` · js/app.js:425
-- `openCommandPalette()` · js/app.js:438
-### Drawer móvil y Gestos · línea 479
-- `resetDrawerGesture()` · js/app.js:480
-- `openDrawer()` · js/app.js:481
-- `closeDrawer()` · js/app.js:482
-- `buildPane(v)` · js/app.js:488
-- `preparePanes()` · js/app.js:498
-- `dropPanes()` · js/app.js:503
-- `showPane(g, dir)` · js/app.js:507
-- `dragPage(g, dx)` · js/app.js:516
-- `slideOut(els, from, to, ms, drop)` · js/app.js:526
-- `commitPane(v, g)` · js/app.js:532
-- `cancelPane(g)` · js/app.js:541
-- `showSwipePill(side, label)` · js/app.js:546
-- `hideSwipePill()` · js/app.js:557
-- `hasScrollableParent(el)` · js/app.js:560
-- `gPoint(e)` · js/app.js:565
-- `bindGestureMove(el)` · js/app.js:574
-- `unbindGestureMove()` · js/app.js:580
-- `gestureStart(e, isTouch = false)` · js/app.js:586
-- `gestureMove(e, isTouch = false)` · js/app.js:617
-- `gestureEnd(e, isTouch = false)` · js/app.js:678
-### Acciones centralizadas · línea 709
-- `confirmTwice(el)` · js/app.js:710
-- `act(a, el)` · js/app.js:734
-- `openShared()` · js/app.js:1063
-- `afterRender()` · js/app.js:1072
-- `refreshAll(force)` · js/app.js:1101
-- `readWorkerInputs(allowEmpty)` · js/app.js:1112
-- `init()` · js/app.js:1128
+- `updateChromeIcons()` · js/app.js:92
+- `renderNav()` · js/app.js:108
+### Pintado: solo se toca lo que ha cambiado de verdad · línea 141
+- `syncAttrs(a, b)` · js/app.js:142
+- `fieldsTouched(a, b)` · js/app.js:148
+- `patchNode(a, b, depth, hasFields)` · js/app.js:152
+- `patchHTML(el, html)` · js/app.js:166
+- `render(soft = false)` · js/app.js:177
+- `afterPaint()` · js/app.js:198
+- `saveBoot()` · js/app.js:205
+### PWA · línea 213
+- `installState()` · js/app.js:218
+- `installApp()` · js/app.js:219
+- `repairPWA()` · js/app.js:224
+### Modales de edición, derivados, wallets, watchlist, detalle y búsqueda · línea 230
+- `modal(title, html)` · js/app.js:231
+- `setTxCategory(t, cat, all)` · js/app.js:242
+- `quickCat(id)` · js/app.js:250
+- `editTx(id)` · js/app.js:256
+- `quickAdd()` · js/app.js:268
+- `editOp(id)` · js/app.js:292
+- `editDeriv(id)` · js/app.js:304
+- `closeDerivModal(id)` · js/app.js:316
+- `editAcc(id)` · js/app.js:322
+- `editWalletModal()` · js/app.js:333
+- `editGoal(id)` · js/app.js:341
+- `editPriceAlertModal(defaultSym = selectedSymbol || 'BTC')` · js/app.js:351
+- `openAddWatchModal()` · js/app.js:360
+- `openFlowDetailModal(m = monthKey(today()` · js/app.js:386
+- `assetIntelHTML(sym)` · js/app.js:417
+- `assetDetail(sym)` · js/app.js:426
+- `openCommandPalette()` · js/app.js:439
+### Drawer móvil y Gestos · línea 480
+- `resetDrawerGesture()` · js/app.js:481
+- `openDrawer()` · js/app.js:482
+- `closeDrawer()` · js/app.js:483
+- `buildPane(v)` · js/app.js:489
+- `preparePanes()` · js/app.js:499
+- `dropPanes()` · js/app.js:504
+- `showPane(g, dir)` · js/app.js:508
+- `dragPage(g, dx)` · js/app.js:517
+- `slideOut(els, from, to, ms, drop)` · js/app.js:527
+- `commitPane(v, g)` · js/app.js:533
+- `cancelPane(g)` · js/app.js:542
+- `showSwipePill(side, label)` · js/app.js:547
+- `hideSwipePill()` · js/app.js:558
+- `hasScrollableParent(el)` · js/app.js:561
+- `gPoint(e)` · js/app.js:566
+- `bindGestureMove(el)` · js/app.js:575
+- `unbindGestureMove()` · js/app.js:581
+- `gestureStart(e, isTouch = false)` · js/app.js:587
+- `gestureMove(e, isTouch = false)` · js/app.js:618
+- `gestureEnd(e, isTouch = false)` · js/app.js:679
+### Acciones centralizadas · línea 710
+- `confirmTwice(el)` · js/app.js:711
+- `act(a, el)` · js/app.js:735
+- `openShared()` · js/app.js:1073
+- `afterRender()` · js/app.js:1082
+- `refreshAll(force)` · js/app.js:1111
+- `readWorkerInputs(allowEmpty)` · js/app.js:1122
+- `init()` · js/app.js:1138

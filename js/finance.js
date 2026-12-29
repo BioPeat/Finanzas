@@ -104,7 +104,7 @@ function merchantOf(desc) {
   if (hit !== undefined) return hit;
   const d = key.toUpperCase().replace(/\s+/g, ' ').trim(); let m, res;
   if ((m = d.match(/^BIZUM (?:A FAVOR DE|DE) (.+?)(?: CONCEPTO|$)/))) res = 'BIZUM ' + m[1].trim();
-  else if ((m = d.match(/^(?:COMPRA(?: INTERNET EN)?|PAGO MOVIL EN|PAGO EN) (.+?)(?:,|$)/))) res = m[1].replace(/\*.*$/, '').replace(/\s\d{4,}.*$/, '').trim();
+  else if ((m = d.match(/^(?:COMPRA(?: INTERNET)? EN|COMPRA|PAGO M[OÓ]VIL EN|PAGO CON TARJETA EN|PAGO EN) (.+?)(?:,|$)/))) res = m[1].replace(/\*.*$/, '').replace(/\s\d{4,}.*$/, '').trim();
   else if ((m = d.match(/^RECIBO (.+?)(?: N[ºO] RECIBO|,|$)/))) res = m[1].trim();
   else if ((m = d.match(/^TRANSFERENCIA (?:INMEDIATA |SEPA |NACIONAL |RECIBIDA |EMITIDA )?(?:DE|A FAVOR DE) (.+?)(?:,? CONCEPTO|,|$)/))) res = m[1].trim();
   else res = d.split(/[,*]/)[0].slice(0, 40).trim();

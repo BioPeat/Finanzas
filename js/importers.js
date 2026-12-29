@@ -285,12 +285,13 @@ function parseQIF(text) {
 async function readFile(file) {
   if (/\.json$/i.test(file.name)) return { json: safeJsonParse(await file.text()) };
   if (/\.xlsx$/i.test(file.name)) return { rows: await readXlsx(await file.arrayBuffer()) };
-  if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+  if (/\.(png|jpe?g|webp|pdf)$/i.test(file.name)) {
+    const isPdf = /\.pdf$/i.test(file.name);
+    if (isPdf && file.size > 6 * 1024 * 1024) return { pdfTooBig: true, size: file.size };
     const buf = await file.arrayBuffer(), bytes = new Uint8Array(buf);
     let bin = ''; for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
-    return { image: { data: btoa(bin), mime: file.type || 'image/png' } };
+    return { image: { data: btoa(bin), mime: isPdf ? 'application/pdf' : (file.type || 'image/png') } };
   }
-  if (/\.pdf$/i.test(file.name)) return { pdfText: await file.text() };
   if (/\.xls$/i.test(file.name)) throw Error('Ese archivo es .xls antiguo. Ábrelo y guárdalo como .xlsx o CSV, o pega una captura con Gemini IA.');
   const text = await file.text();
   if (/\.(ofx|qfx)$/i.test(file.name)) return { rows: parseOFX(text), forced: { fmt: 'bbva', head: 0 } };
@@ -304,7 +305,7 @@ async function importFiles(files) {
       const r = await readFile(f);
       if (r.json) { importBackup(r.json); continue; }
       if (r.image) { openAIImportModal({ fileName: f.name, imageBase64: r.image.data, imageMime: r.image.mime }); continue; }
-      if (r.pdfText != null) { openAIImportModal({ fileName: f.name, text: '', pdfHint: true }); continue; }
+      if (r.pdfTooBig) { openAIImportModal({ fileName: f.name, text: '', pdfHint: true, pdfWarn: 'El PDF pesa ' + nf(r.size / 1048576, 1) + ' MB (máx. 6 MB para envío directo). Copia y pega el texto o sube una captura.' }); continue; }
       const det = r.forced || detect(r.rows);
       if (!det.fmt) { openMapper(r.rows, f.name, r.rawText); continue; }
       openImport(r.rows, det, f.name);
@@ -354,7 +355,9 @@ function openMapper(rows, fname, rawText = '') {
   const hs = rows[head], g = (...n) => col(hs.map(H), ...n);
   const opts = [[-1, '—'], ...hs.map((h, i) => [i, h || ('Columna ' + (i + 1))])];
   const mSel = (id, lbl, sel, k = '') => '<label class="f"' + (k ? ' data-k="' + k + '"' + (k === 'ledger' ? ' hidden' : '') : '') + '>' + lbl + '<select id="' + id + '">' + opts.map(([v, n]) => '<option value="' + v + '"' + (v === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>';
+  const preview = rows.slice(head, head + 5).map((r, ri) => '<tr>' + hs.map((_, ci) => '<' + (ri ? 'td' : 'th') + '>' + esc(String(r[ci] ?? '').slice(0, 28)) + '</' + (ri ? 'td' : 'th') + '>').join('') + '</tr>').join('');
   modal('Elegir columnas · ' + esc(fname), '<p>No reconozco automáticamente este archivo. Mapea sus columnas una vez o usa Gemini IA para extraerlo.</p>'
+    + '<div class="scroll mb-10" style="max-height:135px"><table class="tbl"><tbody>' + preview + '</tbody></table></div>'
     + '<div class="form">' + fSel('mp-type', 'Contenido', [['bank', 'Movimientos de banco o tarjeta'], ['ledger', 'Operaciones de inversión o cripto'], ['positions', 'Posiciones actuales (snapshot de cartera)']], 'bank', 'wide')
     + mSel('mp-t', 'Fecha', g('fecha', 'date', 'time')) + mSel('mp-d', 'Concepto', g('concepto', 'descripcion', 'description'), 'bank')
     + mSel('mp-a', 'Importe o cantidad', g('importe', 'amount', 'cantidad', 'change')) + mSel('mp-debit', 'Débito/cargo (opcional)', g('debit', 'cargo', 'debe', 'withdrawal'), 'bank')
@@ -405,9 +408,11 @@ function importBackup(o) {
 }
 
 function openAIImportModal(opts = {}) {
-  modal('Importador inteligente con Gemini IA', '<p class="muted">' + (opts.pdfHint ? 'Pega aquí el texto copiado de tu PDF o sube una captura de pantalla de tu banco/bróker para que Gemini extraiga movimientos o posiciones.' : opts.imageBase64 ? 'Captura cargada (' + esc(opts.fileName || 'imagen') + '). Pulsa Analizar con Gemini IA para detectar cuentas, movimientos o posiciones.' : 'Pega texto o tabla de cualquier banco, bróker o app y Gemini lo convertirá en movimientos limpios.') + '</p>'
-    + (opts.imageBase64 ? '<div class="callout info mb-10">Imagen lista para análisis multimodal con Gemini (' + esc(opts.imageMime) + ').</div>' : '')
-    + fField('Texto del extracto (opcional si subiste imagen)', '<textarea id="ai-imp-txt" placeholder="Pega aquí las líneas de tu extracto bancario o cartera…">' + esc(opts.text || '') + '</textarea>', 'wide')
+  const isPdf = opts.imageMime === 'application/pdf';
+  modal('Importador inteligente con Gemini IA', '<p class="muted">' + (opts.pdfHint ? 'Pega aquí el texto copiado de tu PDF o sube una captura de pantalla de tu banco/bróker para que Gemini extraiga movimientos o posiciones.' : opts.imageBase64 ? (isPdf ? 'PDF cargado' : 'Captura cargada') + ' (' + esc(opts.fileName || 'archivo') + '). Pulsa Analizar con Gemini IA para detectar cuentas, movimientos o posiciones.' : 'Pega texto o tabla de cualquier banco, bróker o app y Gemini lo convertirá en movimientos limpios.') + '</p>'
+    + (opts.pdfWarn ? '<div class="callout warn mb-10">' + esc(opts.pdfWarn) + '</div>' : '')
+    + (opts.imageBase64 ? '<div class="callout info mb-10">' + (isPdf ? 'PDF listo' : 'Imagen lista') + ' para análisis multimodal con Gemini (' + esc(opts.imageMime) + ').</div>' : '')
+    + fField('Texto del extracto (opcional si subiste archivo)', '<textarea id="ai-imp-txt" placeholder="Pega aquí las líneas de tu extracto bancario o cartera…">' + esc(opts.text || '') + '</textarea>', 'wide')
     + '<div class="row mt-12">' + btn(ico('brain') + 'Analizar con Gemini IA', 'id="ai-imp-go"', 'ai') + btn('Elegir otro archivo', 'data-act="import"') + '</div><div id="ai-imp-res" class="mt-16"></div>');
   $('ai-imp-go').onclick = async () => {
     const btnEl = $('ai-imp-go'); btnEl.disabled = true; btnEl.textContent = 'Analizando con IA…';

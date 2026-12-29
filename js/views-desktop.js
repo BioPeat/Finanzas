@@ -293,7 +293,7 @@ function renderFlowCard(m, monthCap, mt, up, isMobile = false, extraHTML = '') {
   const wrapTag = isMobile ? 'section' : 'aside';
   const dualRow = (type, lbl, val, w, valCls, bg) => '<button type="button" class="flow-dual-row" ' + goMovs({ m, type, cat: '' }) + '><div class="flow-dual-head"><span>' + lbl + '</span><b class="' + valCls + '">' + money(val, { d: 0 }) + '</b></div><div class="flow-dual-track"><i style="width:' + w.toFixed(1) + '%;background:' + bg + '"></i></div></button>';
 
-  return '<' + wrapTag + ' class="' + (isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card') + '">'
+  return '<' + wrapTag + ' class="' + (isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card') + '" data-flow-card="' + esc(m) + '">'
     + '<div class="module-title"><div class="flow-month-nav"><button type="button" class="flow-m-btn" data-flow-month="' + esc(prevM) + '" aria-label="Mes anterior">‹</button><b>Flujo de ' + esc(monthCap) + '</b>' + (canNext ? '<button type="button" class="flow-m-btn" data-flow-month="' + esc(nextM) + '" aria-label="Mes siguiente">›</button>' : '') + '</div>'
     + '<div class="row">' + statusPill + '<button type="button" class="link-btn flow-chevron" data-act="flow-detail" data-id="' + esc(m) + '">Detalle' + ico('chevron') + '</button></div></div>'
     + '<div class="flow-dual">' + dualRow('in', 'Ingresos', mt.inc, incW, 'up', 'var(--up)') + dualRow('out', 'Gastos', mt.exp, expW, 'flow-exp', 'var(--down)') + '</div>'
@@ -408,19 +408,21 @@ function marketChartDeck(sym) {
   const intervals = ['15m', '1h', '4h', '1d', '1w'];
   const tvSym = tvSymbol(sym);
   const tvMapped = chartMode === 'tv' && (TV_EMBED_MAP[String(sym || '').toUpperCase()] || TV_EMBED_MAP[String(state.assets[sym]?.yahoo || '').toUpperCase()]);
-  return '<section class="panel">'
+  const mob = narrow();
+  const modeSeg = segBtns('data-chartmode', [['candles', ico('candles') + (mob ? '' : 'Velas')], ['tv', mob ? 'TV' : 'TradingView'], ['portfolio', 'Cartera']], chartMode);
+  return '<section class="panel' + (mob ? ' deck-mob' : '') + '">'
     + '<div class="chart-toolbar">'
-    + '<div class="deck-asset">' + assetAvatar(sym) + '<div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b>' + ((state.assets[sym]?.name || sym) !== sym ? '<span class="faint">' + esc(sym) + '</span>' : '') + '</div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
-    + '<div class="row">' + segBtns('data-chartmode', [['candles', ico('candles') + 'Velas'], ['tv', 'TradingView'], ['portfolio', 'Cartera']], chartMode)
-    + (narrow() ? '' : btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small')) + '</div></div>'
+    + '<div class="deck-asset">' + assetAvatar(sym) + '<div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b>' + ((state.assets[sym]?.name || sym) !== sym ? '<span class="faint">' + esc(sym) + '</span>' : '') + '</div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (mob ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
+    + (mob ? '' : '<div class="row">' + modeSeg + btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') + '</div>') + '</div>'
+    + (mob ? '<div class="deck-subbar deck-subbar-mob">' + modeSeg + (chartMode === 'candles' ? segBtns('data-interval', intervals, chartInterval) : '') + '</div>' : '')
     + (chartMode === 'tv'
       ? '<iframe class="tv-frame" title="TradingView ' + esc(sym) + '" loading="lazy" referrerpolicy="origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" src="' + esc(tradingViewURL(sym)) + '"></iframe>'
         + (tvMapped ? '<p class="note mt-8">Gráfico TradingView vía <b>' + esc(tvSym) + '</b></p>' : '')
       : chartMode === 'portfolio'
-        ? svgLine(pts, { id: 'inv', h: 250 }) + '<div class="mt-8">' + rangeBtns() + '</div>'
-        : '<div class="deck-subbar">' + segBtns('data-interval', intervals, chartInterval)
-          + (tech ? '<span class="faint tech-readout">RSI 14: <b>' + nf(tech.rsi, 0) + '</b> · Vol: <b>' + nf(tech.vol, 0) + '%</b> · Max DD: <b class="down">' + nf(tech.dd, 0) + '%</b></span>' : '') + '</div>'
-          + (ohlcv?.candles?.length ? svgCandles(ohlcv.candles, { id: 'ohlcv', sym, h: 270 }) : (!candlesAvailable(sym)
+        ? svgLine(pts, { id: 'inv', h: mob ? 190 : 250 }) + '<div class="mt-8">' + rangeBtns() + '</div>'
+        : (mob ? '' : '<div class="deck-subbar">' + segBtns('data-interval', intervals, chartInterval)
+          + (tech ? '<span class="faint tech-readout">RSI 14: <b>' + nf(tech.rsi, 0) + '</b> · Vol: <b>' + nf(tech.vol, 0) + '%</b> · Max DD: <b class="down">' + nf(tech.dd, 0) + '%</b></span>' : '') + '</div>')
+          + (ohlcv?.candles?.length ? svgCandles(ohlcv.candles, { id: 'ohlcv', sym, h: mob ? 190 : 270 }) : (!candlesAvailable(sym)
             ? '<div class="empty"><b>Velas de bolsa y ETF con Worker</b><p class="note">Conecta tu Worker o usa la pestaña «TradingView» para ver el gráfico de ' + esc(sym) + ' al instante.</p>' + btn('Ver en TradingView', 'data-chartmode="tv"', 'primary small') + '</div>'
             : ohlcvTry[sym + '|' + chartInterval]?.fail
               ? '<div class="empty"><b>No se han podido cargar las velas de ' + esc(sym) + '</b><p class="note">Se vuelve a intentar solo. También puedes ver el gráfico en «TradingView».</p>' + btn('Reintentar', 'data-act="load-ohlcv" data-id="' + esc(sym) + '"', 'small') + '</div>'
@@ -667,6 +669,11 @@ const movTypeSegHTML = (clsName = '') => segBtns('data-ftype', [['', 'Todo'], ['
 const movViewSegHTML = cal => filt.m ? segBtns('data-movview', [['list', 'Barras'], ['cal', cal]], movView) : '';
 const movSearchHTML = ph => '<div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="' + ph + '" aria-label="Buscar"></div>';
 const movAccSelHTML = (accs, clsName) => accs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="' + clsName + '"><option value="">Todas las cuentas</option>' + accs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '';
+const movCountHTML = rows => {
+  const tot = filt.m ? (txIndex().month.get(filt.m) || []).length : state.tx.length;
+  const filteredActive = !!(filt.q || filt.cat || filt.acc || filt.type || filt.day);
+  return '<div id="mov-count" class="mov-count">' + (filteredActive ? rows.length + ' de ' + tot + ' movimientos' : rows.length + (rows.length === 1 ? ' movimiento' : ' movimientos')) + '</div>';
+};
 const movBadgesHTML = (extra = '') => {
   const h = (filt.cat ? '<button type="button" class="chip" aria-pressed="true" data-fcat="">' + esc(catById(filt.cat).name) + ' ×</button>' : '')
     + (filt.day ? '<button type="button" class="chip" aria-pressed="true" data-day="' + esc(filt.day) + '">Día ' + (+filt.day.slice(8)) + ' ×</button>' : '') + extra;
@@ -698,7 +705,7 @@ function vMovsDesktop() {
     + '<aside class="panel span4">' + movCatsHTML(c)
     + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
     + '<section class="panel span12"><div class="mov-filter-bar">' + movSearchHTML('Buscar comercio, persona, concepto…') + movAccSelHTML(bankAccs, 'mov-acc-sel') + movTypeSegHTML()
-    + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>' + movBadgesHTML() + movDupHTML(dupCount) + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div></section></div>';
+    + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>' + movBadgesHTML() + movDupHTML(dupCount) + movCountHTML(rows) + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div></section></div>';
 }
 
 // ===== 4. Cuentas y Detalle de Cuenta =====
@@ -807,11 +814,12 @@ const chatAsksHTML = (th, asks, extra = '') => th.msgs.length ? '' : '<div class
 function vCopilotDesktop() {
   const th = getActiveChat(), prov = state.settings.aiProvider === 'local' ? 'Modo local (sin API)' : state.settings.worker ? 'Gemini conectado' : 'Modo local automático';
   const presetBtn = (k, t) => '<button type="button" class="ai-preset" data-act="ai-run" data-id="' + k + '"><span>' + t + '</span><span>→</span></button>';
-  return head('Copiloto', 'Consultas privadas sobre tus cuentas, cartera, derivados y gastos.', btn(ico('plus') + 'Nuevo chat', 'data-act="ai-new-chat"', 'primary') + btn(ico('gear') + 'Configurar', 'data-go="ajustes"', 'ghost'))
+  const has = th.msgs.length > 0;
+  return head('Copiloto', 'Consultas privadas sobre tus cuentas, cartera, derivados y gastos.', (has ? btn(ico('plus') + 'Nuevo chat', 'data-act="ai-new-chat"', 'primary') : '') + btn(ico('gear') + 'Configurar', 'data-go="ajustes"', 'ghost'))
     + '<div class="ai-studio"><aside class="ai-sidebar">'
     + '<div class="ai-prov-line"><span class="dot ' + (state.settings.worker && state.settings.aiProvider !== 'local' ? 'ok' : '') + '"></span><span>' + esc(prov) + '</span></div>'
     + '<div class="label mt-8">Conversaciones</div>'
-    + state.aiChats.slice(0, 8).map(c => '<button type="button" class="ai-thread" data-chat-id="' + esc(c.id) + '" aria-current="' + (c.id === th.id) + '">' + esc(c.title || 'Chat') + '</button>').join('')
+    + state.aiChats.slice(0, 8).map(c => '<div class="ai-thread-row"><button type="button" class="ai-thread" data-chat-id="' + esc(c.id) + '" aria-current="' + (c.id === th.id) + '">' + esc(c.title || 'Chat') + '</button>' + (state.aiChats.length > 1 || c.msgs.length ? '<button type="button" class="ai-thread-del" data-act="ai-del-chat" data-id="' + esc(c.id) + '" aria-label="Borrar conversación" title="Borrar">×</button>' : '') + '</div>').join('')
     + '<div class="label">Análisis rápidos</div>'
     + presetBtn('brief', 'Posición hoy') + presetBtn('portfolio', 'Cartera y derivados') + presetBtn('spend', 'Análisis de gasto') + presetBtn('risk', 'Riesgos 30 días')
     + '</aside><section class="ai-chat-main">'
