@@ -80,10 +80,10 @@ function sideAccountsHTML() {
   return '<div class="nav-group-label side-acc-head"><span>Cuentas</span><button type="button" class="side-add-btn" data-act="connect-hub" title="Conectar cuenta" aria-label="Conectar cuenta">+</button></div>'
     + accs.map(([a, v]) => {
       const ik = instKey(a), cur = view === 'cuentas' && activeAccId === a.id;
-      return '<button type="button" class="side-acc" data-acc="' + a.id + '"' + (cur ? ' aria-current="true"' : '') + '>'
-        + '<i class="cat-dot sm k-' + a.kind + (ik ? ' inst-' + ik : '') + '"></i>'
+      return '<button type="button" class="side-acc" data-acc="' + esc(a.id) + '"' + (cur ? ' aria-current="true"' : '') + '>'
+        + '<i class="cat-dot sm k-' + esc(a.kind) + (ik ? ' inst-' + ik : '') + '"></i>'
         + '<span class="side-acc-name">' + esc(a.name) + '</span>'
-        + '<span class="side-acc-val" data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</span>'
+        + '<span class="side-acc-val" data-live-acc="' + esc(a.id) + '">' + money(v, { d: 0 }) + '</span>'
         + '</button>';
     }).join('');
 }
@@ -256,7 +256,7 @@ function editTx(id) {
   const t = state.tx.find(x => x.id === id); if (!t) return quickAdd();
   const mer = merchantOf(t.desc);
   modal(esc(mer), '<div class="big ' + (t.amount > 0 ? 'up' : '') + ' mb-10">' + money(t.amount, { sign: true }) + '</div><p class="muted m-0">' + fmtDate(t.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + esc(accName(t.acc)) + '</p><p class="faint mt-4 mb-12">' + esc(t.desc) + '</p>'
-    + '<div class="label mt-0">Categoría</div>' + catGridHTML(t.cat, 'data-pick') + '<input type="hidden" id="tx-cat" value="' + t.cat + '">'
+    + '<div class="label mt-0">Categoría</div>' + catGridHTML(t.cat, 'data-pick') + '<input type="hidden" id="tx-cat" value="' + esc(t.cat) + '">'
     + applyAllHTML(mer, sameMerchant(mer))
     + fIn('tx-note', 'Nota', t.note || '', 'text', 'placeholder="Opcional"', 'mt-12')
     + '<details class="mt-12"><summary>Editar importe, fecha o concepto</summary><div class="form mt-10">' + fIn('tx-amt', 'Importe (€)', t.amount, 'number', 'step="any"') + fIn('tx-date', 'Fecha', t.date.slice(0, 10), 'date') + fIn('tx-desc', 'Concepto', t.desc, 'text', '', 'wide') + '</div></details>'
@@ -315,7 +315,7 @@ function editDeriv(id) {
 function closeDerivModal(id) {
   const d = state.derivs.find(x => x.id === id); if (!d) return;
   const sym = d.markSym || baseSym(d.instr), live = d.quote === 'EUR' ? priceEUR(sym) : state.prices[sym]?.usd;
-  modal('Cerrar ' + esc(d.instr), '<div class="form">' + fIn('dvc-date', 'Fecha de cierre', today(), 'date') + fIn('dvc-exit', 'Precio de salida', live || d.mark || d.entry, 'number', 'step="any"') + fIn('dvc-fees', 'Comisiones / funding totales', d.fees || 0, 'number', 'step="any"', 'wide') + '</div><p class="note">Al cerrarlo pasa al historial fiscal del ejercicio correspondiente.</p><div class="row mt-16">' + btn('Confirmar cierre', 'data-act="dv-close-save" data-id="' + d.id + '"', 'primary') + '</div>');
+  modal('Cerrar ' + esc(d.instr), '<div class="form">' + fIn('dvc-date', 'Fecha de cierre', today(), 'date') + fIn('dvc-exit', 'Precio de salida', live || d.mark || d.entry, 'number', 'step="any"') + fIn('dvc-fees', 'Comisiones / funding totales', d.fees || 0, 'number', 'step="any"', 'wide') + '</div><p class="note">Al cerrarlo pasa al historial fiscal del ejercicio correspondiente.</p><div class="row mt-16">' + btn('Confirmar cierre', 'data-act="dv-close-save" data-id="' + esc(d.id) + '"', 'primary') + '</div>');
 }
 
 function editAcc(id) {

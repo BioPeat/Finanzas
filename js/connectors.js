@@ -116,7 +116,7 @@ async function syncExchangeHistory(ex) {
       const seen = new Set(state.ledger.map(lgKey));
       rows.forEach((p, i) => {
         const asset = normAsset(p.asset); ensureAsset(asset);
-        const l = { id: 'l_' + uid() + i, acc: a.id, t: p.t, asset, change: p.change, kind: p.kind || 'trade', ref: p.ref || '', note: p.note || '', src: 'api:' + ex };
+        const l = { id: 'l_' + uid() + i, acc: a.id, t: p.t, asset, change: p.change, kind: safeOpKind(p.kind || 'trade'), ref: p.ref || '', note: p.note || '', src: 'api:' + ex };
         const k = lgKey(l); if (seen.has(k)) { dup++; return; } seen.add(k); state.ledger.push(l); added++;
       });
     }, added + ' operaciones de ' + (EXCH[ex] || ex) + ' sincronizadas' + (dup ? ' · ' + dup + ' ya estaban' : ''));
@@ -264,13 +264,20 @@ async function startBankAuth(aspspName, country, maxValidSec = 0) {
   try {
     toast('Preparando autorización oficial con ' + aspspName + '…');
     const redirectUrl = location.origin + location.pathname.replace(/\/index\.html$/i, '/');
-    const st = 'eb_' + uid();
+    const st = 'eb_' + (typeof randKey === 'function' ? randKey(16) : uid());
     const pending = JSON.stringify({ state: st, aspspName, country, ts: Date.now() });
     try { localStorage.setItem('eb_pending', pending); } catch (e) { }
     try { sessionStorage.setItem('eb_pending', pending); } catch (e) { }
     const r = await api('/bank/auth', { method: 'POST', body: JSON.stringify({ aspspName, country, redirectUrl, state: st, maxValidSec: +maxValidSec || 0 }) });
-    if (r.url) location.href = r.url;
-    else throw new Error('No se recibió URL de autorización del banco.');
+    if (r.url) {
+      const rawUrl = String(r.url).trim();
+      let parsedUrl = null;
+      try { parsedUrl = new URL(rawUrl); } catch (e) { }
+      if (!/^https:\/\//i.test(rawUrl) || !parsedUrl || parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+        throw new Error('La URL de autorización bancaria no es válida (debe usar https://).');
+      }
+      location.href = parsedUrl.href;
+    } else throw new Error('No se recibió URL de autorización del banco.');
   } catch (e) { toast('Open Banking: ' + e.message); }
 }
 
@@ -297,17 +304,24 @@ async function handleBankCallback() {
   try { rawPending = localStorage.getItem('eb_pending') || sessionStorage.getItem('eb_pending') || ''; } catch (e) { }
   let meta = {};
   try {
-    const parsed = rawPending ? JSON.parse(rawPending) : {};
-    if (parsed && (!parsed.ts || Date.now() - parsed.ts < 30 * 60e3)) meta = parsed;
+    const parsed = rawPending ? safeJsonParse(rawPending) : {};
+    if (parsed && parsed.ts && Date.now() - parsed.ts <= 15 * 60e3) meta = parsed;
   } catch (e) { }
   if (errCode && (st?.startsWith('eb_') || meta.state)) {
     history.replaceState(null, '', location.pathname + location.hash);
-    try { localStorage.removeItem('eb_pending'); sessionStorage.removeItem('eb_pending'); } catch (e) { }
-    toast('Autorización cancelada o rechazada: ' + (errDesc || errCode));
+    if (!st || (meta.state && st === meta.state)) {
+      try { localStorage.removeItem('eb_pending'); sessionStorage.removeItem('eb_pending'); } catch (e) { }
+      toast('Autorización cancelada o rechazada: ' + (errDesc || errCode));
+    }
     return true;
   }
   if (!code || !st || !st.startsWith('eb_')) return false;
   history.replaceState(null, '', location.pathname + location.hash);
+  if (!meta.state || typeof meta.state !== 'string' || st !== meta.state) {
+    if (!meta.state) { try { localStorage.removeItem('eb_pending'); sessionStorage.removeItem('eb_pending'); } catch (e) { } }
+    toast('Open Banking: estado de autorización inválido o caducado. Inicia la conexión de nuevo.');
+    return true;
+  }
   try { localStorage.removeItem('eb_pending'); sessionStorage.removeItem('eb_pending'); } catch (e) { }
   try {
     toast('Completando conexión con ' + (meta.aspspName || 'tu banco') + '…');

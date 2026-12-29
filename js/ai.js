@@ -211,7 +211,7 @@ async function runAI(kind) {
 function parseJSONSafe(text) {
   const clean = String(text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
   const m = clean.match(/\{[\s\S]*\}/);
-  return JSON.parse(m ? m[0] : clean);
+  return safeJsonParse(m ? m[0] : clean);
 }
 
 async function aiCategorizeUnknowns() {

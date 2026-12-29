@@ -1,12 +1,23 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 37, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 38, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ESC_MAP[c]);
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_OPK = new Set(['trade', 'deposit', 'withdraw', 'fee', 'reward', 'move', 'deriv', 'other']);
+const safeOpKind = k => SAFE_OPK.has(k) ? k : 'other';
+const safeJsonParse = s => JSON.parse(s, (k, v) => UNSAFE_KEYS.has(k) ? undefined : v);
+function stripUnsafeKeys(v) {
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(stripUnsafeKeys);
+  const out = {};
+  for (const [k, val] of Object.entries(v)) if (!UNSAFE_KEYS.has(k)) out[k] = stripUnsafeKeys(val);
+  return out;
+}
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clone = o => JSON.parse(JSON.stringify(o));
 const sum = a => a.reduce((s, x) => s + (+x || 0), 0);
@@ -181,16 +192,18 @@ let view = 'resumen', undoStack = [], toastTimer = 0, ready = false;
 function load() {
   let raw = null; try { raw = localStorage.getItem(STORE); } catch (e) { }
   if (!raw) return defaults();
-  try { return migrate(JSON.parse(raw)); } catch (e) { console.error(e); return defaults(); }
+  try { return migrate(safeJsonParse(raw)); } catch (e) { console.error(e); return defaults(); }
 }
 function migrate(o) {
-  const d = defaults(), s = { ...d, ...o, settings: { ...d.settings, ...(o.settings || {}) } };
+  const clean = stripUnsafeKeys(o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+  const d = defaults(), s = { ...d, ...clean, settings: { ...d.settings, ...(clean.settings && typeof clean.settings === 'object' && !Array.isArray(clean.settings) ? clean.settings : {}) } };
   for (const k of [...LISTS, 'apiDerivs', 'apiOrders']) if (!Array.isArray(s[k])) s[k] = [];
   for (const k of ['assets', 'costs', 'prices', 'hist', 'snaps', 'ohlcv', 'apiBal', 'apiMargin', 'budgets', 'dismissed', 'watchlist', 'market', 'deleted', 'stamps']) if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {};
   if (s.strategy && (typeof s.strategy !== 'object' || Array.isArray(s.strategy))) s.strategy = null;
-  for (const r of s.rules) if (!r.id) r.id = 'r:' + r.match;
+  for (const r of s.rules) if (r && !r.id) r.id = 'r:' + r.match;
+  for (const l of s.ledger) if (l && !SAFE_OPK.has(l.kind)) l.kind = 'other';
   for (const t of s.tx) if (t && t.cat === 'otros' && /(?:AJUSTE|SALDO)\s+INICIAL|APERTURA\s+DE\s+CUENTA|REGULARIZACI[OÓ]N\s+INICIAL/i.test(String(t.desc || ''))) t.cat = 'interno';
-  if ((+o?.appRevision || 0) < 22 && typeof dedupeBankTransactions === 'function') {
+  if ((+clean?.appRevision || 0) < 22 && typeof dedupeBankTransactions === 'function') {
     const cleaned = dedupeBankTransactions(s, { markDeleted: true, onlyEb: true });
     if (cleaned > 0) s.dirty = (s.dirty || 0) + 1;
   }
@@ -249,7 +262,7 @@ async function restoreAutomaticBackup() {
   const { last } = backupInfo(); if (!last) return toast('Todavía no hay una copia automática.');
   if (!confirm('Se mezclará la última copia automática con tus datos actuales. ¿Continuar?')) return;
   try {
-    const o = JSON.parse(localStorage.getItem('caudal_backup_' + last) || await bkRun('readonly', s => s.get(last))), keep = {};
+    const o = safeJsonParse(localStorage.getItem('caudal_backup_' + last) || await bkRun('readonly', s => s.get(last))), keep = {};
     for (const k of LOCAL_ONLY) keep[k] = state.settings[k];
     state = migrate(mergeStates(state, migrate(o.data))); Object.assign(state.settings, keep);
     state.dirty = (state.dirty || 0) + 1; save(); render(); toast('Copia automática recuperada y mezclada.');
@@ -440,7 +453,7 @@ async function encrypt(obj) {
 async function decrypt(s) {
   const [iv, ct, mode] = s.split('.'); let pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub64(iv) }, await syncKey(), ub64(ct)));
   if (mode === 'z') pt = new Uint8Array(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  return JSON.parse(new TextDecoder().decode(pt));
+  return safeJsonParse(new TextDecoder().decode(pt));
 }
 // Patrimonio de un mismo día en dos dispositivos: gana el más reciente; a igualdad, el más completo y luego un orden fijo (los dos eligen el mismo)
 function snapWins(a, b) {
@@ -448,8 +461,9 @@ function snapWins(a, b) {
   return d ? d > 0 : JSON.stringify(a) > JSON.stringify(b);
 }
 function mergeStates(local, remote) {
+  remote = stripUnsafeKeys(remote && typeof remote === 'object' ? remote : {});
   const out = clone(local), st = (o, g, k) => (o.stamps && o.stamps[g] && o.stamps[g][k]) || 0;
-  out.deleted = { ...(remote.deleted || {}) }; for (const [k, v] of Object.entries(local.deleted || {})) out.deleted[k] = Math.max(v, out.deleted[k] || 0);
+  out.deleted = { ...(remote.deleted || {}) }; for (const [k, v] of Object.entries(local.deleted || {})) if (!UNSAFE_KEYS.has(k)) out.deleted[k] = Math.max(v, out.deleted[k] || 0);
   for (const k of LISTS) {
     const m = new Map(); for (const x of local[k] || []) m.set(x.id || JSON.stringify(x), x);
     for (const x of remote[k] || []) { const key = x.id || JSON.stringify(x), l = m.get(key); if (!l || (x._m || 0) > (l._m || 0)) m.set(key, x); }
@@ -460,17 +474,18 @@ function mergeStates(local, remote) {
     const lo = g === 'settings' ? local.settings : local[g] || {}, re = g === 'settings' ? remote.settings || {} : remote[g] || {}, dst = g === 'settings' ? out.settings : out[g];
     const keys = g === 'settings' ? SHARED : [...new Set([...Object.keys(lo), ...Object.keys(re), ...Object.keys((remote.stamps || {})[g] || {})])];
     for (const key of keys) {
+      if (UNSAFE_KEYS.has(key)) continue;
       const rs = st(remote, g, key), ls = st(local, g, key);
       if (rs > ls) { if (re[key] === undefined) delete dst[key]; else dst[key] = clone(re[key]); (out.stamps[g] = out.stamps[g] || {})[key] = rs; }
       else if (!ls && !rs && dst[key] === undefined && re[key] !== undefined) dst[key] = clone(re[key]);
     }
   }
-  for (const [k, v] of Object.entries(remote.prices || {})) if (!out.prices[k] || (v.ts || 0) > (out.prices[k].ts || 0)) out.prices[k] = v;
+  for (const [k, v] of Object.entries(remote.prices || {})) if (!UNSAFE_KEYS.has(k) && (!out.prices[k] || (v.ts || 0) > (out.prices[k].ts || 0))) out.prices[k] = v;
   out.hist = { ...(remote.hist || {}), ...out.hist };
-  for (const [d, v] of Object.entries(remote.snaps || {})) if (!out.snaps[d] || snapWins(v, out.snaps[d])) out.snaps[d] = v;
+  for (const [d, v] of Object.entries(remote.snaps || {})) if (!UNSAFE_KEYS.has(d) && (!out.snaps[d] || snapWins(v, out.snaps[d]))) out.snaps[d] = v;
   out.ohlcv = { ...(remote.ohlcv || {}), ...out.ohlcv };
-  for (const [k, v] of Object.entries(remote.apiBal || {})) if (!out.apiBal[k] || (v.ts || 0) > (out.apiBal[k].ts || 0)) out.apiBal[k] = v;
-  for (const [k, v] of Object.entries(remote.apiMargin || {})) if (!out.apiMargin[k] || (v.ts || 0) > (out.apiMargin[k].ts || 0)) out.apiMargin[k] = v;
+  for (const [k, v] of Object.entries(remote.apiBal || {})) if (!UNSAFE_KEYS.has(k) && (!out.apiBal[k] || (v.ts || 0) > (out.apiBal[k].ts || 0))) out.apiBal[k] = v;
+  for (const [k, v] of Object.entries(remote.apiMargin || {})) if (!UNSAFE_KEYS.has(k) && (!out.apiMargin[k] || (v.ts || 0) > (out.apiMargin[k].ts || 0))) out.apiMargin[k] = v;
   if (remote.strategy && (!out.strategy || (remote.strategy._m || 0) > (out.strategy._m || 0))) out.strategy = clone(remote.strategy);
   if ((remote.apiTs || 0) > (local.apiTs || 0)) { out.apiDerivs = remote.apiDerivs || []; out.apiOrders = remote.apiOrders || []; out.apiTs = remote.apiTs; }
   out.updated = Math.max(local.updated || 0, remote.updated || 0);
@@ -553,46 +568,105 @@ function pairLink() {
   if (Array.isArray(state.settings.workerMirrors) && state.settings.workerMirrors.length) p.m = state.settings.workerMirrors;
   return location.origin + location.pathname + '#pair=' + b64u(new TextEncoder().encode(JSON.stringify(p)));
 }
+function isPrivateHost(h) {
+  const host = String(h || '').toLowerCase().replace(/\.$/, '');
+  if (!host || host.includes(':') || host.startsWith('[')) return true;
+  if (host === 'localhost' || /\.(localhost|local|internal|home|lan|arpa)$/.test(host)) return true;
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return !host.includes('.');
+}
 function isSafeWorkerUrl(u) {
   const s = String(u || '').trim();
   if (!s) return false;
   try {
     const p = new URL(s);
-    if (p.protocol === 'https:') return true;
-    return p.protocol === 'http:' && (p.hostname === '127.0.0.1' || p.hostname === 'localhost');
+    if (p.username || p.password) return false;
+    if (p.protocol === 'https:') return !isPrivateHost(p.hostname);
+    const localApp = typeof location === 'object' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+    return localApp && p.protocol === 'http:' && (p.hostname === '127.0.0.1' || p.hostname === 'localhost');
   } catch { return false; }
+}
+function hostOf(u) { try { return new URL(u).host.toLowerCase(); } catch { return ''; } }
+function applyPairData(cfg, hasLocal) {
+  Object.assign(state.settings, {
+    worker: cfg.w,
+    workerFallback: cfg.f,
+    workerMirrors: cfg.mirrors,
+    token: cfg.token,
+    sync: cfg.sync,
+    lastSync: 0, lastRemote: 0, lastPush: 0,
+    pushed: hasLocal ? -1 : (state.dirty || 0),
+    syncRetries: 0
+  });
+  if (typeof resetWorkerRoute === 'function') resetWorkerRoute();
+  state.syncError = '';
+  persistState(true);
+  setTimeout(async () => {
+    await syncNow(true);
+    if (ready) render();
+    if (syncState === 'ok') toast('Dispositivo vinculado: tus datos ya están aquí');
+    syncBalances();
+  }, 50);
+}
+function confirmPairDialog(cfg, hasLocal, hostChanged) {
+  const hosts = [...new Set([cfg.w, cfg.f, ...cfg.mirrors].map(hostOf).filter(Boolean))];
+  const destText = hosts.join(', ');
+  const openDlg = () => {
+    if (typeof modal === 'function' && $('modal')) {
+      modal('Confirmar vinculación',
+        '<div class="callout warn mb-12">Este enlace quiere conectar tu app con <b>' + esc(destText) + '</b>'
+        + (hostChanged ? ' (servidor nuevo o distinto al actual)' : '')
+        + '.</div>'
+        + '<p class="muted">' + (hasLocal
+          ? 'Este dispositivo ya tiene datos guardados. Si aceptas, se sustituirá la configuración de sincronización y tus datos locales se subirán cifrados a ese servidor.'
+          : 'Este dispositivo ya tenía una sincronización configurada. Si aceptas, se sustituirá por la del enlace.') + '</p>'
+        + '<div class="row mt-16">' + btn('Cancelar', 'id="pair-cancel"') + btn('Confirmar vinculación', 'id="pair-confirm"', 'danger') + '</div>');
+      $('pair-cancel').onclick = () => { $('modal').close(); toast('Vinculación cancelada.'); };
+      $('pair-confirm').onclick = () => { $('modal').close(); applyPairData(cfg, hasLocal); };
+    } else if (confirm('¿Vincular Finanzas con ' + destText + '? Se sustituirá la configuración de sincronización' + (hasLocal ? ' y se subirán tus datos locales a ese servidor.' : '.'))) {
+      applyPairData(cfg, hasLocal);
+    } else {
+      toast('Vinculación cancelada.');
+    }
+  };
+  if (ready) openDlg(); else setTimeout(openDlg, 80);
 }
 function readPair() {
   const m = location.hash.match(/#pair=([\w-]+)/); if (!m) return false;
   history.replaceState(null, '', location.pathname + location.search);
   try {
-    const o = JSON.parse(new TextDecoder().decode(ub64(m[1])));
-    const w = isSafeWorkerUrl(o.w) ? o.w.replace(/\/$/, '') : '';
-    const f = isSafeWorkerUrl(o.f) ? o.f.replace(/\/$/, '') : '';
-    const mirrors = Array.isArray(o.m) ? o.m.filter(isSafeWorkerUrl).map(u => u.replace(/\/$/, '')) : [];
-    if (!o.s || (!w && !f)) throw 0;
-    const hasLocal = !!(state.accounts.length || state.tx.length || state.ledger.length || (state.dirty || 0) > 0);
-    Object.assign(state.settings, {
-      worker: w,
-      workerFallback: f,
-      workerMirrors: mirrors,
-      token: o.t || '',
-      sync: o.s,
-      lastSync: 0, lastRemote: 0, lastPush: 0,
-      pushed: hasLocal ? -1 : (state.dirty || 0),
-      syncRetries: 0
-    });
-    if (typeof resetWorkerRoute === 'function') resetWorkerRoute();
-    state.syncError = '';
-    persistState(true);
-    setTimeout(async () => {
-      await syncNow(true);
-      if (ready) render();
-      if (syncState === 'ok') toast('Dispositivo vinculado: tus datos ya están aquí');
-      syncBalances();
-    }, 50);
+    const o = safeJsonParse(new TextDecoder().decode(ub64(m[1])));
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw 0;
+    if ((o.w && !isSafeWorkerUrl(o.w)) || (o.f && !isSafeWorkerUrl(o.f))) throw 0;
+    if (Array.isArray(o.m) && o.m.some(u => !isSafeWorkerUrl(u))) throw 0;
+    const w = o.w ? String(o.w).trim().replace(/\/+$/, '') : '';
+    const f = o.f ? String(o.f).trim().replace(/\/+$/, '') : '';
+    const mirrors = Array.isArray(o.m) ? o.m.map(u => String(u).trim().replace(/\/+$/, '')) : [];
+    const sync = typeof o.s === 'string' ? o.s.trim() : '';
+    const token = typeof o.t === 'string' ? o.t : '';
+    if (!sync || (!w && !f)) throw 0;
+    const hasLocal = !!(state.accounts.length || state.tx.length || state.ledger.length || (state.derivs && state.derivs.length) || (state.goals && state.goals.length) || (state.dirty || 0) > 0);
+    const curHosts = new Set([state.settings.worker, state.settings.workerFallback, ...(Array.isArray(state.settings.workerMirrors) ? state.settings.workerMirrors : [])].map(hostOf).filter(Boolean));
+    const newHosts = [w, f, ...mirrors].map(hostOf).filter(Boolean);
+    const hasPriorSync = !!(state.settings.sync || curHosts.size);
+    const hostChanged = hasPriorSync && newHosts.some(h => !curHosts.has(h));
+    const cfg = { w, f, mirrors, token, sync };
+    if (hasLocal || hasPriorSync || hostChanged) {
+      confirmPairDialog(cfg, hasLocal, hostChanged);
+      return false;
+    }
+    applyPairData(cfg, false);
     return true;
-  } catch (e) { setTimeout(() => toast('El enlace de vinculación no es válido.'), 50); return false; }
+  } catch (e) { setTimeout(() => toast('El enlace de vinculación no es válido o usa una URL no segura.'), 50); return false; }
 }
 
 const accById = id => (typeof txMemo === 'function' ? txMemo('accMap', () => new Map(state.accounts.map(a => [a.id, a]))).get(id) : state.accounts.find(a => a.id === id));

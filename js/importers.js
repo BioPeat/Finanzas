@@ -283,7 +283,7 @@ function parseQIF(text) {
 }
 
 async function readFile(file) {
-  if (/\.json$/i.test(file.name)) return { json: JSON.parse(await file.text()) };
+  if (/\.json$/i.test(file.name)) return { json: safeJsonParse(await file.text()) };
   if (/\.xlsx$/i.test(file.name)) return { rows: await readXlsx(await file.arrayBuffer()) };
   if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
     const buf = await file.arrayBuffer(), bytes = new Uint8Array(buf);
@@ -398,6 +398,7 @@ function openPositionsImport(rows, head, fname, map) {
 }
 
 function importBackup(o) {
+  o = stripUnsafeKeys(o);
   if (!o || !Array.isArray(o.accounts)) throw Error('No es una copia de Finanzas.');
   modal('Restaurar copia', '<p>La copia tiene ' + o.accounts.length + ' cuentas, ' + (o.tx || []).length + ' movimientos y ' + (o.ledger || []).length + ' operaciones. Sustituye lo que hay ahora (puedes deshacer).</p><button class="btn primary" type="button" id="bk-ok">Restaurar</button>');
   $('bk-ok').onclick = () => { const keep = clone(state.settings); change(() => { state = migrate(o); state.settings = { ...state.settings, worker: keep.worker, token: keep.token, sync: keep.sync }; }, 'Copia restaurada'); $('modal').close(); };
@@ -440,7 +441,7 @@ function openAIImportModal(opts = {}) {
             rows.forEach((r, i) => {
               const asset = normAsset(r.asset), ch = +r.change; if (!asset || !isFinite(ch) || !ch) return;
               ensureAsset(asset);
-              const l = { id: 'l_' + uid() + i, acc: acc.id, t: toDate(r.t) || today() + ' 12:00:00', asset, change: ch, kind: r.kind || 'trade', ref: 'ia|' + i, src: 'gemini-ia', note: r.note || 'Importado IA' };
+              const l = { id: 'l_' + uid() + i, acc: acc.id, t: toDate(r.t) || today() + ' 12:00:00', asset, change: ch, kind: safeOpKind(r.kind || 'trade'), ref: 'ia|' + i, src: 'gemini-ia', note: r.note || 'Importado IA' };
               const k = lgKey(l); if (!seen.has(k)) { seen.add(k); state.ledger.push(l); added++; }
             });
           }

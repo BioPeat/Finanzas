@@ -134,7 +134,7 @@ function txItem(t) {
   const rawC = catById(t.cat), c = isInternal(t) && t.cat === 'otros' ? catById('interno') : (t.amount > 0 && rawC.kind === 'expense' ? catById('ingresos') : rawC);
   const incoming = t.amount > 0, mer = merchantOf(t.desc);
   const multiBank = txMemo('multiBank', () => state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1);
-  return '<button class="item" type="button" data-tx="' + t.id + '">'
+  return '<button class="item" type="button" data-tx="' + esc(t.id) + '">'
     + catAvatar(c)
     + '<span class="item-main"><b>' + esc(fmtMerchant(mer)) + '</b><small>' + esc(c.name) + (multiBank ? ' · ' + esc(accName(t.acc)) : '') + '</small></span>'
     + '<span class="item-amt"><span class="amt ' + (incoming ? 'up' : '') + '">' + money(t.amount, { sign: true }) + '</span>'
@@ -151,7 +151,7 @@ function catRow(k, v, max, total, attrs) {
 function goalRow(g) {
   const saved = goalSaved(g), pc = g.target ? Math.min(100, saved / g.target * 100) : 0, left = Math.max(0, g.target - saved);
   const months = g.date ? Math.max(1, Math.round((Date.parse(g.date) - Date.now()) / (30.4 * 864e5))) : null;
-  return '<div class="goal" data-goal="' + g.id + '"><span class="ring" style="--p:' + pc.toFixed(0) + '" data-l="' + nf(pc, 0, 0) + '%"></span><div class="goal-body"><b>' + esc(g.name) + '</b><div class="faint goal-sub">' + money(saved, { d: 0 }) + ' de ' + money(g.target, { d: 0 }) + (left > 0 && months ? ' · ' + money(left / months, { d: 0 }) + '/mes hasta ' + fmtDate(g.date, { month: 'short', year: 'numeric' }) : left <= 0 ? ' · conseguido' : '') + '</div></div></div>';
+  return '<div class="goal" data-goal="' + esc(g.id) + '"><span class="ring" style="--p:' + pc.toFixed(0) + '" data-l="' + nf(pc, 0, 0) + '%"></span><div class="goal-body"><b>' + esc(g.name) + '</b><div class="faint goal-sub">' + money(saved, { d: 0 }) + ' de ' + money(g.target, { d: 0 }) + (left > 0 && months ? ' · ' + money(left / months, { d: 0 }) + '/mes hasta ' + fmtDate(g.date, { month: 'short', year: 'numeric' }) : left <= 0 ? ' · conseguido' : '') + '</div></div></div>';
 }
 function holdingRow(x) {
   const isDebt = x.qty < 0;
@@ -179,15 +179,15 @@ function accMeta(a, rows) {
 }
 function accCard(a, rows) {
   const { v, ik, tagHTML, sub } = accMeta(a, rows);
-  return '<button type="button" class="acard k-' + a.kind + (ik ? ' inst-' + ik : '') + '" data-acc="' + a.id + '">'
+  return '<button type="button" class="acard k-' + esc(a.kind) + (ik ? ' inst-' + ik : '') + '" data-acc="' + esc(a.id) + '">'
     + '<span class="top"><span class="acc-title">' + accAvatar(a, 'sm') + '<span>' + esc(a.name) + '</span></span>' + tagHTML + '</span>'
-    + '<span class="acc-bottom"><span class="val" data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</span><span class="sub">' + esc(sub) + '</span></span></button>';
+    + '<span class="acc-bottom"><span class="val" data-live-acc="' + esc(a.id) + '">' + money(v, { d: 0 }) + '</span><span class="sub">' + esc(sub) + '</span></span></button>';
 }
 function accRow(a, rows) {
   const { v, tagHTML, sub } = accMeta(a, rows);
-  return '<button type="button" class="acc-row" data-acc="' + a.id + '">' + accAvatar(a)
+  return '<button type="button" class="acc-row" data-acc="' + esc(a.id) + '">' + accAvatar(a)
     + '<span class="acc-row-main"><b>' + esc(a.name) + '</b><small>' + esc(sub) + '</small></span>'
-    + '<span class="acc-row-r"><strong data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</strong>' + tagHTML + '</span></button>';
+    + '<span class="acc-row-r"><strong data-live-acc="' + esc(a.id) + '">' + money(v, { d: 0 }) + '</strong>' + tagHTML + '</span></button>';
 }
 function derivCardHTML(d) {
   const col = d.riskLevel === 'danger' ? 'var(--down)' : d.riskLevel === 'warn' ? 'var(--warn)' : 'var(--up)';
@@ -223,7 +223,7 @@ const OPK = { trade: 'Compra/venta', deposit: 'Depósito', withdraw: 'Retirada',
 function opsTable(ops, hideAcc = false) {
   if (!ops.length) return compactEmpty('Sin operaciones registradas', 'Importa el historial de KuCoin/Kraken o añade una operación.', btn('Añadir operación', 'data-act="add-op"', 'small'));
   const ths = [['Fecha'], ['Tipo'], ['Activo'], ['Cambio', 'r'], ...(hideAcc ? [] : [['Cuenta', 'hide-m']]), ['Detalle', 'hide-m']];
-  return tblHTML(ths, ops.slice(0, 250).map(l => '<tr data-open data-op="' + l.id + '"><td class="num">' + l.t.slice(0, 16) + '</td><td>' + (OPK[l.kind] || l.kind) + '</td><td><b>' + esc(l.asset) + '</b></td><td class="r ' + cls(l.change) + '">' + (l.change > 0 ? '+' : '') + nf(l.change, 8, 0) + (l.asset === 'EUR' ? ' €' : '') + '</td>' + (hideAcc ? '' : '<td class="hide-m">' + esc(accName(l.acc)) + '</td>') + '<td class="hide-m faint">' + esc(l.note || '') + '</td></tr>').join(''));
+  return tblHTML(ths, ops.slice(0, 250).map(l => '<tr data-open data-op="' + esc(l.id) + '"><td class="num">' + esc(String(l.t || '').slice(0, 16)) + '</td><td>' + esc(OPK[l.kind] || l.kind) + '</td><td><b>' + esc(l.asset) + '</b></td><td class="r ' + cls(l.change) + '">' + (l.change > 0 ? '+' : '') + nf(l.change, 8, 0) + (l.asset === 'EUR' ? ' €' : '') + '</td>' + (hideAcc ? '' : '<td class="hide-m">' + esc(accName(l.acc)) + '</td>') + '<td class="hide-m faint">' + esc(l.note || '') + '</td></tr>').join(''));
 }
 function invDonut(list) {
   const pos = list.filter(x => x.eur > 0), top = pos.slice(0, 6).map(x => [x.asset, x.eur, assetColor(x.asset), x.asset]);
@@ -236,7 +236,7 @@ function workerInfoHTML(i) {
   const viaBackup = typeof activeWorkerBase === 'string' && activeWorkerBase && typeof normBase === 'function' && normBase(state.settings.worker) && activeWorkerBase !== normBase(state.settings.worker);
   return callout('Worker conectado' + (i.version ? ' · <b>' + esc(i.version) + '</b>' : '') + (viaBackup ? ' · ' + tag('conectado vía respaldo') : '') + (i.kv ? ' · copia cifrada lista' : ' · <b>falta enlazar el KV «CAUDAL»</b>')
     + (i.openBanking ? ' · Open Banking PSD2 activo' : '')
-    + '<br>' + (ex.length ? 'Exchanges: ' + ex.map(([k, v]) => (EXCH[k] || k) + (v ? ' ✓' : ' (sin claves)')).join(' · ') : ''), 'ok');
+    + '<br>' + (ex.length ? 'Exchanges: ' + ex.map(([k, v]) => esc(EXCH[k] || k) + (v ? ' ✓' : ' (sin claves)')).join(' · ') : ''), 'ok');
 }
 function onboarding() {
   const has = x => x ? ' class="done"' : '';

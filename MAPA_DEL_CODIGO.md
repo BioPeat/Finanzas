@@ -5,63 +5,68 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 
 ## js/state.js
 ### Estado, almacenamiento local, sincronización cifrada y utilidades · línea 1
-- `localDate(d)` · js/state.js:15
-- `addDays(s, n)` · js/state.js:16
-- `monthAdd(m, n)` · js/state.js:18
-- `fmtDate(s, o)` · js/state.js:23
-- `nf(n, d = 2, min = d)` · js/state.js:41
-- `money(eur, opts = {})` · js/state.js:47
-- `moneyBig(eur)` · js/state.js:56
-- `toNum(v)` · js/state.js:63
-- `toDate(v, dmy = true)` · js/state.js:73
-- `download(name, text, type = 'application/json')` · js/state.js:86
-- `copyText(t, msg = 'Copiado')` · js/state.js:90
-- `defaults()` · js/state.js:158
-- `load()` · js/state.js:181
-- `migrate(o)` · js/state.js:186
-- `bkRun(mode, fn)` · js/state.js:205
-- `bkInit()` · js/state.js:217
-- `autoBackup(force = false)` · js/state.js:231
-- `backupInfo()` · js/state.js:246
-- `restoreAutomaticBackup()` · js/state.js:247
-- `persistState(silent = false)` · js/state.js:258
-- `scheduleAutoBackup()` · js/state.js:278
-- `touchState(light = false)` · js/state.js:288
-- `clearPendingSave()` · js/state.js:295
-- `flushSave()` · js/state.js:299
-- `queueSave(ms, quiet = false)` · js/state.js:301
-- `save(sync = true, light = false)` · js/state.js:310
-- `saveDeferred(sync = false, light = true, ms = 180)` · js/state.js:312
-- `saveQuiet()` · js/state.js:314
-- `stateCoreJson()` · js/state.js:318
-- `snapObj(x)` · js/state.js:322
-- `sameObj(a, b, skipM = false)` · js/state.js:328
-- `coreSnapshot()` · js/state.js:347
-- `restoreSnapshot(s, caches)` · js/state.js:364
-- `markStamp(grp, key)` · js/state.js:370
-- `touchSetting(key)` · js/state.js:372
-- `stampChanges(before, snap)` · js/state.js:373
-- `change(fn, msg)` · js/state.js:403
-- `undo()` · js/state.js:413
-- `toast(text, canUndo = false)` · js/state.js:422
-### Sincronización cifrada entre dispositivos · línea 427
-- `b64u(b)` · js/state.js:428
-- `syncKey()` · js/state.js:430
-- `syncId()` · js/state.js:431
-- `syncPayload()` · js/state.js:433
-- `encrypt(obj)` · js/state.js:434
-- `decrypt(s)` · js/state.js:440
-- `snapWins(a, b)` · js/state.js:446
-- `mergeStates(local, remote)` · js/state.js:450
-- `scheduleSync(ms = 1500)` · js/state.js:481
-- `syncNow(manual = false)` · js/state.js:482
-- `ago(t)` · js/state.js:542
-- `paintSync()` · js/state.js:543
-- `pairLink()` · js/state.js:550
-- `isSafeWorkerUrl(u)` · js/state.js:556
-- `readPair()` · js/state.js:565
-- `instKey(a)` · js/state.js:600
-- `assetColor(sym)` · js/state.js:610
+- `stripUnsafeKeys(v)` · js/state.js:14
+- `localDate(d)` · js/state.js:26
+- `addDays(s, n)` · js/state.js:27
+- `monthAdd(m, n)` · js/state.js:29
+- `fmtDate(s, o)` · js/state.js:34
+- `nf(n, d = 2, min = d)` · js/state.js:52
+- `money(eur, opts = {})` · js/state.js:58
+- `moneyBig(eur)` · js/state.js:67
+- `toNum(v)` · js/state.js:74
+- `toDate(v, dmy = true)` · js/state.js:84
+- `download(name, text, type = 'application/json')` · js/state.js:97
+- `copyText(t, msg = 'Copiado')` · js/state.js:101
+- `defaults()` · js/state.js:169
+- `load()` · js/state.js:192
+- `migrate(o)` · js/state.js:197
+- `bkRun(mode, fn)` · js/state.js:218
+- `bkInit()` · js/state.js:230
+- `autoBackup(force = false)` · js/state.js:244
+- `backupInfo()` · js/state.js:259
+- `restoreAutomaticBackup()` · js/state.js:260
+- `persistState(silent = false)` · js/state.js:271
+- `scheduleAutoBackup()` · js/state.js:291
+- `touchState(light = false)` · js/state.js:301
+- `clearPendingSave()` · js/state.js:308
+- `flushSave()` · js/state.js:312
+- `queueSave(ms, quiet = false)` · js/state.js:314
+- `save(sync = true, light = false)` · js/state.js:323
+- `saveDeferred(sync = false, light = true, ms = 180)` · js/state.js:325
+- `saveQuiet()` · js/state.js:327
+- `stateCoreJson()` · js/state.js:331
+- `snapObj(x)` · js/state.js:335
+- `sameObj(a, b, skipM = false)` · js/state.js:341
+- `coreSnapshot()` · js/state.js:360
+- `restoreSnapshot(s, caches)` · js/state.js:377
+- `markStamp(grp, key)` · js/state.js:383
+- `touchSetting(key)` · js/state.js:385
+- `stampChanges(before, snap)` · js/state.js:386
+- `change(fn, msg)` · js/state.js:416
+- `undo()` · js/state.js:426
+- `toast(text, canUndo = false)` · js/state.js:435
+### Sincronización cifrada entre dispositivos · línea 440
+- `b64u(b)` · js/state.js:441
+- `syncKey()` · js/state.js:443
+- `syncId()` · js/state.js:444
+- `syncPayload()` · js/state.js:446
+- `encrypt(obj)` · js/state.js:447
+- `decrypt(s)` · js/state.js:453
+- `snapWins(a, b)` · js/state.js:459
+- `mergeStates(local, remote)` · js/state.js:463
+- `scheduleSync(ms = 1500)` · js/state.js:496
+- `syncNow(manual = false)` · js/state.js:497
+- `ago(t)` · js/state.js:557
+- `paintSync()` · js/state.js:558
+- `pairLink()` · js/state.js:565
+- `isPrivateHost(h)` · js/state.js:571
+- `isSafeWorkerUrl(u)` · js/state.js:587
+- `hostOf(u)` · js/state.js:598
+- `applyPairData(cfg, hasLocal)` · js/state.js:599
+- `confirmPairDialog(cfg, hasLocal, hostChanged)` · js/state.js:620
+- `readPair()` · js/state.js:643
+- `instKey(a)` · js/state.js:674
+- `assetColor(sym)` · js/state.js:684
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
@@ -177,7 +182,7 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `openMapper(rows, fname, rawText = '')` · js/importers.js:352
 - `openPositionsImport(rows, head, fname, map)` · js/importers.js:376
 - `importBackup(o)` · js/importers.js:400
-- `openAIImportModal(opts = {})` · js/importers.js:406
+- `openAIImportModal(opts = {})` · js/importers.js:407
 
 ## js/live.js
 ### Datos en directo (WebSocket, precios, velas OHLCV, técnico, radar y TradingView) · línea 1
@@ -220,22 +225,22 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `reconcileEnableBankingAccounts()` · js/connectors.js:196
 - `openBankConnectModal(initialFilter = '')` · js/connectors.js:231
 - `startBankAuth(aspspName, country, maxValidSec = 0)` · js/connectors.js:263
-- `quickAuthorizeSantander()` · js/connectors.js:277
-- `handleBankCallback()` · js/connectors.js:293
-- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:350
-- `saveVaultCredentials(group, opts = {})` · js/connectors.js:490
-- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:553
-- `openCloudBackups()` · js/connectors.js:669
-- `restoreCloudBackup(ts)` · js/connectors.js:684
-### Vincular otro dispositivo (enlace, compartir o QR) · línea 705
-- `qrMatrix(text)` · js/connectors.js:706
-- `qrSVG(text)` · js/connectors.js:753
-- `pairDevice(how)` · js/connectors.js:757
-### Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) · línea 772
-- `pushPlan()` · js/connectors.js:774
-- `uploadPushPlan(sub = null)` · js/connectors.js:784
-- `schedulePushPlan()` · js/connectors.js:793
-- `setPush(on)` · js/connectors.js:797
+- `quickAuthorizeSantander()` · js/connectors.js:284
+- `handleBankCallback()` · js/connectors.js:300
+- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:364
+- `saveVaultCredentials(group, opts = {})` · js/connectors.js:504
+- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:567
+- `openCloudBackups()` · js/connectors.js:683
+- `restoreCloudBackup(ts)` · js/connectors.js:698
+### Vincular otro dispositivo (enlace, compartir o QR) · línea 719
+- `qrMatrix(text)` · js/connectors.js:720
+- `qrSVG(text)` · js/connectors.js:767
+- `pairDevice(how)` · js/connectors.js:771
+### Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) · línea 786
+- `pushPlan()` · js/connectors.js:788
+- `uploadPushPlan(sub = null)` · js/connectors.js:798
+- `schedulePushPlan()` · js/connectors.js:807
+- `setPush(on)` · js/connectors.js:811
 
 ## js/strategy.js
 ### Plan Interactivo Multi-Exchange (OKX Spot Margin + Kraken + Derivados) · línea 1
