@@ -320,14 +320,13 @@ function openImport(rows, det, fname, map) {
   if (!parsed.length) { toast('No hay movimientos en ' + fname); return; }
   const kinds = type === 'bank' ? ['bank'] : ['exchange', 'broker', 'wallet'];
   const guess = state.accounts.find(a => (meta.iban && a.iban === meta.iban) || (det.fmt && a.fmt === det.fmt && kinds.includes(a.kind)));
-  const opts = state.accounts.filter(a => kinds.includes(a.kind)).map(a => '<option value="' + a.id + '"' + (guess?.id === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('');
   const dates = parsed.map(p => (p.date || p.t)).sort();
   const defName = meta.inst ? meta.inst + (meta.iban ? ' ·' + meta.iban.slice(-4) : '') : det.fmt ? F.name.split(' ')[0] : fname.replace(/\.\w+$/, '');
   modal('Importar ' + esc(fname), '<p>Formato detectado: <b>' + esc(F.name) + '</b> · ' + parsed.length + ' movimientos del ' + fmtDate(dates[0], { day: 'numeric', month: 'short', year: 'numeric' }) + ' al ' + fmtDate(dates.at(-1), { day: 'numeric', month: 'short', year: 'numeric' }) + '.</p>'
-    + '<div class="form"><label class="f wide">Cuenta<select id="imp-acc">' + opts + '<option value="__new"' + (guess ? '' : ' selected') + '>+ Nueva cuenta</option></select></label>'
+    + '<div class="form">' + fSel('imp-acc', 'Cuenta', [...state.accounts.filter(a => kinds.includes(a.kind)).map(a => [a.id, a.name]), ['__new', '+ Nueva cuenta']], guess ? guess.id : '__new', 'wide')
     + '<label class="f wide" id="imp-new-w"' + (guess ? ' hidden' : '') + '>Nombre de la cuenta nueva<input type="text" id="imp-name" value="' + esc(defName) + '"></label></div>'
-    + (guess?.ebUid ? '<div class="callout info" style="margin-top:8px">Esta cuenta está conectada a Enable Banking (PSD2): al sincronizar se priorizarán sus datos en vivo.</div>' : '')
-    + '<p class="note">Los movimientos repetidos se ignoran automáticamente, así que puedes reimportar periodos que se solapen sin duplicar nada.</p><div class="row" style="margin-top:12px"><button class="btn primary" type="button" id="imp-ok">Importar</button></div>');
+    + (guess?.ebUid ? '<div class="callout info mt-8">Esta cuenta está conectada a Enable Banking (PSD2): al sincronizar se priorizarán sus datos en vivo.</div>' : '')
+    + '<p class="note">Los movimientos repetidos se ignoran automáticamente, así que puedes reimportar periodos que se solapen sin duplicar nada.</p><div class="row mt-12">' + btn('Importar', 'id="imp-ok"', 'primary') + '</div>');
   $('imp-acc').onchange = () => $('imp-new-w').hidden = $('imp-acc').value !== '__new';
   $('imp-ok').onclick = () => {
     let added = 0, dup = 0;
@@ -352,20 +351,16 @@ function openImport(rows, det, fname, map) {
 
 function openMapper(rows, fname, rawText = '') {
   let head = 0; for (let i = 0; i < Math.min(rows.length, 30); i++) if (rows[i].filter(c => String(c).trim()).length >= 3) { head = i; break; }
-  const hs = rows[head], opt = sel => '<option value="-1">—</option>' + hs.map((h, i) => '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || ('Columna ' + (i + 1))) + '</option>').join('');
-  const g = (...n) => col(hs.map(H), ...n);
+  const hs = rows[head], g = (...n) => col(hs.map(H), ...n);
+  const opts = [[-1, '—'], ...hs.map((h, i) => [i, h || ('Columna ' + (i + 1))])];
+  const mSel = (id, lbl, sel, k = '') => '<label class="f"' + (k ? ' data-k="' + k + '"' + (k === 'ledger' ? ' hidden' : '') : '') + '>' + lbl + '<select id="' + id + '">' + opts.map(([v, n]) => '<option value="' + v + '"' + (v === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>';
   modal('Elegir columnas · ' + esc(fname), '<p>No reconozco automáticamente este archivo. Mapea sus columnas una vez o usa Gemini IA para extraerlo.</p>'
-    + '<div class="form"><label class="f wide">Contenido<select id="mp-type"><option value="bank">Movimientos de banco o tarjeta</option><option value="ledger">Operaciones de inversión o cripto</option><option value="positions">Posiciones actuales (snapshot de cartera)</option></select></label>'
-    + '<label class="f">Fecha<select id="mp-t">' + opt(g('fecha', 'date', 'time')) + '</select></label>'
-    + '<label class="f" data-k="bank">Concepto<select id="mp-d">' + opt(g('concepto', 'descripcion', 'description')) + '</select></label>'
-    + '<label class="f">Importe o cantidad<select id="mp-a">' + opt(g('importe', 'amount', 'cantidad', 'change')) + '</select></label>'
-    + '<label class="f" data-k="bank">Débito/cargo (opcional)<select id="mp-debit">' + opt(g('debit', 'cargo', 'debe', 'withdrawal')) + '</select></label>'
-    + '<label class="f" data-k="bank">Crédito/abono (opcional)<select id="mp-credit">' + opt(g('credit', 'abono', 'haber', 'deposit')) + '</select></label>'
-    + '<label class="f" data-k="bank">Saldo (opcional)<select id="mp-b">' + opt(g('saldo', 'balance')) + '</select></label>'
-    + '<label class="f" data-k="ledger" hidden>Activo<select id="mp-asset">' + opt(g('currency', 'coin', 'asset', 'activo')) + '</select></label>'
-    + '<label class="f" data-k="ledger" hidden>Tipo de operación (opcional)<select id="mp-op">' + opt(g('type', 'operation', 'tipo')) + '</select></label></div>'
-    + '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="mp-ok">Continuar</button>'
-    + '<button class="btn ai" type="button" id="mp-ai">' + ico('brain') + 'Extraer con Gemini IA</button></div>');
+    + '<div class="form">' + fSel('mp-type', 'Contenido', [['bank', 'Movimientos de banco o tarjeta'], ['ledger', 'Operaciones de inversión o cripto'], ['positions', 'Posiciones actuales (snapshot de cartera)']], 'bank', 'wide')
+    + mSel('mp-t', 'Fecha', g('fecha', 'date', 'time')) + mSel('mp-d', 'Concepto', g('concepto', 'descripcion', 'description'), 'bank')
+    + mSel('mp-a', 'Importe o cantidad', g('importe', 'amount', 'cantidad', 'change')) + mSel('mp-debit', 'Débito/cargo (opcional)', g('debit', 'cargo', 'debe', 'withdrawal'), 'bank')
+    + mSel('mp-credit', 'Crédito/abono (opcional)', g('credit', 'abono', 'haber', 'deposit'), 'bank') + mSel('mp-b', 'Saldo (opcional)', g('saldo', 'balance'), 'bank')
+    + mSel('mp-asset', 'Activo', g('currency', 'coin', 'asset', 'activo'), 'ledger') + mSel('mp-op', 'Tipo de operación (opcional)', g('type', 'operation', 'tipo'), 'ledger') + '</div>'
+    + '<div class="row mt-16">' + btn('Continuar', 'id="mp-ok"', 'primary') + btn(ico('brain') + 'Extraer con Gemini IA', 'id="mp-ai"', 'ai') + '</div>');
   $('mp-type').onchange = () => $$('[data-k]').forEach(e => e.hidden = !(e.dataset.k === $('mp-type').value || (e.dataset.k === 'ledger' && $('mp-type').value === 'positions')));
   $('mp-ok').onclick = () => {
     const v = id => +$(id).value;
@@ -385,10 +380,10 @@ function openPositionsImport(rows, head, fname, map) {
     if (asset && isFinite(qty) && qty) parsed.push({ asset, qty, date: date || today() + ' 12:00:00' });
   }
   if (!parsed.length) return toast('No encuentro posiciones válidas. Revisa las columnas.');
-  const opts = state.accounts.filter(a => ['broker', 'exchange', 'wallet'].includes(a.kind)).map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('');
   modal('Importar posiciones', '<p>He encontrado <b>' + parsed.length + ' posiciones</b>. Ideal para cualquier bróker (Trade Republic, MyInvestor, Degiro, IBKR…) que exporte tu cartera actual.</p>'
-    + '<div class="form"><label class="f wide">Cuenta<select id="pos-acc">' + opts + '<option value="__new" selected>+ Nueva cuenta</option></select></label><label class="f wide">Nombre<input type="text" id="pos-name" value="' + esc(fname.replace(/\.\w+$/, '')) + '"></label></div>'
-    + '<p class="note">Al volver a importar este mismo archivo se sustituye su snapshot anterior; no se duplica.</p><button class="btn primary" type="button" id="pos-ok">Importar snapshot</button>');
+    + '<div class="form">' + fSel('pos-acc', 'Cuenta', [...state.accounts.filter(a => ['broker', 'exchange', 'wallet'].includes(a.kind)).map(a => [a.id, a.name]), ['__new', '+ Nueva cuenta']], '__new', 'wide')
+    + fIn('pos-name', 'Nombre', fname.replace(/\.\w+$/, ''), 'text', '', 'wide') + '</div>'
+    + '<p class="note">Al volver a importar este mismo archivo se sustituye su snapshot anterior; no se duplica.</p>' + btn('Importar snapshot', 'id="pos-ok"', 'primary'));
   $('pos-acc').onchange = () => $('pos-name').parentElement.hidden = $('pos-acc').value !== '__new';
   $('pos-ok').onclick = () => {
     change(() => {
@@ -410,10 +405,9 @@ function importBackup(o) {
 
 function openAIImportModal(opts = {}) {
   modal('Importador inteligente con Gemini IA', '<p class="muted">' + (opts.pdfHint ? 'Pega aquí el texto copiado de tu PDF o sube una captura de pantalla de tu banco/bróker para que Gemini extraiga movimientos o posiciones.' : opts.imageBase64 ? 'Captura cargada (' + esc(opts.fileName || 'imagen') + '). Pulsa Analizar con Gemini IA para detectar cuentas, movimientos o posiciones.' : 'Pega texto o tabla de cualquier banco, bróker o app y Gemini lo convertirá en movimientos limpios.') + '</p>'
-    + (opts.imageBase64 ? '<div class="callout info" style="margin-bottom:10px">Imagen lista para análisis multimodal con Gemini (' + esc(opts.imageMime) + ').</div>' : '')
-    + '<label class="f wide">Texto del extracto (opcional si subiste imagen)<textarea id="ai-imp-txt" placeholder="Pega aquí las líneas de tu extracto bancario o cartera…">' + esc(opts.text || '') + '</textarea></label>'
-    + '<div class="row" style="margin-top:12px"><button class="btn ai" type="button" id="ai-imp-go">' + ico('brain') + 'Analizar con Gemini IA</button><button class="btn" type="button" data-act="import">Elegir otro archivo</button></div>'
-    + '<div id="ai-imp-res" style="margin-top:14px"></div>');
+    + (opts.imageBase64 ? '<div class="callout info mb-10">Imagen lista para análisis multimodal con Gemini (' + esc(opts.imageMime) + ').</div>' : '')
+    + fField('Texto del extracto (opcional si subiste imagen)', '<textarea id="ai-imp-txt" placeholder="Pega aquí las líneas de tu extracto bancario o cartera…">' + esc(opts.text || '') + '</textarea>', 'wide')
+    + '<div class="row mt-12">' + btn(ico('brain') + 'Analizar con Gemini IA', 'id="ai-imp-go"', 'ai') + btn('Elegir otro archivo', 'data-act="import"') + '</div><div id="ai-imp-res" class="mt-16"></div>');
   $('ai-imp-go').onclick = async () => {
     const btnEl = $('ai-imp-go'); btnEl.disabled = true; btnEl.textContent = 'Analizando con IA…';
     try {
@@ -421,11 +415,10 @@ function openAIImportModal(opts = {}) {
       const rows = parsed.rows || [];
       if (!rows.length) { $('ai-imp-res').innerHTML = '<div class="callout">La IA no detectó filas importables. Prueba pegando más texto o una captura más nítida.</div>'; return; }
       const type = parsed.type || 'bank';
-      const accOpts = state.accounts.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('');
       $('ai-imp-res').innerHTML = '<div class="callout ok">Detectados <b>' + rows.length + '</b> registros de tipo <b>' + esc(type) + '</b>.</div>'
-        + '<div class="form" style="margin-top:10px"><label class="f">Cuenta<select id="ai-imp-acc">' + accOpts + '<option value="__new" selected>+ Nueva cuenta</option></select></label><label class="f">Nombre cuenta nueva<input type="text" id="ai-imp-name" value="' + esc(parsed.accountName || 'Importado IA') + '"></label></div>'
-        + '<div class="scroll" style="max-height:220px;margin-top:10px"><table class="tbl"><tbody>' + rows.slice(0, 15).map(r => '<tr><td>' + esc(r.date || r.t || '') + '</td><td>' + esc(r.desc || r.asset || '') + '</td><td class="r">' + esc(r.amount ?? r.change ?? r.qty ?? '') + '</td></tr>').join('') + '</tbody></table></div>'
-        + '<div class="row" style="margin-top:12px"><button class="btn primary" type="button" id="ai-imp-save">Confirmar e importar</button></div>';
+        + '<div class="form mt-10">' + fSel('ai-imp-acc', 'Cuenta', [...state.accounts.map(a => [a.id, a.name]), ['__new', '+ Nueva cuenta']], '__new') + fIn('ai-imp-name', 'Nombre cuenta nueva', parsed.accountName || 'Importado IA') + '</div>'
+        + '<div class="scroll mt-10" style="max-height:220px"><table class="tbl"><tbody>' + rows.slice(0, 15).map(r => '<tr><td>' + esc(r.date || r.t || '') + '</td><td>' + esc(r.desc || r.asset || '') + '</td><td class="r">' + esc(r.amount ?? r.change ?? r.qty ?? '') + '</td></tr>').join('') + '</tbody></table></div>'
+        + '<div class="row mt-12">' + btn('Confirmar e importar', 'id="ai-imp-save"', 'primary') + '</div>';
       $('ai-imp-save').onclick = () => {
         let added = 0;
         change(() => {

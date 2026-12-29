@@ -2,6 +2,21 @@
 "use strict";
 
 const btn = (txt, attrs, clsName = '') => '<button type="button" class="btn ' + clsName + '" ' + attrs + '>' + txt + '</button>';
+const bAct = (txt, act, clsName = '', id = '') => btn(txt, 'data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : ''), clsName);
+const tag = (txt, c = '') => '<span class="tag' + (c ? ' ' + c : '') + '">' + txt + '</span>';
+const callout = (txt, c = '') => '<div class="callout' + (c ? ' ' + c : '') + '">' + txt + '</div>';
+const panel = (title, body, clsName = '', right = '') => '<section class="panel' + (clsName ? ' ' + clsName : '') + '">' + (title ? '<div class="module-title"><b>' + title + '</b>' + right + '</div>' : '') + body + '</section>';
+const segBtns = (attr, items, cur, clsName = '') => '<div class="seg' + (clsName ? ' ' + clsName : '') + '">' + items.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; return '<button type="button" ' + attr + '="' + esc(v) + '" aria-pressed="' + (cur === v) + '">' + n + '</button>'; }).join('') + '</div>';
+const goMovs = f => 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify(f)) + '\'';
+const statCard = (l, v, c = '') => '<div class="stat"><small>' + l + '</small><b' + (c ? ' class="' + c + '"' : '') + '>' + v + '</b></div>';
+const kpiCard = (l, v, sub, c = '') => '<div class="kpi-card"><small>' + l + '</small><b' + (c ? ' class="' + c + '"' : '') + '>' + v + '</b><span>' + sub + '</span></div>';
+const upcomingLineHTML = x => '<div class="upcoming-line">' + catAvatar(catById(x.cat), 'sm') + '<span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + ' · ' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>';
+const newsListHTML = list => list.slice(0, 6).map(n => '<a class="account-line" href="' + safeHref(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('');
+const exposureBoxHTML = (dn, total) => '<div class="donutwrap">' + donut(dn, { id: 'inv', label: 'expuesto', total }) + '<div>' + dn.map(([, v, col, n]) => '<div class="exposure-row"><i style="background:' + col + '"></i><span>' + esc(n) + '</span><b>' + nf(total ? v / total * 100 : 0, 1) + '\u00A0%</b></div>').join('') + '</div></div>';
+const fField = (lbl, inner, clsName = '') => '<label class="f' + (clsName ? ' ' + clsName : '') + '">' + lbl + inner + '</label>';
+const fIn = (id, lbl, val = '', type = 'text', extra = '', clsName = '') => fField(lbl, '<input type="' + type + '" id="' + id + '" value="' + esc(val ?? '') + '"' + (extra ? ' ' + extra : '') + '>', clsName);
+const fSel = (id, lbl, opts, cur, clsName = '') => fField(lbl, '<select id="' + id + '">' + opts.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>', clsName);
+const tblHTML = (ths, rows) => '<div class="scroll"><table class="tbl"><thead><tr>' + ths.map(([t, c]) => '<th' + (c ? ' class="' + c + '"' : '') + '>' + t + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 function head(title, sub, actions = '') {
   // En móvil la barra superior ya muestra el nombre de la pantalla: si coincide, el h1 se oculta para no repetirlo.
   const plain = String(title).replace(/<[^>]+>/g, '').trim(), lbl = typeof VIEWS !== 'undefined' ? ((VIEWS.find(x => x[0] === view) || [])[1] || '') : '';
@@ -77,7 +92,7 @@ function alertsHTML(list, max = 3) {
     + gs.map(x => {
       const actions = (x.actionLabel && x.actionAttr ? '<button type="button" class="chip" ' + x.actionAttr + '>' + esc(x.actionLabel) + '</button>' : '')
         + (x.secondaryLabel && x.secondaryAttr ? '<button type="button" class="chip" ' + x.secondaryAttr + '>' + esc(x.secondaryLabel) + '</button>' : '');
-      return '<div class="alert-item alert-row lvl-' + esc(x.lvl) + ' is-' + esc(x.lvl) + '"><span class="al-ico">' + ico(x.lvl === 'err' ? 'alert' : x.lvl === 'ok' ? 'check' : 'bell') + '</span>'
+      return '<div class="alert-row alert-item lvl-' + esc(x.lvl) + '"><span class="al-ico">' + ico(x.lvl === 'err' ? 'alert' : x.lvl === 'ok' ? 'check' : 'bell') + '</span>'
         + '<div class="al-main-wrap"><details class="al-main"><summary>' + esc(x.title) + '</summary>' + (x.detail ? '<p>' + esc(x.detail) + '</p>' : '') + '</details>'
         + (actions ? '<div class="alert-actions">' + actions + '</div>' : '') + '</div>'
         + '<button type="button" class="al-x" data-dismiss="' + esc(x.ids.join('||')) + '" aria-label="Descartar aviso">' + ico('x') + '</button></div>';
@@ -92,18 +107,10 @@ function changeCell(days, label) {
 function changeGridHTML(tag = 'div', attrs = '') {
   const c1 = changeWindow(1), c7 = changeWindow(7), c30 = changeWindow(30), c180 = changeWindow(180);
   const noShort = (!c1 || Math.abs(c1.value) < 0.05) && (!c7 || Math.abs(c7.value) < 0.05);
-  if (noShort) {
-    const first = range === '1M'
-      ? '<div class="change-cell"><small>Últimas 24 h</small><b>Sin variación</b><span>sin cambios netos</span></div>'
-      : changeCell(7, 'Últimos 7 días');
-    const second = range === '1M'
-      ? '<div class="change-cell"><small>Últimos 7 días</small><b>Sin variación</b><span>sin cambios netos</span></div>'
-      : changeCell(30, '30 días');
-    const cells = [first, second].filter(Boolean);
-    return cells.length ? '<' + tag + ' class="change-grid' + (cells.length === 1 ? ' cols-1' : ' cols-2') + '"' + (attrs ? ' ' + attrs : '') + '>' + cells.join('') + '</' + tag + '>' : '';
-  }
-  const cell1 = changeCell(1, 'Últimas 24 h');
-  const cell2 = range === '1S' ? changeCell(30, '30 días') : changeCell(7, '7 días');
+  const flatCell = lbl => '<div class="change-cell"><small>' + lbl + '</small><b>Sin variación</b><span>sin cambios netos</span></div>';
+  const wrap = cells => { const f = cells.filter(Boolean); return f.length ? '<' + tag + ' class="change-grid' + (f.length < 3 ? ' cols-' + f.length : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + f.join('') + '</' + tag + '>' : ''; };
+  if (noShort) return wrap(range === '1M' ? [flatCell('Últimas 24 h'), flatCell('Últimos 7 días')] : [changeCell(7, 'Últimos 7 días'), changeCell(30, '30 días')]);
+  const cell1 = changeCell(1, 'Últimas 24 h'), cell2 = range === '1S' ? changeCell(30, '30 días') : changeCell(7, '7 días');
   let cell3 = '';
   if (range !== '1M' && range !== '1S') cell3 = changeCell(30, '30 días');
   else if (c180 && (!c30 || c180.from !== c30.from)) cell3 = changeCell(180, '6 meses');
@@ -113,9 +120,7 @@ function changeGridHTML(tag = 'div', attrs = '') {
       ? '<div class="change-cell"><small>Plusvalía FIFO</small><b class="' + cls(inv.gain) + '">' + money(inv.gain, { sign: true, d: 0 }) + '</b><span class="' + cls(inv.pct || 0) + '">' + (inv.pct != null ? pct(inv.pct) : 'coste base') + '</span></div>'
       : changeCell(180, '6 meses');
   }
-  const cells = [cell1, cell2, cell3].filter(Boolean);
-  if (!cells.length) return '';
-  return '<' + tag + ' class="change-grid' + (cells.length === 2 ? ' cols-2' : cells.length === 1 ? ' cols-1' : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + cells.join('') + '</' + tag + '>';
+  return wrap([cell1, cell2, cell3]);
 }
 function homeAssets(rows) {
   const by = {};
@@ -159,16 +164,16 @@ function holdingRow(x) {
 function accMeta(a, rows) {
   const v = accValue(a, rows), n = a.kind === 'bank' || a.kind === 'cash' ? 0 : rows.filter(r => r.acc === a.id && !r.bank).length;
   const iban4 = a.iban ? a.iban.slice(-4) : '', hasIbanInName = iban4 && String(a.name || '').includes(iban4);
-  const lastTx = (a.kind === 'bank' || a.kind === 'cash') ? (accTxAsc(a.id).at(-1)?.date || '') : '';
+  const lastTx = (a.kind === 'bank' || a.kind === 'cash') ? (txIndex().accLast.get(a.id) || '') : '';
   const ik = instKey(a), auto = !!(state.apiBal[a.id] || a.ebUid);
   const syncTs = a.ebBalTs || state.apiBal[a.id]?.ts || 0;
   const ebExp = a.ebUid && a.ebValidUntil && a.ebValidUntil <= addDays(today(), 7);
   const apiErr = (state.apiErrors || []).some(e => String(e).startsWith(a.name + ':'));
-  const tagHTML = (a.ebUid && a.ebLastError) || apiErr ? '<span class="tag err">revisar</span>'
-    : ebExp ? '<span class="tag warn">renovar</span>'
-    : (a.ebPending && !a.ebUid) ? '<span class="tag warn">conectar PSD2</span>'
+  const tagHTML = (a.ebUid && a.ebLastError) || apiErr ? tag('revisar', 'err')
+    : ebExp ? tag('renovar', 'warn')
+    : (a.ebPending && !a.ebUid) ? tag('conectar PSD2', 'warn')
     : auto ? '<span class="live-tag" title="Se actualiza solo">' + (syncTs ? ago(syncTs) : 'en vivo') + '</span>'
-    : '<span class="tag">' + esc(KIND_NAMES[a.kind] || '') + '</span>';
+    : tag(esc(KIND_NAMES[a.kind] || ''));
   const sub = (a.ebPending && !a.ebUid) ? 'Autorizar en Enable Banking' : (a.ebUid && a.ebLastError) ? 'Error PSD2 · toca para ver' : apiErr ? 'Sin conexión · último dato guardado' : (iban4 && !hasIbanInName) ? '•••• ' + iban4 : a.address ? a.address.slice(0, 6) + '…' + a.address.slice(-4) : n ? n + ' ' + (n === 1 ? 'activo' : 'activos') : lastTx ? 'Últ. mov. ' + fmtDate(lastTx, { day: 'numeric', month: 'short' }) : auto ? 'Sin activos' : 'Saldo manual';
   return { v, ik, tagHTML, sub };
 }
@@ -188,10 +193,10 @@ function derivCardHTML(d) {
   const col = d.riskLevel === 'danger' ? 'var(--down)' : d.riskLevel === 'warn' ? 'var(--warn)' : 'var(--up)';
   const meterW = d.liqDistPct == null ? 0 : Math.min(100, Math.max(8, 100 - d.liqDistPct * 2));
   const qUnit = d.quote === 'EUR' ? '\u00A0€' : d.quote === 'USDT' ? '\u00A0USDT' : '\u00A0$';
-  const typeTag = d.isSpotMargin ? '<span class="tag brand">Spot Margin</span>' : '<span class="tag ' + (d.side === 'short' ? 'err' : 'ok') + '">' + (d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : '') + '</span>';
-  const levTag = d.isSpotMargin && d.lev ? '<span class="tag">' + nf(d.lev, 2) + '×</span>' : '';
+  const typeTag = d.isSpotMargin ? tag('Spot Margin', 'brand') : tag((d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : ''), d.side === 'short' ? 'err' : 'ok');
+  const levTag = d.isSpotMargin && d.lev ? tag(nf(d.lev, 2) + '×') : '';
   return '<article class="deriv-card">'
-    + '<div class="deriv-head"><div class="deriv-title">' + assetAvatar(d.markSym || d.instr, false, 'sm') + '<b>' + esc(d.instr) + '</b>' + typeTag + levTag + '<span class="tag">' + esc(EXCH[d.exchange] || d.exchange || d.type || 'manual') + '</span></div>'
+    + '<div class="deriv-head"><div class="deriv-title">' + assetAvatar(d.markSym || d.instr, false, 'sm') + '<b>' + esc(d.instr) + '</b>' + typeTag + levTag + tag(esc(EXCH[d.exchange] || d.exchange || d.type || 'manual')) + '</div>'
     + '<b data-live-dpnl="' + esc(d.id) + '" class="' + cls(d.pnlEUR) + '">' + (d.entryEstimated ? '~' : '') + money(d.pnlEUR, { sign: true }) + '</b></div>'
     + '<div class="deriv-metrics">'
     + (d.isSpotMargin
@@ -204,13 +209,12 @@ function derivCardHTML(d) {
     + '</div>'
     + (d.liq ? '<div class="deriv-liq"><div class="deriv-liq-head"><span class="muted">Liq. est. <b>' + nf(d.liq, d.liq < 10 ? 4 : 2) + qUnit + '</b></span><span class="deriv-liq-dist" style="color:' + col + '">' + (d.liqDistPct != null ? 'Aguanta −' + nf(d.liqDistPct, 1) + '\u00A0% · ' + (d.liqDistPct < 10 ? 'Riesgo' : d.liqDistPct < 20 ? 'Ajustado' : 'Holgado') : '') + '</span></div><div class="liq-meter"><i style="width:' + meterW + '%;background:' + col + '"></i></div></div>' : '')
     + '<div class="deriv-foot">'
-    + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + btn('Cerrar', 'data-act="dv-close" data-id="' + esc(d.id) + '"', 'small'))) + btn(ico('candles') + 'Gráfico', 'data-deriv-chart="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
+    + '<div class="row">' + (d.isSpotMargin ? btn('Ver en Plan', 'data-go="inversiones" data-inv-plan="1"', 'small') : (d.api ? '' : btn('Editar', 'data-deriv="' + esc(d.id) + '"', 'small') + bAct('Cerrar', 'dv-close', 'small', d.id))) + btn(ico('candles') + 'Gráfico', 'data-deriv-chart="' + esc(d.markSym) + '"', 'ghost small') + '</div>'
     + (EXCH[d.exchange] || ['okx', 'okx_eth', 'kucoin', 'kraken', 'kraken_futures', 'binance', 'bybit'].includes(d.exchange)
       ? (() => {
         const lk = exchangeTradeLink(d.exchange, d.instr, d.type);
         const lbl = String(EXCH[d.exchange] || d.exchange).split(' ')[0];
-        const tip = lk.isAppIntent ? 'Abrir en la app ' + lbl + ' (o web si no está instalada)' : 'Abrir en ' + lbl;
-        return '<a class="btn ghost small" ' + lk.attrs + ' title="' + esc(tip) + '">' + esc(lbl) + ' ' + ico('ext') + '</a>';
+        return '<a class="btn ghost small" ' + lk.attrs + ' title="' + esc(lk.isAppIntent ? 'Abrir en la app ' + lbl + ' (o web si no está instalada)' : 'Abrir en ' + lbl) + '">' + esc(lbl) + ' ' + ico('ext') + '</a>';
       })()
       : '')
     + '</div></article>';
@@ -218,8 +222,8 @@ function derivCardHTML(d) {
 const OPK = { trade: 'Compra/venta', deposit: 'Depósito', withdraw: 'Retirada', fee: 'Comisión', reward: 'Recompensa', move: 'Interno', deriv: 'Derivados', other: 'Otro' };
 function opsTable(ops, hideAcc = false) {
   if (!ops.length) return compactEmpty('Sin operaciones registradas', 'Importa el historial de KuCoin/Kraken o añade una operación.', btn('Añadir operación', 'data-act="add-op"', 'small'));
-  return '<div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Tipo</th><th>Activo</th><th class="r">Cambio</th>' + (hideAcc ? '' : '<th class="hide-m">Cuenta</th>') + '<th class="hide-m">Detalle</th></tr></thead><tbody>'
-    + ops.slice(0, 250).map(l => '<tr data-open data-op="' + l.id + '"><td class="num">' + l.t.slice(0, 16) + '</td><td>' + (OPK[l.kind] || l.kind) + '</td><td><b>' + esc(l.asset) + '</b></td><td class="r ' + cls(l.change) + '">' + (l.change > 0 ? '+' : '') + nf(l.change, 8, 0) + (l.asset === 'EUR' ? ' €' : '') + '</td>' + (hideAcc ? '' : '<td class="hide-m">' + esc(accName(l.acc)) + '</td>') + '<td class="hide-m faint">' + esc(l.note || '') + '</td></tr>').join('') + '</tbody></table></div>';
+  const ths = [['Fecha'], ['Tipo'], ['Activo'], ['Cambio', 'r'], ...(hideAcc ? [] : [['Cuenta', 'hide-m']]), ['Detalle', 'hide-m']];
+  return tblHTML(ths, ops.slice(0, 250).map(l => '<tr data-open data-op="' + l.id + '"><td class="num">' + l.t.slice(0, 16) + '</td><td>' + (OPK[l.kind] || l.kind) + '</td><td><b>' + esc(l.asset) + '</b></td><td class="r ' + cls(l.change) + '">' + (l.change > 0 ? '+' : '') + nf(l.change, 8, 0) + (l.asset === 'EUR' ? ' €' : '') + '</td>' + (hideAcc ? '' : '<td class="hide-m">' + esc(accName(l.acc)) + '</td>') + '<td class="hide-m faint">' + esc(l.note || '') + '</td></tr>').join(''));
 }
 function invDonut(list) {
   const pos = list.filter(x => x.eur > 0), top = pos.slice(0, 6).map(x => [x.asset, x.eur, assetColor(x.asset), x.asset]);
@@ -227,20 +231,20 @@ function invDonut(list) {
   return top;
 }
 function workerInfoHTML(i) {
-  if (i.error) return '<div class="callout err">' + esc(i.error) + '</div>';
+  if (i.error) return callout(esc(i.error), 'err');
   const ex = Object.entries(i.exchanges || {});
   const viaBackup = typeof activeWorkerBase === 'string' && activeWorkerBase && typeof normBase === 'function' && normBase(state.settings.worker) && activeWorkerBase !== normBase(state.settings.worker);
-  return '<div class="callout ok">Worker conectado' + (i.version ? ' · <b>' + esc(i.version) + '</b>' : '') + (viaBackup ? ' · <span class="tag">conectado vía respaldo</span>' : '') + (i.kv ? ' · copia cifrada lista' : ' · <b>falta enlazar el KV «CAUDAL»</b>')
+  return callout('Worker conectado' + (i.version ? ' · <b>' + esc(i.version) + '</b>' : '') + (viaBackup ? ' · ' + tag('conectado vía respaldo') : '') + (i.kv ? ' · copia cifrada lista' : ' · <b>falta enlazar el KV «CAUDAL»</b>')
     + (i.openBanking ? ' · Open Banking PSD2 activo' : '')
-    + '<br>' + (ex.length ? 'Exchanges: ' + ex.map(([k, v]) => (EXCH[k] || k) + (v ? ' ✓' : ' (sin claves)')).join(' · ') : '') + '</div>';
+    + '<br>' + (ex.length ? 'Exchanges: ' + ex.map(([k, v]) => (EXCH[k] || k) + (v ? ' ✓' : ' (sin claves)')).join(' · ') : ''), 'ok');
 }
 function onboarding() {
   const has = x => x ? ' class="done"' : '';
-  return '<div class="grid"><section class="panel span7"><h2>Empieza en 3 pasos</h2><ol class="steps">'
-    + '<li' + has(state.tx.length) + '><div><b>Importa o conecta tu banco.</b><br><span class="muted">Santander (Excel/CSV), Revolut, o conexión PSD2 automática.</span><div class="row mt-10">' + btn(ico('upload') + 'Importar archivo', 'data-act="import"', 'primary') + btn(ico('link') + 'Conectar cuentas', 'data-act="connect-hub"') + '</div></div></li>'
+  return '<div class="grid">' + panel('Empieza en 3 pasos', '<ol class="steps">'
+    + '<li' + has(state.tx.length) + '><div><b>Importa o conecta tu banco.</b><br><span class="muted">Santander (Excel/CSV), Revolut, o conexión PSD2 automática.</span><div class="row mt-10">' + bAct(ico('upload') + 'Importar archivo', 'import', 'primary') + bAct(ico('link') + 'Conectar cuentas', 'connect-hub') + '</div></div></li>'
     + '<li' + has(state.settings.worker) + '><div><b>Conecta KuCoin, Kraken y Gemini IA.</b><br><span class="muted">Saldos spot, futuros perpetuos, velas en directo e IA conversacional con coste 0 €.</span><div class="row mt-10">' + btn('Configurar Worker', 'data-go="ajustes"') + '</div></div></li>'
-    + '<li' + has(state.settings.sync) + '><div><b>Sincroniza ordenador y móvil.</b><br><span class="muted">Los mismos datos cifrados de extremo a extremo entre todos tus dispositivos.</span></div></li></ol></section>'
-    + '<section class="panel span5"><h2>Arrastra aquí tus extractos</h2><div class="drop" id="drop" data-act="import">' + ico('upload', 'class="drop-ico"') + '<b>Excel, CSV, OFX, QIF o captura de pantalla</b><span class="faint">Santander, Revolut, KuCoin, Kraken, Binance, Trade Republic…</span></div><p class="note">Todo se procesa primero en tu navegador. Si el formato no es estándar, Gemini IA puede extraerlo automáticamente.</p></section></div>';
+    + '<li' + has(state.settings.sync) + '><div><b>Sincroniza ordenador y móvil.</b><br><span class="muted">Los mismos datos cifrados de extremo a extremo entre todos tus dispositivos.</span></div></li></ol>', 'span7')
+    + panel('Arrastra aquí tus extractos', '<div class="drop" id="drop" data-act="import">' + ico('upload', 'class="drop-ico"') + '<b>Excel, CSV, OFX, QIF o captura de pantalla</b><span class="faint">Santander, Revolut, KuCoin, Kraken, Binance, Trade Republic…</span></div><p class="note">Todo se procesa primero en tu navegador. Si el formato no es estándar, Gemini IA puede extraerlo automáticamente.</p>', 'span5') + '</div>';
 }
 
 function safeHref(u) {
@@ -278,41 +282,26 @@ function renderFlowCard(m, monthCap, mt, up, isMobile = false, extraHTML = '') {
   const catsHTML = topCats.length
     ? '<div class="flow-cats"><div class="label">En qué se ha ido</div>' + catStack + topCats.map(([k, v]) => {
       const c = catById(k), p = mt.exp > 0 ? Math.round((v / mt.exp) * 100) : 0;
-      return '<button type="button" class="flow-cat-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'>'
+      return '<button type="button" class="flow-cat-row" ' + goMovs({ cat: k, m, type: 'out' }) + '>'
         + '<span class="flow-cat-name">' + catAvatar(c, 'xs') + '<span>' + esc(c.name) + '</span></span>'
-        + '<span class="flow-cat-val"><b>' + money(v, { d: 0 }) + '</b><small>' + p + '%</small></span>'
-        + '</button>';
+        + '<span class="flow-cat-val"><b>' + money(v, { d: 0 }) + '</b><small>' + p + '%</small></span></button>';
     }).join('')
-    + (otrosBig ? '<button type="button" class="flow-otros-hint" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: 'otros', m, type: 'out' })) + '\'>Mucho en «Otros gastos» (' + money(otrosVal, { d: 0 }) + '): toca para revisar o clasificar →</button>' : '')
-    + '</div>'
-    : '';
+    + (otrosBig ? '<button type="button" class="flow-otros-hint" ' + goMovs({ cat: 'otros', m, type: 'out' }) + '>Mucho en «Otros gastos» (' + money(otrosVal, { d: 0 }) + '): toca para revisar o clasificar →</button>' : '')
+    + '</div>' : '';
 
-  const curM = monthKey(today());
-  const nextM = monthAdd(m, 1);
-  const canNext = nextM <= curM;
-  const upSlice = up.slice(0, 2);
-  const tag = isMobile ? 'section' : 'aside';
-  const clsWrap = isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card';
+  const nextM = monthAdd(m, 1), canNext = nextM <= monthKey(today()), upSlice = up.slice(0, 2);
+  const wrapTag = isMobile ? 'section' : 'aside';
+  const dualRow = (type, lbl, val, w, valCls, bg) => '<button type="button" class="flow-dual-row" ' + goMovs({ m, type, cat: '' }) + '><div class="flow-dual-head"><span>' + lbl + '</span><b class="' + valCls + '">' + money(val, { d: 0 }) + '</b></div><div class="flow-dual-track"><i style="width:' + w.toFixed(1) + '%;background:' + bg + '"></i></div></button>';
 
-  return '<' + tag + ' class="' + clsWrap + '">'
+  return '<' + wrapTag + ' class="' + (isMobile ? 'panel flow-card' : 'panel span4 hero-flow flow-card') + '">'
     + '<div class="module-title"><div class="flow-month-nav"><button type="button" class="flow-m-btn" data-flow-month="' + esc(prevM) + '" aria-label="Mes anterior">‹</button><b>Flujo de ' + esc(monthCap) + '</b>' + (canNext ? '<button type="button" class="flow-m-btn" data-flow-month="' + esc(nextM) + '" aria-label="Mes siguiente">›</button>' : '') + '</div>'
     + '<div class="row">' + statusPill + '<button type="button" class="link-btn flow-chevron" data-act="flow-detail" data-id="' + esc(m) + '">Detalle' + ico('chevron') + '</button></div></div>'
-    + '<div class="flow-dual">'
-    + '<button type="button" class="flow-dual-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'in', cat: '' })) + '\'>'
-    + '<div class="flow-dual-head"><span>Ingresos</span><b class="up">' + money(mt.inc, { d: 0 }) + '</b></div>'
-    + '<div class="flow-dual-track"><i style="width:' + incW.toFixed(1) + '%;background:var(--up)"></i></div>'
-    + '</button>'
-    + '<button type="button" class="flow-dual-row" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'out', cat: '' })) + '\'>'
-    + '<div class="flow-dual-head"><span>Gastos</span><b class="flow-exp">' + money(mt.exp, { d: 0 }) + '</b></div>'
-    + '<div class="flow-dual-track"><i style="width:' + expW.toFixed(1) + '%;background:var(--down)"></i></div>'
-    + '</button>'
-    + '</div>'
+    + '<div class="flow-dual">' + dualRow('in', 'Ingresos', mt.inc, incW, 'up', 'var(--up)') + dualRow('out', 'Gastos', mt.exp, expW, 'flow-exp', 'var(--down)') + '</div>'
     + '<div class="flow-balance-line"><span>Balance del mes</span><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b>'
     + (prevMt.exp > 0 ? '<small class="faint"> · ' + MONTHS[+prevM.slice(5) - 1] + ': ' + money(prevMt.save, { sign: true, d: 0 }) + '</small>' : '') + '</div>'
-    + catsHTML
-    + extraHTML
-    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(x => '<div class="upcoming-line">' + catAvatar(catById(x.cat), 'sm') + '<span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + ' · ' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + '</' + tag + '>';
+    + catsHTML + extraHTML
+    + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(upcomingLineHTML).join('') : '')
+    + '</' + wrapTag + '>';
 }
 
 // ===== 1. Inicio Escritorio (Editorial Ledger) =====
@@ -325,7 +314,7 @@ function vResumenDesktop() {
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
   const curM = monthKey(today()), m = flowMonth || curM, mt = monthTotals(m), al = alerts(), up = upcoming(31).slice(0, 3);
-  const last = txByDate().slice(0, 6);
+  const last = topTx(6);
   const cats = Object.entries(mt.byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const assets = homeAssets(nw.rows), ders = derivRows();
   const monthWord = monthLong(m).split(' ')[0];
@@ -335,31 +324,21 @@ function vResumenDesktop() {
 
   const assetRows = assets.slice(0, 6).map(x => '<button type="button" class="asset-line" data-asset="' + esc(x.asset) + '">' + assetAvatar(x.asset, x.eur < 0, 'sm') + '<span class="asset-main"><b>' + esc(x.eur < 0 ? 'Préstamo ' + x.asset : (state.assets[x.asset]?.name || x.asset)) + '</b><small>' + nf(x.qty, Math.abs(x.qty) < 1 ? 6 : 2, 0) + ' ' + esc(x.asset) + '</small></span><strong>' + money(x.eur, { d: 0 }) + '<small data-live-chg="' + esc(x.asset) + '" class="' + cls(state.prices[x.asset]?.chg) + '">' + (state.prices[x.asset]?.chg != null && x.eur >= 0 ? pct(state.prices[x.asset].chg) : '') + '</small></strong></button>').join('');
   const colExtra = hasInv
-    ? '<div class="span6 home-col-extra col-stack">' + moneySplitHTML(nw, inv, ds)
-      + (assets.length ? '<section class="panel"><div class="module-title"><b>Tus activos</b><button type="button" class="link-btn" data-go="inversiones">Mercados</button></div>' + assetRows + '</section>' : '')
-      + '</div>'
-    : '<section class="panel span6 home-col-extra"><div class="module-title"><b>Gastos de ' + monthWord + '</b><button type="button" class="link-btn" data-go="movimientos">Detalle</button></div>'
-      + (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver el desglose por categorías.'))
-      + '<div class="panel-foot">' + svgCompare(m) + '</div></section>';
+    ? '<div class="span6 home-col-extra col-stack">' + moneySplitHTML(nw, inv, ds) + (assets.length ? panel('Tus activos', assetRows, '', '<button type="button" class="link-btn" data-go="inversiones">Mercados</button>') : '') + '</div>'
+    : panel('Gastos de ' + monthWord, (cats.length ? cats.slice(0, 4).map(([k, v]) => catRow(k, v, maxCat, mt.exp, goMovs({ cat: k, m, type: 'out' }))).join('') : compactEmpty('Sin gastos este mes', 'Importa un extracto para ver el desglose por categorías.')) + '<div class="panel-foot">' + svgCompare(m) + '</div>', 'span6 home-col-extra', '<button type="button" class="link-btn" data-go="movimientos">Detalle</button>');
 
-  return head(monthCap + ' <span class="title-year">' + yearNum + '</span>', '', btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
+  return head(monthCap + ' <span class="title-year">' + yearNum + '</span>', '', bAct(ico('plus') + 'Apuntar', 'quick', 'primary'))
     + '<div class="grid">'
     + '<section class="panel span8 hero-main">'
-    + '<div class="hero-top"><div class="position-eyebrow"><span>Patrimonio neto</span><span class="faint">· ' + fmtDate(today(), { day: 'numeric', month: 'short' }) + '</span></div>'
+    + '<div class="hero-top"><div class="position-eyebrow"><span>Patrimonio neto</span><span class="faint">· ' + fmtDate(today()) + '</span></div>'
     + '<div class="hero-controls">' + rangeBtns() + '</div></div>'
     + '<div class="hero-val-row"><div class="position-value" data-live-nw>' + moneyBig(nw.total) + '</div>'
     + (chg == null ? '' : '<span class="pill ' + cls(chg) + '">' + money(chg, { sign: true, d: 0 }) + ' ' + RANGE_TXT[range] + '</span>')
-    + '</div>'
-    + '<div class="position-chart">' + svgLine(pts, { id: 'nw', h: 200 }) + '</div>'
-    + '<div class="panel-foot">' + changeGridHTML('div') + '</div>'
-    + '</section>'
+    + '</div><div class="position-chart">' + svgLine(pts, { id: 'nw', h: 200 }) + '</div><div class="panel-foot">' + changeGridHTML('div') + '</div></section>'
     + renderFlowCard(m, monthCap, mt, up, false)
     + (al.length ? '<div class="span12">' + alertsHTML(al, 4) + '</div>' : '')
-    + '<section class="panel span6 home-col-tx"><div class="module-title"><b>Movimientos recientes</b><button type="button" class="link-btn" data-go="movimientos">Ver todos</button></div>'
-    + (last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto bancario.'))
-    + '</section>'
-    + colExtra
-    + '</div>';
+    + panel('Movimientos recientes', last.map(txItem).join('') || compactEmpty('Sin movimientos', 'Importa tu extracto bancario.'), 'span6 home-col-tx', '<button type="button" class="link-btn" data-go="movimientos">Ver todos</button>')
+    + colExtra + '</div>';
 }
 
 // ===== 2. Terminal de Mercados, Velas en directo y Derivados (Escritorio) =====
@@ -385,92 +364,42 @@ function watchlistSymbols(list) {
   return [...set].filter(s => s && !FIAT.includes(s)).slice(0, 20);
 }
 function renderRadarPanel(compact = false) {
-  const tr = state.market?._trends || {};
-  const ownedSet = new Set(positionRows().map(r => r.asset));
+  const tr = state.market?._trends || {}, ownedSet = new Set(positionRows().map(r => r.asset)), watchSet = new Set(Object.keys(state.watchlist || {}));
   for (const d of derivRows()) if (d.markSym) ownedSet.add(d.markSym);
-  const watchSet = new Set(Object.keys(state.watchlist || {}));
-
-  const tabs = [
-    ['mine', 'Mis activos'],
-    ['movers', 'Top movidos'],
-    ['volume', 'Volumen'],
-    ['macro', 'Índices/ETFs']
-  ];
+  const tabs = [['mine', 'Mis activos'], ['movers', 'Top movidos'], ['volume', 'Volumen'], ['macro', 'Índices/ETFs']];
+  const mk = (symbol, name, priceTxt, change, clsN, yahoo = '') => ({ symbol, name, priceTxt, change, cls: clsN, yahoo, isMine: ownedSet.has(symbol), isWatch: watchSet.has(symbol) });
   let items = [];
   if (radarTab === 'mine') {
-    const syms = trackedAssets().filter(s => !FIAT.includes(s));
-    items = syms.map(s => {
-      const p = state.prices[s] || {};
-      const tRow = (tr.rows || []).find(x => x.symbol === s) || (tr.volume || []).find(x => x.symbol === s) || (tr.macro || []).find(x => x.symbol === s);
-      return {
-        symbol: s,
-        name: state.assets[s]?.name || tRow?.name || s,
-        priceTxt: fmtAssetPrice(s, priceEUR(s)),
-        change: p.chg ?? tRow?.change ?? null,
-        cls: assetCls(s),
-        isMine: ownedSet.has(s),
-        isWatch: watchSet.has(s)
-      };
+    items = trackedAssets().filter(s => !FIAT.includes(s)).map(s => {
+      const p = state.prices[s] || {}, tRow = (tr.rows || []).find(x => x.symbol === s) || (tr.volume || []).find(x => x.symbol === s) || (tr.macro || []).find(x => x.symbol === s);
+      return mk(s, state.assets[s]?.name || tRow?.name || s, fmtAssetPrice(s, priceEUR(s)), p.chg ?? tRow?.change ?? null, assetCls(s));
     }).sort((a, b) => (b.change != null ? Math.abs(b.change) : -1) - (a.change != null ? Math.abs(a.change) : -1));
   } else if (radarTab === 'macro') {
-    const macroList = (tr.macro && tr.macro.length) ? tr.macro : [
-      { symbol: '^GSPC', name: 'S&P 500', cls: 'index' },
-      { symbol: '^NDX', name: 'Nasdaq 100', cls: 'index' },
-      { symbol: '^IBEX', name: 'IBEX 35', cls: 'index' },
-      { symbol: 'GC=F', name: 'Oro', cls: 'index' },
-      { symbol: 'VWCE.DE', name: 'FTSE All-World', cls: 'etf' },
-      { symbol: 'EURUSD=X', name: 'EUR / USD', cls: 'index' }
-    ];
+    const macroList = tr.macro?.length ? tr.macro : [['^GSPC', 'S&P 500', 'index'], ['^NDX', 'Nasdaq 100', 'index'], ['^IBEX', 'IBEX 35', 'index'], ['GC=F', 'Oro', 'index'], ['VWCE.DE', 'FTSE All-World', 'etf'], ['EURUSD=X', 'EUR / USD', 'index']].map(([symbol, name, clsN]) => ({ symbol, name, cls: clsN }));
     items = macroList.map(m => {
-      const p = state.prices[m.symbol];
-      const pr = m.price ?? p?.raw ?? priceEUR(m.symbol);
-      const isFx = /=X$/i.test(m.symbol);
-      return {
-        symbol: m.symbol,
-        name: m.name || m.symbol,
-        priceTxt: pr ? '<span class="money num">' + nf(pr, isFx ? 4 : 2) + (m.cls === 'etf' ? ' €' : isFx ? '' : ' pts') + '</span>' : '—',
-        change: m.change ?? p?.chg ?? null,
-        cls: m.cls || 'index',
-        yahoo: m.symbol,
-        isMine: ownedSet.has(m.symbol),
-        isWatch: watchSet.has(m.symbol)
-      };
+      const p = state.prices[m.symbol], pr = m.price ?? p?.raw ?? priceEUR(m.symbol), isFx = /=X$/i.test(m.symbol);
+      return mk(m.symbol, m.name || m.symbol, pr ? '<span class="money num">' + nf(pr, isFx ? 4 : 2) + (m.cls === 'etf' ? ' €' : isFx ? '' : ' pts') + '</span>' : '—', m.change ?? p?.chg ?? null, m.cls || 'index', m.symbol);
     });
   } else {
-    const srcList = radarTab === 'volume' ? (tr.volume || tr.rows || []) : (tr.rows || []);
-    items = srcList.slice(0, compact ? 8 : 12).map(x => ({
-      symbol: x.symbol,
-      name: state.assets[x.symbol]?.name || '',
-      priceTxt: x.price ? '<span class="money num">' + nf(x.price, x.price < 1 ? 4 : 2) + ' $</span>' : '—',
-      change: x.change ?? 0,
-      cls: 'crypto',
-      isMine: ownedSet.has(x.symbol),
-      isWatch: watchSet.has(x.symbol)
-    }));
+    items = (radarTab === 'volume' ? (tr.volume || tr.rows || []) : (tr.rows || [])).slice(0, compact ? 8 : 12).map(x =>
+      mk(x.symbol, state.assets[x.symbol]?.name || '', x.price ? '<span class="money num">' + nf(x.price, x.price < 1 ? 4 : 2) + ' $</span>' : '—', x.change ?? 0, 'crypto')
+    );
   }
-
   const maxAbs = Math.max(4, ...items.map(x => Math.abs(x.change || 0)));
   const rowsHTML = items.length
     ? '<div class="radar-list">' + items.map(x => {
-      const ch = x.change;
-      const barW = ch != null ? Math.min(100, Math.max(4, Math.abs(ch) / maxAbs * 100)) : 0;
-      const tag = x.isMine ? '<span class="radar-badge mine">Cartera</span>' : x.isWatch ? '<span class="radar-badge watch">Siguiendo</span>' : '';
-      const addBtn = (!x.isMine && !x.isWatch)
-        ? '<button type="button" class="radar-add" data-act="quick-watch" data-id="' + esc(x.symbol) + '" data-watch-cls="' + esc(x.cls || 'crypto') + '" data-watch-name="' + esc(x.name || x.symbol) + '" data-watch-yahoo="' + esc(x.yahoo || '') + '" title="Añadir a seguimiento" aria-label="Seguir ' + esc(x.symbol) + '">+</button>'
-        : '';
-      return '<div class="radar-item">'
-        + '<button type="button" class="radar-row" data-select-sym="' + esc(x.symbol) + '">'
-        + assetAvatar(x.symbol, false, 'sm')
-        + '<span class="radar-main"><b>' + esc(x.symbol) + tag + '</b>' + (x.name && x.name !== x.symbol ? '<small>' + esc(x.name) + '</small>' : '') + '</span>'
+      const ch = x.change, barW = ch != null ? Math.min(100, Math.max(4, Math.abs(ch) / maxAbs * 100)) : 0;
+      const badge = x.isMine ? '<span class="radar-badge mine">Cartera</span>' : x.isWatch ? '<span class="radar-badge watch">Siguiendo</span>' : '';
+      const addBtn = (!x.isMine && !x.isWatch) ? '<button type="button" class="radar-add" data-act="quick-watch" data-id="' + esc(x.symbol) + '" data-watch-cls="' + esc(x.cls || 'crypto') + '" data-watch-name="' + esc(x.name || x.symbol) + '" data-watch-yahoo="' + esc(x.yahoo || '') + '" title="Añadir a seguimiento" aria-label="Seguir ' + esc(x.symbol) + '">+</button>' : '';
+      return '<div class="radar-item"><button type="button" class="radar-row" data-select-sym="' + esc(x.symbol) + '">'
+        + assetAvatar(x.symbol, false, 'sm') + '<span class="radar-main"><b>' + esc(x.symbol) + badge + '</b>' + (x.name && x.name !== x.symbol ? '<small>' + esc(x.name) + '</small>' : '') + '</span>'
         + '<span class="radar-bar-wrap"><i class="radar-bar ' + (ch >= 0 ? 'up' : 'down') + '" style="width:' + barW.toFixed(0) + '%"></i></span>'
-        + '<span class="radar-vals"><b>' + x.priceTxt + '</b><small class="' + cls(ch) + '">' + (ch != null ? pct(ch) : '—') + '</small></span>'
-        + '</button>' + addBtn + '</div>';
+        + '<span class="radar-vals"><b>' + x.priceTxt + '</b><small class="' + cls(ch) + '">' + (ch != null ? pct(ch) : '—') + '</small></span></button>' + addBtn + '</div>';
     }).join('') + '</div>'
-    : compactEmpty('Cargando pulso de mercado…', 'Pulsa Actualizar si no aparece en unos segundos.', btn('Actualizar', 'data-act="market-radar"', 'primary small'));
-
-  return '<section class="panel"><div class="module-title"><b>Radar 24 h' + (tr.source ? ' · <span class="faint">' + esc(tr.source) + '</span>' : '') + '</b>' + btn(ico('sync') + 'Actualizar', 'data-act="market-radar"', 'ghost small') + '</div>'
-    + '<div class="months radar-chips mb-10">' + tabs.map(([k, n]) => '<button type="button" data-radartab="' + k + '" aria-pressed="' + (radarTab === k) + '">' + n + '</button>').join('') + '</div>'
-    + rowsHTML + '</section>';
+    : compactEmpty('Cargando pulso de mercado…', 'Pulsa Actualizar si no aparece en unos segundos.', bAct('Actualizar', 'market-radar', 'primary small'));
+  return panel('Radar 24 h' + (tr.source ? ' · <span class="faint">' + esc(tr.source) + '</span>' : ''),
+    '<div class="months radar-chips mb-10">' + tabs.map(([k, n]) => '<button type="button" data-radartab="' + k + '" aria-pressed="' + (radarTab === k) + '">' + n + '</button>').join('') + '</div>' + rowsHTML,
+    '', bAct(ico('sync') + 'Actualizar', 'market-radar', 'ghost small'));
 }
 
 function marketChartDeck(sym) {
@@ -482,14 +411,14 @@ function marketChartDeck(sym) {
   return '<section class="panel">'
     + '<div class="chart-toolbar">'
     + '<div class="deck-asset">' + assetAvatar(sym) + '<div class="deck-asset-info"><div class="deck-title"><b>' + esc(state.assets[sym]?.name || sym) + '</b>' + ((state.assets[sym]?.name || sym) !== sym ? '<span class="faint">' + esc(sym) + '</span>' : '') + '</div><div class="deck-price"><b class="num" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</b>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + '</span>' : '') + '</div></div>' + (narrow() ? btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small') : '') + '</div>'
-    + '<div class="row"><div class="seg"><button type="button" data-chartmode="candles" aria-pressed="' + (chartMode === 'candles') + '">' + ico('candles') + 'Velas</button><button type="button" data-chartmode="tv" aria-pressed="' + (chartMode === 'tv') + '">TradingView</button><button type="button" data-chartmode="portfolio" aria-pressed="' + (chartMode === 'portfolio') + '">Cartera</button></div>'
+    + '<div class="row">' + segBtns('data-chartmode', [['candles', ico('candles') + 'Velas'], ['tv', 'TradingView'], ['portfolio', 'Cartera']], chartMode)
     + (narrow() ? '' : btn('Detalle', 'data-asset="' + esc(sym) + '"', 'ghost small')) + '</div></div>'
     + (chartMode === 'tv'
       ? '<iframe class="tv-frame" title="TradingView ' + esc(sym) + '" loading="lazy" referrerpolicy="origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" src="' + esc(tradingViewURL(sym)) + '"></iframe>'
         + (tvMapped ? '<p class="note mt-8">Gráfico TradingView vía <b>' + esc(tvSym) + '</b></p>' : '')
       : chartMode === 'portfolio'
         ? svgLine(pts, { id: 'inv', h: 250 }) + '<div class="mt-8">' + rangeBtns() + '</div>'
-        : '<div class="deck-subbar"><div class="seg">' + intervals.map(iv => '<button type="button" data-interval="' + iv + '" aria-pressed="' + (chartInterval === iv) + '">' + iv + '</button>').join('') + '</div>'
+        : '<div class="deck-subbar">' + segBtns('data-interval', intervals, chartInterval)
           + (tech ? '<span class="faint tech-readout">RSI 14: <b>' + nf(tech.rsi, 0) + '</b> · Vol: <b>' + nf(tech.vol, 0) + '%</b> · Max DD: <b class="down">' + nf(tech.dd, 0) + '%</b></span>' : '') + '</div>'
           + (ohlcv?.candles?.length ? svgCandles(ohlcv.candles, { id: 'ohlcv', sym, h: 270 }) : (!candlesAvailable(sym)
             ? '<div class="empty"><b>Velas de bolsa y ETF con Worker</b><p class="note">Conecta tu Worker o usa la pestaña «TradingView» para ver el gráfico de ' + esc(sym) + ' al instante.</p>' + btn('Ver en TradingView', 'data-chartmode="tv"', 'primary small') + '</div>'
@@ -576,6 +505,7 @@ function renderDerivScenarioOutHTML(ctx) {
       + '<div class="scn-line"><span>Tu capital en esta posición</span><b>' + money(p.eqBefore, { d: 0 }) + ' → ' + money(p.eqAfter, { d: 0 }) + ' <span class="' + cls(p.delta) + '">(' + money(p.delta, { sign: true, d: 0 }) + ')</span></b></div>'
       + '</div>';
   }).join('');
+  const marginLevs = sc.posResults.filter(p => p.isSpotMargin).map(p => p.lev || 1), maxLev = marginLevs.length ? Math.max(...marginLevs) : 0;
   return '<div id="deriv-scen-out" class="scn-out">'
     + '<p class="scn-q">Si las criptos ' + mv + (sc.btcAfter > 0 ? ', BTC pasaría de <b>' + nf(sc.btcNow, 0) + ' $</b> a <b>' + nf(sc.btcAfter, 0) + ' $</b>' : '') + '.</p>'
     + '<div class="scn-result ' + tone + '"><small>Tu dinero en cripto y derivados</small>'
@@ -583,9 +513,9 @@ function renderDerivScenarioOutHTML(ctx) {
     + '<div class="scn-delta ' + tone + '">' + money(sc.totalImpact, { sign: true, d: 0 }) + (pctTot != null ? ' · ' + pct(pctTot, 0) : '') + '</div></div>'
     + '<div class="scn-split"><div><small>Cripto sin préstamo (1×)</small><b class="' + cls(sc.spotShock) + '">' + money(sc.spotShock, { sign: true, d: 0 }) + '</b></div><div><small>Con préstamo y derivados</small><b class="' + cls(sc.derivShock) + '">' + money(sc.derivShock, { sign: true, d: 0 }) + '</b></div></div>'
     + pos
-    + (sc.planNote ? (sc.hitPlanLiq ? '<div class="callout err mt-8"><b>Escalera del Plan:</b> ' + esc(sc.planNote) + '</div>' : '<p class="note mt-8">' + esc(sc.planNote) + '</p>') : '')
-    + (sc.hitLiqCount ? '<div class="callout err mt-8"><b>' + sc.hitLiqCount + (sc.hitLiqCount === 1 ? ' posición se liquidaría' : ' posiciones se liquidarían') + '</b> en este escenario: perderías su capital.</div>' : '')
-    + (sc.posResults.some(p => p.isSpotMargin) ? '<p class="note mt-8">La deuda en USDC no cambia con el precio: con ' + nf(Math.max(...sc.posResults.filter(p => p.isSpotMargin).map(p => p.lev || 1)), 2) + '× tu capital se mueve unas ' + nf(Math.max(...sc.posResults.filter(p => p.isSpotMargin).map(p => p.lev || 1)), 1) + ' veces lo que se mueve el precio.</p>' : '')
+    + (sc.planNote ? (sc.hitPlanLiq ? callout('<b>Escalera del Plan:</b> ' + esc(sc.planNote), 'err mt-8') : '<p class="note mt-8">' + esc(sc.planNote) + '</p>') : '')
+    + (sc.hitLiqCount ? callout('<b>' + sc.hitLiqCount + (sc.hitLiqCount === 1 ? ' posición se liquidaría' : ' posiciones se liquidarían') + '</b> en este escenario: perderías su capital.', 'err mt-8') : '')
+    + (maxLev ? '<p class="note mt-8">La deuda en USDC no cambia con el precio: con ' + nf(maxLev, 2) + '× tu capital se mueve unas ' + nf(maxLev, 1) + ' veces lo que se mueve el precio.</p>' : '')
     + '</div>';
 }
 
@@ -600,29 +530,28 @@ function renderDerivsView(ctx, isMobile = false) {
     .map((r, i) => ({ ...r, rungNum: i + 1 }))
     .filter(r => r.enabled && r.amountUsd > 0);
   const kpis = '<div class="kpi-strip mb-16">'
-    + '<div class="kpi-card"><small>Capital en riesgo</small><b>' + money(ds.equityEUR, { d: 0 }) + '</b><span>' + posLbl + ' · margen ' + money(ds.totalMarginEUR, { d: 0 }) + '</span></div>'
-    + '<div class="kpi-card"><small>Exposición neta</small><b class="' + cls(ds.netExposureEUR) + '">' + money(ds.netExposureEUR, { sign: true, d: 0 }) + '</b><span>Bruta ' + money(ds.grossNotionalEUR, { d: 0 }) + '</span></div>'
-    + '<div class="kpi-card"><small>Ganancia / pérdida</small><b class="' + cls(ds.totalPnlEUR) + '">' + money(ds.totalPnlEUR, { sign: true, d: 0 }) + '</b><span>Abierto estimado</span></div>'
-    + '<div class="kpi-card"><small>Liquidación más cercana</small><b class="' + (ds.minLiqDist != null && ds.minLiqDist < 12 ? 'down' : ds.minLiqDist != null && ds.minLiqDist < 22 ? 'warn' : '') + '">' + (ds.minLiqDist != null ? '−' + nf(ds.minLiqDist, 1) + '\u00A0%' : '—') + '</b><span>' + (ds.atRiskCount ? ds.atRiskCount + ' en atención' : 'Margen holgado') + '</span></div></div>';
+    + kpiCard('Capital en riesgo', money(ds.equityEUR, { d: 0 }), posLbl + ' · margen ' + money(ds.totalMarginEUR, { d: 0 }))
+    + kpiCard('Exposición neta', money(ds.netExposureEUR, { sign: true, d: 0 }), 'Bruta ' + money(ds.grossNotionalEUR, { d: 0 }), cls(ds.netExposureEUR))
+    + kpiCard('Ganancia / pérdida', money(ds.totalPnlEUR, { sign: true, d: 0 }), 'Abierto estimado', cls(ds.totalPnlEUR))
+    + kpiCard('Liquidación más cercana', ds.minLiqDist != null ? '−' + nf(ds.minLiqDist, 1) + '\u00A0%' : '—', ds.atRiskCount ? ds.atRiskCount + ' en atención' : 'Margen holgado', ds.minLiqDist != null && ds.minLiqDist < 12 ? 'down' : ds.minLiqDist != null && ds.minLiqDist < 22 ? 'warn' : '') + '</div>';
 
-  const posPanel = '<section class="panel ' + (isMobile ? '' : 'span8') + '"><div class="module-title"><b>Posiciones abiertas (' + ders.length + ')</b>' + btn(ico('plus') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>'
-    + (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados ni margen abierto', 'Conecta OKX/Kraken o pulsa «+ Derivado» para registrar una posición manual.'))
+  const posPanel = panel('Posiciones abiertas (' + ders.length + ')',
+    (ders.length ? '<div class="deriv-grid">' + ders.map(derivCardHTML).join('') + '</div>' : compactEmpty('Sin derivados ni margen abierto', 'Conecta OKX/Kraken o pulsa «+ Derivado» para registrar una posición manual.'))
     + (orders.length || planLadder.length
       ? '<div class="deriv-orders-box mt-14"><div class="module-title"><b>' + (orders.length ? 'Órdenes abiertas en OKX (' + orders.length + ')' : 'Órdenes previstas del Plan (' + planLadder.length + ')') + '</b><button type="button" class="link-btn" data-go="inversiones" data-inv-plan="1">Editar en Plan ›</button></div>'
         + (orders.length
-          ? orders.slice(0, 6).map(o => '<div class="deriv-ord-line"><span class="tag ok">OKX</span><span>' + esc(o.symbol) + ' · ' + nf(o.price, 0) + ' $</span><b>' + nf(o.amountUsd, 0) + ' USDC</b></div>').join('')
-          : planLadder.slice(0, 6).map(r => '<div class="deriv-ord-line"><span class="tag">Plan E' + r.rungNum + '</span><span>' + esc(planSym) + ' @ ' + nf(r.priceUsd, 0) + ' $</span><b>' + nf(r.amountUsd, 0) + ' USDC</b></div>').join(''))
-        + '</div>'
-      : '')
-    + '</section>';
+          ? orders.slice(0, 6).map(o => '<div class="deriv-ord-line">' + tag('OKX', 'ok') + '<span>' + esc(o.symbol) + ' · ' + nf(o.price, 0) + ' $</span><b>' + nf(o.amountUsd, 0) + ' USDC</b></div>').join('')
+          : planLadder.slice(0, 6).map(r => '<div class="deriv-ord-line">' + tag('Plan E' + r.rungNum) + '<span>' + esc(planSym) + ' @ ' + nf(r.priceUsd, 0) + ' $</span><b>' + nf(r.amountUsd, 0) + ' USDC</b></div>').join(''))
+        + '</div>' : ''),
+    isMobile ? '' : 'span8', bAct(ico('plus') + 'Derivado', 'add-deriv', 'ghost small'));
 
-  const scenPanel = '<section class="panel scn-panel ' + (isMobile ? '' : 'span4') + '"><div class="module-title"><b>¿Y si el precio cambia?</b><b id="pv-derivShock" class="scn-pill ' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b></div>'
-    + '<div class="scn-scale" aria-hidden="true"><span>−60 %</span><span>0</span><span>+150 %</span></div>'
+  const scenPanel = panel('¿Y si el precio cambia?',
+    '<div class="scn-scale" aria-hidden="true"><span>−60 %</span><span>0</span><span>+150 %</span></div>'
     + '<input type="range" class="deriv-shock-slider" min="-60" max="150" step="5" value="' + marketShock + '" data-deriv-shock="1">'
     + '<div class="deriv-scen-chips my-10">' + [-40, -25, -15, 25, 50, 100].map(n => '<button type="button" class="chip" data-scenario="' + n + '" aria-pressed="' + (marketShock === n) + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '%</button>').join('') + '</div>'
     + (planLadder.length ? '<label class="deriv-plan-toggle mb-10"><input type="checkbox" ' + (derivIncludePlan ? 'checked' : '') + ' data-deriv-include-plan="1"><span>Avisar si en las bajadas entrarían las compras previstas del Plan</span></label>' : '')
-    + renderDerivScenarioOutHTML(ctx)
-    + '</section>';
+    + renderDerivScenarioOutHTML(ctx),
+    'scn-panel' + (isMobile ? '' : ' span4'), '<b id="pv-derivShock" class="scn-pill ' + cls(marketShock) + '">' + (marketShock > 0 ? '+' : '') + marketShock + ' %</b>');
 
   return kpis + (isMobile ? posPanel + scenPanel : '<div class="grid">' + posPanel + scenPanel + '</div>');
 }
@@ -631,54 +560,38 @@ function vInvDesktop() {
   const ctx = buildPortfolioContext(), { list, total, day, pm, dn, gain, coverage, ders, ds, ops } = ctx;
   const wl = watchlistSymbols(list);
   const refreshBtn = btn(ico('sync'), state.settings.worker ? 'data-act="refresh" aria-label="Actualizar" title="Actualizar"' : 'data-act="prices" aria-label="Actualizar precios" title="Actualizar precios"', 'iconbtn');
-  const primaryAct = invTab === 'derivs'
-    ? btn(ico('plus') + 'Derivado', 'data-act="add-deriv"', 'primary')
-    : invTab === 'radar'
-      ? btn(ico('sync') + 'Actualizar radar', 'data-act="market-radar"', 'primary')
-      : btn(ico('plus') + 'Operación', 'data-act="add-op"', 'primary');
-  const acts = refreshBtn + primaryAct;
+  const primaryAct = invTab === 'derivs' ? bAct(ico('plus') + 'Derivado', 'add-deriv', 'primary') : invTab === 'radar' ? bAct(ico('sync') + 'Actualizar radar', 'market-radar', 'primary') : bAct(ico('plus') + 'Operación', 'add-op', 'primary');
 
   let tabBody = '';
-  if (invTab === 'plan') {
-    tabBody = renderStrategyView(false);
-  } else if (invTab === 'derivs') {
-    tabBody = renderDerivsView(ctx, false);
-  } else if (invTab === 'ops') {
-    const okxHistBtns = (state.workerInfo?.exchanges?.okx ? btn('Importar OKX BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'ghost small') : '') + (state.workerInfo?.exchanges?.okx_eth ? btn('Importar OKX ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'ghost small') : '');
-    tabBody = '<section class="panel"><div class="module-title"><b>Historial de operaciones (' + ops.length + ')</b><div class="row">' + okxHistBtns + (state.workerInfo?.exchanges?.kucoin ? btn('Importar KuCoin API', 'data-act="sync-hist" data-id="kucoin"', 'ghost small') : '') + (state.workerInfo?.exchanges?.kraken ? btn('Importar Kraken API', 'data-act="sync-hist" data-id="kraken"', 'ghost small') : '') + '</div></div>' + opsTable(ops) + '</section>';
+  if (invTab === 'plan') tabBody = renderStrategyView(false);
+  else if (invTab === 'derivs') tabBody = renderDerivsView(ctx, false);
+  else if (invTab === 'ops') {
+    const ex = state.workerInfo?.exchanges || {};
+    const histBtns = [['okx', 'Importar OKX BTC_CORE'], ['okx_eth', 'Importar OKX ETH_ALPHA'], ['kucoin', 'Importar KuCoin API'], ['kraken', 'Importar Kraken API']].filter(([k]) => ex[k]).map(([k, l]) => bAct(l, 'sync-hist', 'ghost small', k)).join('');
+    tabBody = panel('Historial de operaciones (' + ops.length + ')', opsTable(ops), '', '<div class="row">' + histBtns + '</div>');
   } else if (invTab === 'radar') {
     const intel = state.market[selectedSymbol];
     tabBody = '<div class="grid"><div class="span7">' + renderRadarPanel(false) + '</div>'
-      + '<section class="panel span5"><div class="module-title"><b>Noticias de ' + esc(selectedSymbol) + '</b>' + btn('Cargar noticias', 'data-act="asset-intel" data-id="' + esc(selectedSymbol) + '"', 'ghost small') + '</div>'
-      + (intel?.news?.length ? intel.news.slice(0, 6).map(n => '<a class="account-line" href="' + safeHref(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') : compactEmpty('Sin noticias cargadas', 'Pulsa «Cargar noticias» para consultar titulares recientes de ' + esc(selectedSymbol) + '.'))
-      + '</section></div>';
+      + panel('Noticias de ' + esc(selectedSymbol), intel?.news?.length ? newsListHTML(intel.news) : compactEmpty('Sin noticias cargadas', 'Pulsa «Cargar noticias» para consultar titulares recientes de ' + esc(selectedSymbol) + '.'), 'span5', bAct('Cargar noticias', 'asset-intel', 'ghost small', selectedSymbol)) + '</div>';
   } else {
-    tabBody = '<div class="grid"><section class="panel span7"><div class="module-title"><b>Posiciones en cartera (' + list.length + ')</b><span class="faint">' + (coverage >= 80 ? 'Coste FIFO ' + nf(coverage, 0) + '% · ' + money(gain, { sign: true, d: 0 }) : 'Coste parcial') + '</span></div>'
-      + (list.length ? list.map(holdingRow).join('') : compactEmpty('Cartera spot vacía', 'Importa un CSV o conecta un exchange.', btn('Importar', 'data-act="import"', 'small')))
-      + '</section><section class="panel span5"><div class="module-title"><b>Exposición por activo</b><span class="faint">sin restar préstamos</span></div>'
-      + (dn.length ? '<div class="donutwrap">' + donut(dn, { id: 'inv', label: 'expuesto', total: pm.total }) + '<div>' + dn.map(([k, v, col, n]) => '<div class="exposure-row"><i style="background:' + col + '"></i><span>' + esc(n) + '</span><b>' + nf(pm.total ? v / pm.total * 100 : 0, 1) + '\u00A0%</b></div>').join('') + '</div></div>' : compactEmpty('Sin exposición', 'Añade activos para ver la distribución.'))
-      + '</section></div>';
+    tabBody = '<div class="grid">'
+      + panel('Posiciones en cartera (' + list.length + ')', list.length ? list.map(holdingRow).join('') : compactEmpty('Cartera spot vacía', 'Importa un CSV o conecta un exchange.', bAct('Importar', 'import', 'small')), 'span7', '<span class="faint">' + (coverage >= 80 ? 'Coste FIFO ' + nf(coverage, 0) + '% · ' + money(gain, { sign: true, d: 0 }) : 'Coste parcial') + '</span>')
+      + panel('Exposición por activo', dn.length ? exposureBoxHTML(dn, pm.total) : compactEmpty('Sin exposición', 'Añade activos para ver la distribución.'), 'span5', '<span class="faint">sin restar préstamos</span>') + '</div>';
   }
 
   const dersLbl = ders.length === 1 ? '1 derivado abierto' : ders.length + ' derivados abiertos';
-  const tabBar = '<div class="tab-bar">'
-    + '<div class="seg"><button type="button" data-invtab="spot" aria-pressed="' + (invTab === 'spot') + '">Cartera Spot (' + list.length + ')</button><button type="button" data-invtab="derivs" aria-pressed="' + (invTab === 'derivs') + '">Derivados (' + ders.length + ')</button><button type="button" data-invtab="ops" aria-pressed="' + (invTab === 'ops') + '">Operaciones (' + ops.length + ')</button><button type="button" data-invtab="radar" aria-pressed="' + (invTab === 'radar') + '">Radar y Noticias</button><button type="button" data-invtab="plan" aria-pressed="' + (invTab === 'plan') + '">Plan</button></div>'
-    + '</div>';
+  const tabBar = '<div class="tab-bar">' + segBtns('data-invtab', [['spot', 'Cartera Spot (' + list.length + ')'], ['derivs', 'Derivados (' + ders.length + ')'], ['ops', 'Operaciones (' + ops.length + ')'], ['radar', 'Radar y Noticias'], ['plan', 'Plan']], invTab) + '</div>';
 
   const marketHeader = invTab === 'spot'
-    ? '<div class="market-terminal mb-16">'
-      + marketChartDeck(selectedSymbol)
-      + '<aside class="panel"><div class="module-title"><b>Seguimiento</b>' + btn('+ Activo', 'data-act="add-watch"', 'ghost small') + '</div>'
-      + '<div class="watchlist-panel">' + wl.map(s => {
+    ? '<div class="market-terminal mb-16">' + marketChartDeck(selectedSymbol)
+      + '<aside class="panel"><div class="module-title"><b>Seguimiento</b>' + bAct('+ Activo', 'add-watch', 'ghost small') + '</div><div class="watchlist-panel">' + wl.map(s => {
         const p = state.prices[s], eur = priceEUR(s), canRm = !!state.watchlist?.[s] && !list.some(x => x.asset === s);
         const rowBtn = '<button type="button" class="wl-row" data-select-sym="' + esc(s) + '" aria-current="' + (selectedSymbol === s) + '">' + assetAvatar(s, false, 'sm') + '<span class="wl-main"><b>' + esc(s) + '</b><small>' + esc(state.assets[s]?.name || { USDT: 'Tether', USDC: 'USD Coin' }[s] || CLASS_NAMES[assetCls(s)] || '') + '</small></span><span class="r"><b data-live-price="' + esc(s) + '">' + fmtAssetPrice(s, eur) + '</b><small data-live-chg="' + esc(s) + '" class="' + cls(p?.chg) + '">' + (p?.chg != null ? pct(p.chg) : '') + '</small></span></button>';
         return canRm ? '<div class="wl-item">' + rowBtn + '<button type="button" class="wl-rm" data-act="rm-watch" data-id="' + esc(s) + '" aria-label="Quitar ' + esc(s) + '" title="Quitar de seguimiento">×</button></div>' : rowBtn;
-      }).join('') + '</div></aside></div>'
-    : '';
+      }).join('') + '</div></aside></div>' : '';
 
-  return head('Mercados', 'Cartera ' + money(total, { d: 0 }) + ' · ' + money(day, { sign: true, d: 0 }) + ' hoy · ' + (ders.length ? dersLbl + ' (' + money(ds.equityEUR, { d: 0 }) + ')' : 'sin derivados'), acts)
-    + (invTab === 'spot' ? marketHeader + tabBar : tabBar)
-    + tabBody;
+  return head('Mercados', 'Cartera ' + money(total, { d: 0 }) + ' · ' + money(day, { sign: true, d: 0 }) + ' hoy · ' + (ders.length ? dersLbl + ' (' + money(ds.equityEUR, { d: 0 }) + ')' : 'sin derivados'), refreshBtn + primaryAct)
+    + (invTab === 'spot' ? marketHeader + tabBar : tabBar) + tabBody;
 }
 
 // Pregunta en un toque si el beneficiario de una transferencia eres tú (traspaso entre tus cuentas, no gasto)
@@ -750,8 +663,8 @@ function renderMovsListHTML(rows, isDesktop) {
 }
 // Piezas comunes de Movimientos: las usan la vista móvil y la de escritorio
 const monthStripHTML = months => '<div class="months">' + months.map(m => '<button type="button" data-month="' + m + '" aria-pressed="' + (filt.m === m) + '">' + MONTHS[+m.slice(5) - 1] + (m.slice(0, 4) !== today().slice(0, 4) ? ' ' + m.slice(2, 4) : '') + '</button>').join('') + '<button type="button" data-month="" aria-pressed="' + (!filt.m) + '">Todo</button></div>';
-const movTypeSegHTML = (clsName = '') => '<div class="seg ' + clsName + '">' + [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']].map(([k, n]) => '<button type="button" data-ftype="' + k + '" aria-pressed="' + (filt.type === k) + '">' + n + '</button>').join('') + '</div>';
-const movViewSegHTML = cal => filt.m ? '<div class="seg"><button type="button" data-movview="list" aria-pressed="' + (movView === 'list') + '">Barras</button><button type="button" data-movview="cal" aria-pressed="' + (movView === 'cal') + '">' + cal + '</button></div>' : '';
+const movTypeSegHTML = (clsName = '') => segBtns('data-ftype', [['', 'Todo'], ['out', 'Gastos'], ['in', 'Ingresos'], ['int', 'Internos']], filt.type, clsName);
+const movViewSegHTML = cal => filt.m ? segBtns('data-movview', [['list', 'Barras'], ['cal', cal]], movView) : '';
 const movSearchHTML = ph => '<div class="search mov-search">' + ico('search') + '<input type="search" id="f-q" value="' + esc(filt.q) + '" placeholder="' + ph + '" aria-label="Buscar"></div>';
 const movAccSelHTML = (accs, clsName) => accs.length > 1 ? '<select id="f-acc" aria-label="Filtrar por cuenta" class="' + clsName + '"><option value="">Todas las cuentas</option>' + accs.map(a => '<option value="' + esc(a.id) + '"' + (filt.acc === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' : '';
 const movBadgesHTML = (extra = '') => {
@@ -766,36 +679,26 @@ const movVsPrevHTML = c => {
   const good = c.exp <= c.prevExp, pm = monthAdd(filt.m, -1);
   return '<div class="position-status mt-4"><span class="pill ' + (good ? 'up' : 'down') + '">' + (good ? '▼ ' : '▲ ') + nf(Math.abs((c.exp - c.prevExp) / c.prevExp * 100), 0, 0) + '\u00A0%</span><span>vs. ' + (narrow() ? MONTHS[+pm.slice(5) - 1] : monthLong(pm).split(' ')[0]) + ' (' + money(c.prevExp, { d: 0 }) + ')</span></div>';
 };
-const movDupHTML = n => n ? '<div class="callout warn mb-12"><span><b>' + n + (n === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + btn('Limpiar', 'data-act="dedupe-tx"', 'primary small') + '</div>' : '';
+const movDupHTML = n => n ? callout('<span><b>' + n + (n === 1 ? ' posible duplicado' : ' posibles duplicados') + '</b> por cambio de fecha bancaria.</span>' + bAct('Limpiar', 'dedupe-tx', 'primary small'), 'warn mb-12') : '';
 function vMovsDesktop() {
   if (!state.tx.length) {
     return head('Movimientos', 'Ingresos, gastos, suscripciones y flujo mensual')
-      + '<div class="panel"><div class="empty"><b>Aún no hay movimientos</b>Importa el extracto de tu banco o conecta Open Banking.<div class="row mt-12 center">' + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'primary') + btn(ico('link') + 'Conectar banco', 'data-act="bank-connect"') + '</div></div></div>';
+      + '<div class="panel"><div class="empty"><b>Aún no hay movimientos</b>Importa el extracto de tu banco o conecta Open Banking.<div class="row mt-12 center">' + bAct(ico('upload') + 'Importar extracto', 'import', 'primary') + bAct(ico('link') + 'Conectar banco', 'bank-connect') + '</div></div></div>';
   }
   const c = buildMovsContext(), { months, rows, inc, exp, heroLbl, heroVal, otrosCount, canReapply, dupCount, bankAccs } = c;
-  const mName = filt.m ? monthLong(filt.m) : 'todo el historial';
-  const recs = recurring().slice(0, 5);
+  const mName = filt.m ? monthLong(filt.m) : 'todo el historial', recs = recurring().slice(0, 5);
   return head('Movimientos', 'Actividad de ' + mName,
-    (canReapply ? btn('Reaplicar reglas', 'data-act="reapply-rules"', 'ghost') : '')
-    + (otrosCount ? btn(ico('brain') + 'Clasificar ' + otrosCount, 'data-act="ai-cat"', 'ghost') : '')
-    + btn(ico('upload') + 'Importar', 'data-act="import"', 'ghost')
-    + btn(ico('plus') + 'Apuntar', 'data-act="quick"', 'primary'))
-    + '<div class="mb-16">' + monthStripHTML(months) + '</div>'
-    + selfTransferCalloutHTML(filt.m)
-    + '<div class="grid">'
-    + '<section class="panel span8"><div class="mov-hero-head"><div><div class="faint mov-eyebrow">' + heroLbl + ' en ' + mName + '</div><div class="big mt-4">' + moneyBig(heroVal) + '</div>'
-    + movVsPrevHTML(c) + '</div>'
-    + '<div class="mov-hero-right"><div class="inline-metrics"><div><small>Ingresos</small><b class="up">' + money(inc, { d: 0 }) + '</b></div><div><small>Balance</small><b class="' + cls(inc - exp) + '">' + money(inc - exp, { sign: true, d: 0 }) + '</b></div></div>'
-    + movViewSegHTML('Calendario') + '</div></div>'
-    + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m) + '<p class="note">' + (filt.day ? 'Día ' + (+filt.day.slice(8)) + ' seleccionado · toca otra vez para quitarlo' : 'Toca una barra para filtrar por día') + '</p>') : svgMonths(months.slice(0, 12).reverse()))
-    + '</section>'
+    (canReapply ? bAct('Reaplicar reglas', 'reapply-rules', 'ghost') : '')
+    + (otrosCount ? bAct(ico('brain') + 'Clasificar ' + otrosCount, 'ai-cat', 'ghost') : '')
+    + bAct(ico('upload') + 'Importar', 'import', 'ghost') + bAct(ico('plus') + 'Apuntar', 'quick', 'primary'))
+    + '<div class="mb-16">' + monthStripHTML(months) + '</div>' + selfTransferCalloutHTML(filt.m) + '<div class="grid">'
+    + '<section class="panel span8"><div class="mov-hero-head"><div><div class="faint mov-eyebrow">' + heroLbl + ' en ' + mName + '</div><div class="big mt-4">' + moneyBig(heroVal) + '</div>' + movVsPrevHTML(c) + '</div>'
+    + '<div class="mov-hero-right"><div class="inline-metrics"><div><small>Ingresos</small><b class="up">' + money(inc, { d: 0 }) + '</b></div><div><small>Balance</small><b class="' + cls(inc - exp) + '">' + money(inc - exp, { sign: true, d: 0 }) + '</b></div></div>' + movViewSegHTML('Calendario') + '</div></div>'
+    + (filt.m ? (movView === 'cal' ? spendCalendarHTML(filt.m) : svgDays(filt.m) + '<p class="note">' + (filt.day ? 'Día ' + (+filt.day.slice(8)) + ' seleccionado · toca otra vez para quitarlo' : 'Toca una barra para filtrar por día') + '</p>') : svgMonths(months.slice(0, 12).reverse())) + '</section>'
     + '<aside class="panel span4">' + movCatsHTML(c)
     + (recs.length ? '<div class="label">Gastos recurrentes</div>' + recs.map(r => { const rc = catById(r.cat); return '<div class="upcoming-line rec-line">' + catAvatar(rc, 'sm') + '<span><b>' + esc(fmtMerchant(r.name)) + '</b><small>' + esc(rc.name) + ' · ' + r.months + ' meses</small></span><strong>' + money(-r.amount, { d: 0 }) + '</strong></div>'; }).join('') : '') + '</aside>'
     + '<section class="panel span12"><div class="mov-filter-bar">' + movSearchHTML('Buscar comercio, persona, concepto…') + movAccSelHTML(bankAccs, 'mov-acc-sel') + movTypeSegHTML()
-    + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>'
-    + movBadgesHTML() + movDupHTML(dupCount)
-    + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div>'
-    + '</section></div>';
+    + btn('CSV', 'data-act="export-tx-csv" title="Exportar movimientos filtrados"', 'ghost small') + '</div>' + movBadgesHTML() + movDupHTML(dupCount) + '<div id="mov-list">' + renderMovsListHTML(rows, true) + '</div></section></div>';
 }
 
 // ===== 4. Cuentas y Detalle de Cuenta =====
@@ -810,36 +713,28 @@ function vAccountDetail(accId) {
   const ebOpen = !!(a.kind === 'bank' && state.workerInfo?.openBanking);
   const ebRenew = a.ebUid && (a.ebLastError || (a.ebValidUntil && a.ebValidUntil <= addDays(today(), 14)));
   const isSan = instKey(a) === 'santander';
-  const acts = btn('← Todas', 'data-act="acc-back"', 'ghost') + btn('Editar', 'data-act="edit-acc" data-id="' + a.id + '"', 'ghost')
+  const acts = bAct('← Todas', 'acc-back', 'ghost') + bAct('Editar', 'edit-acc', 'ghost', a.id)
     + (isCash
       ? (a.ebUid
-        ? btn(ico('sync') + 'Sincronizar', 'data-act="sync-banks"', 'primary') + (ebRenew ? btn('Renovar PSD2', 'data-act="bank-connect"', 'ghost') : '') + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'ghost')
-        : (ebOpen ? btn(ico('bank') + 'Conectar Enable Banking', isSan ? 'data-act="eb-quick-santander"' : 'data-act="bank-connect"', 'primary') + btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'ghost') : btn(ico('upload') + 'Importar extracto', 'data-act="import"', 'primary')))
-      : (a.api ? btn(ico('sync') + 'Sincronizar', 'data-act="refresh"', 'primary') : btn('+ Operación', 'data-act="add-op"', 'primary')));
+        ? bAct(ico('sync') + 'Sincronizar', 'sync-banks', 'primary') + (ebRenew ? bAct('Renovar PSD2', 'bank-connect', 'ghost') : '') + bAct(ico('upload') + 'Importar extracto', 'import', 'ghost')
+        : (ebOpen ? bAct(ico('bank') + 'Conectar Enable Banking', isSan ? 'eb-quick-santander' : 'bank-connect', 'primary') + bAct(ico('upload') + 'Importar extracto', 'import', 'ghost') : bAct(ico('upload') + 'Importar extracto', 'import', 'primary')))
+      : (a.api ? bAct(ico('sync') + 'Sincronizar', 'refresh', 'primary') : bAct('+ Operación', 'add-op', 'primary')));
 
-  const ebWarn = a.ebUid && a.ebValidUntil && a.ebValidUntil <= addDays(today(), 7)
-    ? '<div class="callout warn mt-12">Autorización PSD2 próxima a caducar o caducada (' + esc(a.ebValidUntil.slice(0, 10)) + '). ' + btn('Renovar', 'data-act="bank-connect"', 'small') + '</div>'
-    : '';
-  const ebErr = a.ebUid && a.ebLastError
-    ? '<div class="callout err mt-12">' + esc(a.ebLastError) + ' ' + btn('Reautorizar', isSan ? 'data-act="eb-quick-santander"' : 'data-act="bank-connect"', 'small') + '</div>'
-    : '';
+  const ebWarn = a.ebUid && a.ebValidUntil && a.ebValidUntil <= addDays(today(), 7) ? callout('Autorización PSD2 próxima a caducar o caducada (' + esc(a.ebValidUntil.slice(0, 10)) + '). ' + bAct('Renovar', 'bank-connect', 'small'), 'warn mt-12') : '';
+  const ebErr = a.ebUid && a.ebLastError ? callout(esc(a.ebLastError) + ' ' + bAct('Reautorizar', isSan ? 'eb-quick-santander' : 'bank-connect', 'small'), 'err mt-12') : '';
   const ebExcelCallout = (a.kind === 'bank' && !a.ebUid && typeof hasUploadedBankExcel === 'function' && hasUploadedBankExcel(a.id))
-    ? '<div class="callout warn mt-12">Esta cuenta muestra datos de un Excel subido manualmente. ' + btn('Eliminar Excel y usar solo Enable Banking', 'data-act="purge-bank-excel" data-id="' + a.id + '"', 'small') + '</div>'
+    ? callout('Esta cuenta muestra datos de un Excel subido manualmente. ' + bAct('Eliminar Excel y usar solo Enable Banking', 'purge-bank-excel', 'small', a.id), 'warn mt-12')
     : (a.kind === 'bank' && !a.ebUid && a.ebPending)
-      ? '<div class="callout info mt-12">Excel eliminado. Autoriza tu cuenta en Enable Banking para sincronizar saldo y movimientos en vivo. ' + btn(isSan ? 'Autorizar Santander ahora' : 'Autorizar banco', isSan ? 'data-act="eb-quick-santander"' : 'data-act="bank-connect"', 'primary small') + '</div>'
-      : '';
+      ? callout('Excel eliminado. Autoriza tu cuenta en Enable Banking para sincronizar saldo y movimientos en vivo. ' + bAct(isSan ? 'Autorizar Santander ahora' : 'Autorizar banco', isSan ? 'eb-quick-santander' : 'bank-connect', 'primary small'), 'info mt-12') : '';
 
   return head(esc(a.name), (KIND_NAMES[a.kind] || 'Cuenta') + (a.iban ? ' · •••• ' + esc(a.iban.slice(-4)) : '') + (a.address ? ' · ' + esc(a.address.slice(0, 10) + '…' + a.address.slice(-6)) : ''), acts)
-    + '<div class="grid">'
-    + '<section class="panel span4"><div class="position-eyebrow">Saldo en cuenta</div><div class="position-value">' + moneyBig(valAcc) + '</div><div class="position-status">' + (a.ebUid ? '<span class="tag ok">Open Banking PSD2</span>' : state.apiBal[a.id] ? '<span class="tag ok">Sincronización API</span>' : '<span class="tag">Manual / Importada</span>') + (apiSyncTs ? ' <small class="faint">' + fmtDate(new Date(apiSyncTs).toISOString().slice(0, 10)) + '</small>' : '') + '</div>'
+    + '<div class="grid"><section class="panel span4"><div class="position-eyebrow">Saldo en cuenta</div><div class="position-value">' + moneyBig(valAcc) + '</div><div class="position-status">' + (a.ebUid ? tag('Open Banking PSD2', 'ok') : state.apiBal[a.id] ? tag('Sincronización API', 'ok') : tag('Manual / Importada')) + (apiSyncTs ? ' <small class="faint">' + fmtDate(new Date(apiSyncTs).toISOString().slice(0, 10)) + '</small>' : '') + '</div>'
     + ebErr + ebWarn + ebExcelCallout
     + (!isCash ? '<div class="label">Activos en cartera (' + rows.length + ')</div>' + (rows.length ? '<div class="kv">' + rows.map(r => '<dt>' + esc(r.asset) + ' <span class="faint">' + nf(r.qty, r.qty < 1 ? 6 : 2, 0) + '</span></dt><dd>' + money(r.eur, { d: 0 }) + '</dd>').join('') + '</div>' : '<p class="muted">Sin activos registrados.</p>') : '')
-    + (ders.length ? '<div class="label">Derivados (' + ders.length + ')</div>' + ders.map(d => '<button type="button" class="upcoming-line rec-line acc-deriv-row" ' + (d.api ? 'data-select-sym="' + esc(d.markSym) + '"' : 'data-deriv="' + esc(d.id) + '"') + '><span class="tag ' + (d.side === 'short' ? 'err' : 'ok') + '">' + (d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : '') + '</span><span><b>' + esc(d.instr) + '</b><small>Margen ' + money(d.marginEUR, { d: 0 }) + '</small></span><strong class="' + cls(d.pnlEUR) + '">' + money(d.pnlEUR, { sign: true }) + '</strong></button>').join('') : '')
-    + (!isCash && state.apiBal[a.id] && !ops.length ? '<div class="callout info mt-12">Saldos en vivo por API. Importa tu historial CSV si necesitas coste FIFO.</div>' : '')
-    + '</section>'
-    + '<section class="panel span8"><div class="module-title"><b>' + (isCash ? 'Movimientos (' + txs.length + ')' : 'Operaciones registradas (' + ops.length + ')') + '</b>' + (isCash && txs.length ? '<button type="button" class="link-btn" data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ acc: a.id, all: true, m: '', type: '' })) + '\'>Ver en Movimientos</button>' : '') + '</div>'
-    + (isCash ? (txs.length ? txs.slice(0, 80).map(txItem).join('') + (txs.length > 80 ? '<p class="note trunc-note">Mostrando 80 de ' + txs.length + ' movimientos. Abre «Ver en Movimientos» para el historial completo.</p>' : '') : compactEmpty('Sin movimientos', 'Importa un extracto o apunta un gasto.')) : opsTable(ops, true))
-    + '</section></div>';
+    + (ders.length ? '<div class="label">Derivados (' + ders.length + ')</div>' + ders.map(d => '<button type="button" class="upcoming-line rec-line acc-deriv-row" ' + (d.api ? 'data-select-sym="' + esc(d.markSym) + '"' : 'data-deriv="' + esc(d.id) + '"') + '>' + tag((d.side === 'short' ? 'Corto' : 'Largo') + (d.lev ? ' ' + d.lev + '×' : ''), d.side === 'short' ? 'err' : 'ok') + '<span><b>' + esc(d.instr) + '</b><small>Margen ' + money(d.marginEUR, { d: 0 }) + '</small></span><strong class="' + cls(d.pnlEUR) + '">' + money(d.pnlEUR, { sign: true }) + '</strong></button>').join('') : '')
+    + (!isCash && state.apiBal[a.id] && !ops.length ? callout('Saldos en vivo por API. Importa tu historial CSV si necesitas coste FIFO.', 'info mt-12') : '') + '</section>'
+    + panel(isCash ? 'Movimientos (' + txs.length + ')' : 'Operaciones registradas (' + ops.length + ')', isCash ? (txs.length ? txs.slice(0, 80).map(txItem).join('') + (txs.length > 80 ? '<p class="note trunc-note">Mostrando 80 de ' + txs.length + ' movimientos. Abre «Ver en Movimientos» para el historial completo.</p>' : '') : compactEmpty('Sin movimientos', 'Importa un extracto o apunta un gasto.')) : opsTable(ops, true), 'span8', isCash && txs.length ? '<button type="button" class="link-btn" ' + goMovs({ acc: a.id, all: true, m: '', type: '' }) + '>Ver en Movimientos</button>' : '')
+    + '</div>';
 }
 
 const ACC_GROUPS = [['bank', 'Bancos'], ['cash', 'Efectivo'], ['exchange', 'Exchanges'], ['broker', 'Brókeres y fondos'], ['wallet', 'Monederos']];
@@ -854,12 +749,12 @@ function vCuentasDesktop() {
   if (activeAccId) return vAccountDetail(activeAccId);
   const nw = netWorth();
   if (!state.accounts.length) {
-    return head('Cuentas', 'Conecta tus bancos, exchanges, brókeres y wallets.', btn(ico('link') + 'Conectar', 'data-act="connect-hub"', 'primary'))
+    return head('Cuentas', 'Conecta tus bancos, exchanges, brókeres y wallets.', bAct(ico('link') + 'Conectar', 'connect-hub', 'primary'))
       + '<div class="panel"><div class="empty"><b>Sin cuentas todavía</b>Pulsa «Conectar» para añadir Santander, KuCoin, Kraken, Revolut o cualquier wallet/bróker.</div></div>';
   }
   return head('Cuentas', state.accounts.length + ' cuentas · ' + money(nw.total, { d: 0 }),
     (hasAutoAccounts() ? btn(ico('sync'), 'data-act="refresh" aria-label="Sincronizar cuentas" title="Sincronizar cuentas"', 'ghost iconbtn') : '')
-    + btn(ico('plus') + 'Manual', 'data-act="add-acc"', 'ghost') + btn(ico('link') + 'Conectar', 'data-act="connect-hub"', 'primary'))
+    + bAct(ico('plus') + 'Manual', 'add-acc', 'ghost') + bAct(ico('link') + 'Conectar', 'connect-hub', 'primary'))
     + accGroupsHTML(nw, (t, tot, accs) => '<div class="acc-group-head"><h2>' + t + '</h2><b class="num">' + tot + '</b></div><div class="cards-grid">' + accs.map(a => accCard(a, nw.rows)).join('') + '</div>');
 }
 
@@ -867,23 +762,17 @@ function vCuentasDesktop() {
 function vGoalsDesktop() {
   const m = monthKey(today()), mt = monthTotals(m), avg = {};
   for (const mm of lastMonths(4).slice(0, 3)) { const t = monthTotals(mm); for (const [k, v] of Object.entries(t.byCat)) avg[k] = (avg[k] || 0) + v / 3; }
-  return head('Presupuestos y Alertas', 'Bolsillos de ahorro, alertas de precio y límites de gasto.',
-    btn(ico('plus') + 'Nuevo bolsillo', 'data-act="goal-new"', 'primary'))
+  const bRow = c => {
+    const lim = state.budgets[c.id] || 0, g = mt.byCat[c.id] || 0, pp = lim ? g / lim * 100 : 0;
+    return '<div class="budget-row"><div class="budget-info"><div class="budget-top">' + catAvatar(c, 'sm') + '<span class="budget-txt"><span class="budget-name">' + esc(c.name) + '</span><small class="faint num">' + nf(g, 0) + (lim ? ' de ' + nf(lim, 0) : '') + ' € · media ' + nf(avg[c.id] || 0, 0) + ' €</small></span></div>' + (lim ? '<div class="bar"><i style="width:' + Math.min(100, pp) + '%;background:' + (pp > 100 ? 'var(--down)' : pp > 85 ? 'var(--warn)' : 'var(--up)') + '"></i></div>' : '') + '</div><input type="number" min="0" step="5" data-budget="' + c.id + '" value="' + (lim || '') + '" placeholder="Sin límite" aria-label="Límite de ' + esc(c.name) + '"></div>';
+  };
+  const exp = CATS.filter(c => c.kind === 'expense'), used = c => state.budgets[c.id] || mt.byCat[c.id] || (avg[c.id] || 0) >= 1;
+  const main = exp.filter(used).sort((a, b) => (state.budgets[b.id] ? 1 : 0) - (state.budgets[a.id] ? 1 : 0) || (mt.byCat[b.id] || avg[b.id] || 0) - (mt.byCat[a.id] || avg[a.id] || 0)), rest = exp.filter(c => !used(c));
+  const paRows = (state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + esc(pa.id) + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + esc(pa.id) + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>';
+  return head('Presupuestos y Alertas', 'Bolsillos de ahorro, alertas de precio y límites de gasto.', bAct(ico('plus') + 'Nuevo bolsillo', 'goal-new', 'primary'))
     + '<div class="grid">'
-    + '<section class="panel span6"><div class="module-title"><b>Bolsillos de ahorro</b></div>' + (state.goals.length ? state.goals.map(goalRow).join('') : compactEmpty('Sin bolsillos creados', 'Separa dinero para un objetivo o colchón de emergencia.'))
-    + '<div class="module-title mt-20"><b>Alertas de precio en directo</b>' + btn('+ Nueva', 'data-act="add-price-alert"', 'ghost small') + '</div>'
-    + ((state.priceAlerts || []).length ? state.priceAlerts.map(pa => { const dDec = pa.target < 1 ? 4 : 2; return '<div class="decision-line' + (pa.active === false ? ' pa-paused' : '') + '"><b>' + esc(pa.sym) + ' ' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, dDec) + ' € <span class="faint">(ahora ' + nf(priceEUR(pa.sym), dDec) + ' €' + (pa.active === false ? ' · pausada' : '') + ')</span></b><span class="row"><button type="button" class="link-btn" data-act="pa-toggle" data-id="' + esc(pa.id) + '">' + (pa.active === false ? 'Activar' : 'Pausar') + '</button><button type="button" class="pa-x" data-act="pa-del" data-id="' + esc(pa.id) + '" aria-label="Eliminar alerta">×</button></span></div>'; }).join('') : '<p class="muted">Sin alertas de precio configuradas.</p>')
-    + '</section>'
-    + '<section class="panel span6"><div class="module-title"><b>Presupuestos de ' + monthLong(m).split(' ')[0] + '</b><span class="faint">Media 3 meses</span></div><div class="list">'
-    + (() => {
-      const row = c => {
-        const lim = state.budgets[c.id] || 0, g = mt.byCat[c.id] || 0, pp = lim ? g / lim * 100 : 0;
-        return '<div class="budget-row"><div class="budget-info"><div class="budget-top">' + catAvatar(c, 'sm') + '<span class="budget-txt"><span class="budget-name">' + esc(c.name) + '</span><small class="faint num">' + nf(g, 0) + (lim ? ' de ' + nf(lim, 0) : '') + ' € · media ' + nf(avg[c.id] || 0, 0) + ' €</small></span></div>' + (lim ? '<div class="bar"><i style="width:' + Math.min(100, pp) + '%;background:' + (pp > 100 ? 'var(--down)' : pp > 85 ? 'var(--warn)' : 'var(--up)') + '"></i></div>' : '') + '</div><input type="number" min="0" step="5" data-budget="' + c.id + '" value="' + (lim || '') + '" placeholder="Sin límite" aria-label="Límite de ' + esc(c.name) + '"></div>';
-      };
-      const exp = CATS.filter(c => c.kind === 'expense'), used = c => state.budgets[c.id] || mt.byCat[c.id] || (avg[c.id] || 0) >= 1;
-      const main = exp.filter(used).sort((a, b) => (state.budgets[b.id] ? 1 : 0) - (state.budgets[a.id] ? 1 : 0) || (mt.byCat[b.id] || avg[b.id] || 0) - (mt.byCat[a.id] || avg[a.id] || 0)), rest = exp.filter(c => !used(c));
-      return main.map(row).join('') + (rest.length ? '<details class="budget-more"><summary>Otras categorías (' + rest.length + ')</summary>' + rest.map(row).join('') + '</details>' : '');
-    })() + '</div></section></div>';
+    + panel('Bolsillos de ahorro', (state.goals.length ? state.goals.map(goalRow).join('') : compactEmpty('Sin bolsillos creados', 'Separa dinero para un objetivo o colchón de emergencia.')) + '<div class="module-title mt-20"><b>Alertas de precio en directo</b>' + bAct('+ Nueva', 'add-price-alert', 'ghost small') + '</div>' + paRows, 'span6')
+    + panel('Presupuestos de ' + monthLong(m).split(' ')[0], '<div class="list">' + main.map(bRow).join('') + (rest.length ? '<details class="budget-more"><summary>Otras categorías (' + rest.length + ')</summary>' + rest.map(bRow).join('') + '</details>' : '') + '</div>', 'span6', '<span class="faint">Media 3 meses</span>') + '</div>';
 }
 
 // ===== 6. Impuestos España =====
@@ -892,24 +781,24 @@ function vTax() {
   const yNow = String(new Date().getFullYear()), year = String(state.settings.taxYear || (years.includes(String(+yNow - 1)) ? +yNow - 1 : years[0] || yNow));
   if (!state.ledger.length && !state.derivs.length) {
     return head('Impuestos', 'Cálculo FIFO orientativo (España) y Modelo 721.')
-      + '<div class="panel"><div class="empty"><b>Sin operaciones de inversión</b>Importa el historial de KuCoin, Kraken o Binance para calcular tus ganancias FIFO.<div class="row mt-12 center">' + btn(ico('upload') + 'Importar historial', 'data-act="import"', 'primary') + '</div></div></div>';
+      + '<div class="panel"><div class="empty"><b>Sin operaciones de inversión</b>Importa el historial de KuCoin, Kraken o Binance para calcular tus ganancias FIFO.<div class="row mt-12 center">' + bAct(ico('upload') + 'Importar historial', 'import', 'primary') + '</div></div></div>';
   }
   const s = taxSummary(year, taxExtra), coins = byCoin(s.disp), gaps = s.r.gaps.filter(g => g.t.slice(0, 4) <= year);
   return head('Impuestos <span class="title-year">' + year + '</span>', 'Borrador orientativo de IRPF (España). No constituye asesoramiento fiscal.',
     '<label class="tax-year-label"><span>Ejercicio</span><select id="tax-year">' + [...new Set([...years, yNow])].sort().reverse().map(y => '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></label>'
     + btn(taxBusy ? 'Descargando…' : 'Recalcular precios', 'data-act="tax-prices"' + (taxBusy ? ' disabled' : ''), 'primary'))
     + '<div class="grid">'
-    + (s.r.missingPrice.length ? '<div class="span12 callout">Faltan precios históricos de ' + esc(s.r.missingPrice.join(', ')) + '. Pulsa «Recalcular precios».</div>' : '')
-    + '<section class="panel span8"><h2>Resumen del ejercicio</h2><div class="stats">'
-    + '<div class="stat"><small>Ganancias</small><b class="up">' + money(s.gain, { d: 0 }) + '</b></div><div class="stat"><small>Pérdidas</small><b class="down">' + money(s.loss, { d: 0 }) + '</b></div><div class="stat"><small>Derivados</small><b class="' + cls(s.der) + '">' + money(s.der, { d: 0 }) + '</b></div>'
-    + '<div class="stat"><small>Staking e intereses</small><b>' + money(s.rew, { d: 0 }) + '</b></div><div class="stat"><small>Base del ahorro</small><b>' + money(s.base, { d: 0 }) + '</b></div><div class="stat"><small>Cuota estimada</small><b>' + money(s.cuota, { d: 0 }) + '</b></div></div>'
-    + '<label class="f tax-extra-field">Otras rentas del ahorro (dividendos, intereses…)<input type="number" step="any" id="tax-extra" value="' + (taxExtra || '') + '" placeholder="0"></label>'
-    + '<p class="note">Tramos base del ahorro: 19% hasta 6.000 €, 21% hasta 50.000 €, 23% hasta 200.000 €, 27% hasta 300.000 € y 30% en adelante.</p></section>'
-    + '<section class="panel span4"><h2>Borrador y Modelo 721</h2><div class="row">' + btn('Descargar CSV', 'data-act="tax-csv"', 'primary') + btn('Copiar resumen', 'data-act="tax-ai"', 'ghost') + '</div>'
-    + '<div class="mt-16"><div class="label mt-0">Modelo 721 (cripto extranjero)</div>' + (m721 && m721.year === year ? ('<p class="m-0">Saldo a 31/12 en exchanges extranjeros: <b>' + money(m721.total, { d: 0 }) + '</b>. ' + (m721.total > 50000 ? '<span class="tag err">Supera 50.000 €</span>' : '<span class="tag ok">No supera 50.000 €</span>') + '</p>') : btn('Comprobar 721', 'data-act="tax-721"', 'small')) + '</div></section>'
-    + '<section class="panel span12"><h2>Por moneda</h2>' + (coins.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>Moneda</th><th>Contraprestación</th><th class="r">Ventas</th><th class="r">Transmisión</th><th class="r">Adquisición</th><th class="r">Resultado</th></tr></thead><tbody>' + coins.map(c => '<tr><td><b>' + esc(c.asset) + '</b></td><td>' + (c.contra === 'fiat' ? 'Fiat' : 'Otra cripto') + '</td><td class="r">' + c.n + '</td><td class="r">' + money(c.proceeds) + '</td><td class="r">' + money(c.cost) + '</td><td class="r ' + cls(c.gain) + '"><b>' + money(c.gain, { sign: true }) + '</b></td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">Sin ventas ni permutas en ' + year + '.</p>')
-    + (s.disp.length ? '<details class="mt-12"><summary>Ver cada operación (' + s.disp.length + ')</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Moneda</th><th class="r">Cantidad</th><th class="r">Transmisión</th><th class="r">Adquisición</th><th class="r">Resultado</th></tr></thead><tbody>' + s.disp.map(d => '<tr><td class="num">' + d.t.slice(0, 10) + '</td><td>' + esc(d.asset) + (d.missing ? ' <span class="tag warn">sin coste</span>' : '') + '</td><td class="r">' + nf(d.qty, 8, 0) + '</td><td class="r">' + nf(d.proceeds) + '</td><td class="r">' + nf(d.cost) + '</td><td class="r ' + cls(d.gain) + '">' + nf(d.gain) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') + '</section>'
-    + '<section class="panel span12"><h2>Completar datos (' + gaps.length + ')</h2>' + (gaps.length ? '<div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th>Detalle</th><th>Moneda</th><th class="r">Cantidad</th><th class="r">Coste en €</th></tr></thead><tbody>' + gaps.slice(0, 100).map(g => '<tr><td class="num">' + esc(g.t.slice(0, 10)) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + esc(g.id) + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No falta ningún dato de compra.</p>') + '</section></div>';
+    + (s.r.missingPrice.length ? callout('Faltan precios históricos de ' + esc(s.r.missingPrice.join(', ')) + '. Pulsa «Recalcular precios».', 'span12') : '')
+    + panel('Resumen del ejercicio', '<div class="stats">'
+      + statCard('Ganancias', money(s.gain, { d: 0 }), 'up') + statCard('Pérdidas', money(s.loss, { d: 0 }), 'down') + statCard('Derivados', money(s.der, { d: 0 }), cls(s.der))
+      + statCard('Staking e intereses', money(s.rew, { d: 0 })) + statCard('Base del ahorro', money(s.base, { d: 0 })) + statCard('Cuota estimada', money(s.cuota, { d: 0 })) + '</div>'
+      + fIn('tax-extra', 'Otras rentas del ahorro (dividendos, intereses…)', taxExtra || '', 'number', 'step="any" placeholder="0"', 'tax-extra-field')
+      + '<p class="note">Tramos base del ahorro: 19% hasta 6.000 €, 21% hasta 50.000 €, 23% hasta 200.000 €, 27% hasta 300.000 € y 30% en adelante.</p>', 'span8')
+    + panel('Borrador y Modelo 721', '<div class="row">' + bAct('Descargar CSV', 'tax-csv', 'primary') + bAct('Copiar resumen', 'tax-ai', 'ghost') + '</div>'
+      + '<div class="mt-16"><div class="label mt-0">Modelo 721 (cripto extranjero)</div>' + (m721 && m721.year === year ? ('<p class="m-0">Saldo a 31/12 en exchanges extranjeros: <b>' + money(m721.total, { d: 0 }) + '</b>. ' + (m721.total > 50000 ? tag('Supera 50.000 €', 'err') : tag('No supera 50.000 €', 'ok')) + '</p>') : bAct('Comprobar 721', 'tax-721', 'small')) + '</div>', 'span4')
+    + panel('Por moneda', (coins.length ? tblHTML([['Moneda'], ['Contraprestación'], ['Ventas', 'r'], ['Transmisión', 'r'], ['Adquisición', 'r'], ['Resultado', 'r']], coins.map(c => '<tr><td><b>' + esc(c.asset) + '</b></td><td>' + (c.contra === 'fiat' ? 'Fiat' : 'Otra cripto') + '</td><td class="r">' + c.n + '</td><td class="r">' + money(c.proceeds) + '</td><td class="r">' + money(c.cost) + '</td><td class="r ' + cls(c.gain) + '"><b>' + money(c.gain, { sign: true }) + '</b></td></tr>').join('')) : '<p class="muted">Sin ventas ni permutas en ' + year + '.</p>')
+      + (s.disp.length ? '<details class="mt-12"><summary>Ver cada operación (' + s.disp.length + ')</summary>' + tblHTML([['Fecha'], ['Moneda'], ['Cantidad', 'r'], ['Transmisión', 'r'], ['Adquisición', 'r'], ['Resultado', 'r']], s.disp.map(d => '<tr><td class="num">' + d.t.slice(0, 10) + '</td><td>' + esc(d.asset) + (d.missing ? ' ' + tag('sin coste', 'warn') : '') + '</td><td class="r">' + nf(d.qty, 8, 0) + '</td><td class="r">' + nf(d.proceeds) + '</td><td class="r">' + nf(d.cost) + '</td><td class="r ' + cls(d.gain) + '">' + nf(d.gain) + '</td></tr>').join('')) + '</details>' : ''), 'span12')
+    + panel('Completar datos (' + gaps.length + ')', gaps.length ? tblHTML([['Fecha'], ['Detalle'], ['Moneda'], ['Cantidad', 'r'], ['Coste en €', 'r']], gaps.slice(0, 100).map(g => '<tr><td class="num">' + esc(g.t.slice(0, 10)) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + esc(g.id) + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('')) : '<p class="muted">No falta ningún dato de compra.</p>', 'span12') + '</div>';
 }
 
 // ===== 7. Copiloto Studio (Escritorio) =====
@@ -937,32 +826,35 @@ const WORKER_STEPS = ['Entra en <b>dash.cloudflare.com</b> → Workers y Pages.'
 function vAjustes() {
   const s = state.settings, on = (s.worker || s.workerFallback || (s.workerMirrors && s.workerMirrors.length)) && s.token;
   const seg = (k, opts) => '<div class="seg">' + opts.map(([v, n]) => '<button type="button" data-set="' + k + '" data-val="' + v + '" aria-pressed="' + (s[k] === v) + '">' + n + '</button>').join('') + '</div>';
+  const sRow = (t, sub, ctrl, extra = '') => '<div class="settings-row' + extra + '"><span><b>' + t + '</b><small>' + sub + '</small></span>' + ctrl + '</div>';
   return head('Ajustes', '') + '<div class="grid">'
-    + '<section class="panel span5"><h2>Apariencia y privacidad</h2><div class="settings-stack">'
-    + '<div class="settings-row"><span><b>Tema</b><small>Oscuro, claro o según dispositivo</small></span>' + seg('theme', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']]) + '</div>'
-    + '<div class="settings-row"><span><b>Moneda visible</b><small>No modifica los datos reales</small></span>' + seg('show', [['EUR', '€'], ['USD', '$'], ['BTC', 'BTC']]) + '</div>'
-    + '<div class="settings-row"><span><b>Privacidad rápida</b><small>Difumina importes y saldos</small></span>' + seg('hide', [[false, 'Visible'], [true, 'Oculto']]) + '</div>'
-    + '<div class="settings-row"><span><b>Aviso saldo bajo (€)</b><small>Alerta por cuenta bancaria</small></span><input type="number" id="set-low" value="' + (s.lowBal ?? 100) + '" class="set-low-in"></div>'
-    + '<div class="settings-row"><span><b>Tus nombres como titular</b><small>Las transferencias a o desde estos nombres son traspasos entre tus cuentas (no cuentan como gasto ni ingreso). Separa con comas.</small></span><span class="row"><input type="text" id="set-own-names" value="' + esc(s.ownNames || '') + '" placeholder="Nombre Apellido1 Apellido2" autocomplete="off">' + btn('Guardar', 'data-act="own-names-save"', 'small') + '</span></div>'
-    + '</div></section>'
-    + '<section class="panel span7"><h2>Sincronización entre dispositivos</h2><p data-syncstate class="muted mt-0"></p>'
-    + ((s.sync && (state.syncError || syncState === 'err')) ? '<div class="callout err mb-12"><b>Sincronización detenida:</b> ' + esc(state.syncError || 'No se pudo conectar con tu servidor.') + '<div class="row mt-8">' + btn('Reintentar ahora', 'data-act="sync-now"', 'small') + '</div></div>' : '')
-    + (!on ? '<p class="muted">Conecta primero tu servidor gratuito debajo para sincronizar tus datos cifrados entre ordenador y móvil.</p>' : s.sync ? '<p>Tus datos se cifran en este dispositivo con tu clave privada antes de guardarse en la nube.</p><div class="row">' + btn('Vincular con QR', 'data-act="pair" data-id="qr"', 'primary') + btn('Copiar enlace', 'data-act="pair" data-id="copy"') + (navigator.share ? btn('Enviar enlace', 'data-act="pair" data-id="share"') : '') + btn('Sincronizar ahora', 'data-act="sync-now"', 'ghost') + btn('Desactivar', 'data-act="sync-off"', 'ghost small') + '</div><p class="note">El QR y el enlace contienen tu clave de descifrado: compártelo solo contigo.</p>' : '<p>Activa la sincronización cifrada para ver lo mismo en PC y móvil en tiempo real.</p>' + btn('Activar sincronización', 'data-act="sync-on"', 'primary'))
-    + (on ? '<div class="settings-row mt-16"><span><b>Avisos con la app cerrada</b><small>Precios, riesgo de liquidación, saldo bajo y cargos previstos. Al activarlos, tu servidor guarda (cifrado con su clave) lo justo para comprobarlo: activos, precios de aviso, nombres de cuentas y comercios.</small></span>' + (s.pushOn ? '<span class="row">' + btn('Probar', 'data-act="push-test"', 'ghost small') + btn('Desactivar', 'data-act="push" data-id="off"', 'small') + '</span>' : btn(ico('bell') + 'Activar', 'data-act="push" data-id="on"', 'small')) + '</div>' : '')
-    + '</section>'
+    + panel('Apariencia y privacidad', '<div class="settings-stack">'
+      + sRow('Tema', 'Oscuro, claro o según dispositivo', seg('theme', [['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']]))
+      + sRow('Moneda visible', 'No modifica los datos reales', seg('show', [['EUR', '€'], ['USD', '$'], ['BTC', 'BTC']]))
+      + sRow('Privacidad rápida', 'Difumina importes y saldos', seg('hide', [[false, 'Visible'], [true, 'Oculto']]))
+      + sRow('Aviso saldo bajo (€)', 'Alerta por cuenta bancaria', '<input type="number" id="set-low" value="' + (s.lowBal ?? 100) + '" class="set-low-in">')
+      + sRow('Tus nombres como titular', 'Las transferencias a o desde estos nombres son traspasos entre tus cuentas (no cuentan como gasto ni ingreso). Separa con comas.', '<span class="row"><input type="text" id="set-own-names" value="' + esc(s.ownNames || '') + '" placeholder="Nombre Apellido1 Apellido2" autocomplete="off">' + bAct('Guardar', 'own-names-save', 'small') + '</span>')
+      + '</div>', 'span5')
+    + panel('Sincronización entre dispositivos', '<p data-syncstate class="muted mt-0"></p>'
+      + ((s.sync && (state.syncError || syncState === 'err')) ? callout('<b>Sincronización detenida:</b> ' + esc(state.syncError || 'No se pudo conectar con tu servidor.') + '<div class="row mt-8">' + bAct('Reintentar ahora', 'sync-now', 'small') + '</div>', 'err mb-12') : '')
+      + (!on ? '<p class="muted">Conecta primero tu servidor gratuito debajo para sincronizar tus datos cifrados entre ordenador y móvil.</p>' : s.sync ? '<p>Tus datos se cifran en este dispositivo con tu clave privada antes de guardarse en la nube.</p><div class="row">' + bAct('Vincular con QR', 'pair', 'primary', 'qr') + bAct('Copiar enlace', 'pair', '', 'copy') + (navigator.share ? bAct('Enviar enlace', 'pair', '', 'share') : '') + bAct('Sincronizar ahora', 'sync-now', 'ghost') + bAct('Desactivar', 'sync-off', 'ghost small') + '</div><p class="note">El QR y el enlace contienen tu clave de descifrado: compártelo solo contigo.</p>' : '<p>Activa la sincronización cifrada para ver lo mismo en PC y móvil en tiempo real.</p>' + bAct('Activar sincronización', 'sync-on', 'primary'))
+      + (on ? sRow('Avisos con la app cerrada', 'Precios, riesgo de liquidación, saldo bajo y cargos previstos. Al activarlos, tu servidor guarda (cifrado con su clave) lo justo para comprobarlo: activos, precios de aviso, nombres de cuentas y comercios.', s.pushOn ? '<span class="row">' + bAct('Probar', 'push-test', 'ghost small') + bAct('Desactivar', 'push', 'small', 'off') + '</span>' : bAct(ico('bell') + 'Activar', 'push', 'small', 'on'), ' mt-16') : ''), 'span7')
     + '<section class="span12"><details class="settings-group"' + (on && state.workerInfo?.version === 'w6' ? '' : ' open') + '><summary>Conexiones automáticas: Bancos PSD2, KuCoin y Kraken</summary><div class="settings-body"><p class="muted">Servidor personal gratuito en Cloudflare Workers para sincronizar PC/móvil, leer tus exchanges, bancos y conectar Gemini IA sin coste.</p>'
-    + '<div class="form"><label class="f">Dirección del Worker<input type="url" id="set-worker" value="' + esc(s.worker) + '" placeholder="https://finanzas.tu-nombre.workers.dev"></label><label class="f">URL de respaldo (anti-bloqueos)<input type="url" id="set-worker-fallback" value="' + esc(s.workerFallback || '') + '" placeholder="https://tu-respaldo.netlify.app"></label><label class="f">Código TOKEN<input type="password" id="set-token" value="" autocomplete="new-password" placeholder="' + (s.token ? 'Guardado · déjalo vacío para conservarlo' : 'Pega o genera uno nuevo') + '"></label></div>'
+    + '<div class="form">' + fIn('set-worker', 'Dirección del Worker', s.worker, 'url', 'placeholder="https://finanzas.tu-nombre.workers.dev"') + fIn('set-worker-fallback', 'URL de respaldo (anti-bloqueos)', s.workerFallback || '', 'url', 'placeholder="https://tu-respaldo.netlify.app"') + fIn('set-token', 'Código TOKEN', '', 'password', 'autocomplete="new-password" placeholder="' + (s.token ? 'Guardado · déjalo vacío para conservarlo' : 'Pega o genera uno nuevo') + '"') + '</div>'
     + '<p class="note"><b>Si aparece HTTP 403:</b> en Cloudflare, <code>ALLOWED_ORIGIN</code> debe ser exactamente <code>' + location.origin + '</code> (sin barra final). El TOKEN nunca se muestra por seguridad.</p>'
-    + '<div class="row mt-12">' + btn('Guardar y probar', 'data-act="worker-test"', 'primary') + btn('Generar TOKEN', 'data-act="gen-token"') + btn('Copiar TOKEN', 'data-act="copy-token"', 'ghost') + btn('Copiar worker.js', 'data-act="copy-worker"', 'ghost') + '</div>'
+    + '<div class="row mt-12">' + bAct('Guardar y probar', 'worker-test', 'primary') + bAct('Generar TOKEN', 'gen-token') + bAct('Copiar TOKEN', 'copy-token', 'ghost') + bAct('Copiar worker.js', 'copy-worker', 'ghost') + '</div>'
     + '<div id="worker-res" class="mt-12">' + (state.workerInfo ? workerInfoHTML(state.workerInfo) : '') + '</div>'
     + '<details class="mt-12"><summary><b>Guía rápida de secretos (solo lectura)</b></summary><ol class="steps mt-12">' + WORKER_STEPS.map(x => '<li><div>' + x + '</div></li>').join('') + '</ol>'
     + '<div class="kv mt-12"><dt>KuCoin (Spot + Futuros)</dt><dd><code>KUCOIN_KEY</code> + <code>KUCOIN_SECRET</code> + <code>KUCOIN_PASSPHRASE</code></dd><dt>Kraken Spot</dt><dd><code>KRAKEN_KEY</code> + <code>KRAKEN_SECRET</code></dd><dt>Kraken Futures</dt><dd><code>KRAKEN_FUTURES_KEY</code> + <code>KRAKEN_FUTURES_SECRET</code></dd><dt>Binance / OKX / Bybit</dt><dd><code>BINANCE_KEY/SECRET</code> · <code>OKX_*</code> · <code>BYBIT_*</code></dd><dt>Bancos PSD2 (Enable Banking)</dt><dd><code>ENABLE_BANKING_APP_ID</code> + <code>ENABLE_BANKING_PRIVATE_KEY</code></dd></div></details></div></details></section>'
-    + '<section class="panel span7"><h2>Copiloto Gemini IA</h2>'
-    + (/^gemini-(1\.|2\.0|2\.5-flash-lite)/i.test(s.aiModel || '') ? '<div class="callout warn mb-10">El modelo guardado (<code>' + esc(s.aiModel) + '</code>) está retirado o limitado. ' + btn('Usar automático', 'data-act="ai-model-reset"', 'small') + '</div>' : '')
-    + '<details class="mb-10"><summary class="faint" style="cursor:pointer;font-size:12.5px">Cómo activar Gemini gratis</summary><p class="note">' + (on ? 'Guarda tu clave gratuita de Google AI Studio como secreto <code>GEMINI_API_KEY</code> en Cloudflare o en la Bóveda inferior.' : 'Funciona gratis en modo local sin configurar nada, y mejora con Gemini añadiendo <code>GEMINI_API_KEY</code> en tu Worker.') + '</p></details>'
-    + '<div class="form"><label class="f">Proveedor<select id="set-ai-provider"><option value="auto"' + (s.aiProvider === 'auto' ? ' selected' : '') + '>Automático (Gemini primero)</option><option value="local"' + (s.aiProvider === 'local' ? ' selected' : '') + '>Local · sin API</option><option value="gemini"' + (s.aiProvider === 'gemini' ? ' selected' : '') + '>Gemini</option><option value="openai"' + (s.aiProvider === 'openai' ? ' selected' : '') + '>OpenAI</option><option value="anthropic"' + (s.aiProvider === 'anthropic' ? ' selected' : '') + '>Anthropic</option><option value="custom"' + (s.aiProvider === 'custom' ? ' selected' : '') + '>Compatible OpenAI</option></select></label><label class="f">Modelo opcional<input id="set-ai-model" type="text" value="' + esc(s.aiModel || '') + '" placeholder="gemini-3.5-flash-lite"></label><label class="f">Clave Gemini en Bóveda (opcional)<input id="vc-gemini-key" type="password" autocomplete="new-password" placeholder="AIza... (se cifra en tu Worker)"></label><label class="f wide row"><input type="checkbox" id="set-ai-details"' + (s.aiShareDetails ? ' checked' : '') + '><span>Permitir enviar los últimos 30 movimientos (comercio, fecha, importe y categoría).</span></label></div><div class="row mt-12">' + btn('Guardar IA', 'data-act="ai-settings"', 'primary') + btn('Guardar clave en Bóveda', 'data-act="vault-save-gemini"', 'small') + btn('Abrir Copiloto', 'data-go="copiloto"', 'ghost') + '</div></section>'
-    + '<section class="panel span5"><h2>Instalación y copias de seguridad</h2><p class="note mt-0">App: <b>' + ({ instalada: 'Instalada', disponible: 'Lista para instalar', navegador: 'Navegador web' }[installState()]) + '</b> · Copias locales: <b>' + backupInfo().count + ' / 7</b></p><div class="row mt-12">' + btn(ico('install') + 'Instalar app', 'data-act="install"', 'small') + btn('Descargar copia', 'data-act="export"', 'small') + btn('Recuperar copia', 'data-act="backup-restore"', 'small') + btn('Historial nube (30 d)', 'data-act="cloud-backups"', 'small') + btn('Actualizar caché', 'data-act="repair-pwa"', 'ghost small') + '</div>'
-    + '<div class="wipe-row"><span class="faint">Reiniciar este dispositivo</span>' + btn('Borrar todos los datos', 'data-act="wipe"', 'danger small') + '</div>'
-    + (state.rules.length ? '<div class="label">Reglas aprendidas (' + state.rules.length + ')</div><div class="rules-scroll">' + state.rules.map((r, i) => '<div class="decision-line"><b>' + esc(r.match) + ' → ' + esc(catById(r.cat).name) + '</b><button type="button" data-act="rule-del" data-id="' + i + '">×</button></div>').join('') + '</div>' : '') + '</section>'
+    + panel('Copiloto Gemini IA',
+      (/^gemini-(1\.|2\.0|2\.5-flash-lite)/i.test(s.aiModel || '') ? callout('El modelo guardado (<code>' + esc(s.aiModel) + '</code>) está retirado o limitado. ' + bAct('Usar automático', 'ai-model-reset', 'small'), 'warn mb-10') : '')
+      + '<details class="mb-10"><summary class="faint" style="cursor:pointer;font-size:12.5px">Cómo activar Gemini gratis</summary><p class="note">' + (on ? 'Guarda tu clave gratuita de Google AI Studio como secreto <code>GEMINI_API_KEY</code> en Cloudflare o en la Bóveda inferior.' : 'Funciona gratis en modo local sin configurar nada, y mejora con Gemini añadiendo <code>GEMINI_API_KEY</code> en tu Worker.') + '</p></details>'
+      + '<div class="form">' + fSel('set-ai-provider', 'Proveedor', [['auto', 'Automático (Gemini primero)'], ['local', 'Local · sin API'], ['gemini', 'Gemini'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['custom', 'Compatible OpenAI']], s.aiProvider)
+      + fIn('set-ai-model', 'Modelo opcional', s.aiModel || '', 'text', 'placeholder="gemini-3.5-flash-lite"')
+      + fIn('vc-gemini-key', 'Clave Gemini en Bóveda (opcional)', '', 'password', 'autocomplete="new-password" placeholder="AIza... (se cifra en tu Worker)"')
+      + fField('', '<input type="checkbox" id="set-ai-details"' + (s.aiShareDetails ? ' checked' : '') + '><span>Permitir enviar los últimos 30 movimientos (comercio, fecha, importe y categoría).</span>', 'wide row') + '</div><div class="row mt-12">' + bAct('Guardar IA', 'ai-settings', 'primary') + bAct('Guardar clave en Bóveda', 'vault-save-gemini', 'small') + btn('Abrir Copiloto', 'data-go="copiloto"', 'ghost') + '</div>', 'span7')
+    + panel('Instalación y copias de seguridad', '<p class="note mt-0">App: <b>' + ({ instalada: 'Instalada', disponible: 'Lista para instalar', navegador: 'Navegador web' }[installState()]) + '</b> · Copias locales: <b>' + backupInfo().count + ' / 7</b></p><div class="row mt-12">' + bAct(ico('install') + 'Instalar app', 'install', 'small') + bAct('Descargar copia', 'export', 'small') + bAct('Recuperar copia', 'backup-restore', 'small') + bAct('Historial nube (30 d)', 'cloud-backups', 'small') + bAct('Actualizar caché', 'repair-pwa', 'ghost small') + '</div>'
+      + '<div class="wipe-row"><span class="faint">Reiniciar este dispositivo</span>' + bAct('Borrar todos los datos', 'wipe', 'danger small') + '</div>'
+      + (state.rules.length ? '<div class="label">Reglas aprendidas (' + state.rules.length + ')</div><div class="rules-scroll">' + state.rules.map((r, i) => '<div class="decision-line"><b>' + esc(r.match) + ' → ' + esc(catById(r.cat).name) + '</b><button type="button" data-act="rule-del" data-id="' + i + '">×</button></div>').join('') + '</div>' : ''), 'span5')
     + '</div>';
 }

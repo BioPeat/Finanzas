@@ -227,44 +227,37 @@ function reconcileEnableBankingAccounts() {
   if (purged && ready) render();
 }
 
+const EB_COUNTRIES = [['ES', 'España (ES)'], ['LT', 'Lituania · Revolut (LT)'], ['DE', 'Alemania · N26 (DE)'], ['IE', 'Irlanda (IE)'], ['FR', 'Francia (FR)'], ['PT', 'Portugal (PT)'], ['IT', 'Italia (IT)'], ['NL', 'Países Bajos (NL)']];
 async function openBankConnectModal(initialFilter = '') {
   const hasEB = !!(state.settings.worker && state.workerInfo?.openBanking);
   modal('Conectar banco automático (PSD2 gratuito)', !state.settings.worker
-    ? '<div class="callout info">Para conectar tu banco automáticamente con Open Banking necesitas configurar antes tu Cloudflare Worker en Ajustes.</div><div class="row ch-actions">' + btn('Ir a Ajustes', 'data-go="ajustes"', 'primary') + btn('Importar Excel / CSV ahora', 'data-act="import"') + '</div>'
+    ? callout('Para conectar tu banco automáticamente con Open Banking necesitas configurar antes tu Cloudflare Worker en Ajustes.', 'info') + '<div class="row ch-actions">' + btn('Ir a Ajustes', 'data-go="ajustes"', 'primary') + bAct('Importar Excel / CSV ahora', 'import') + '</div>'
     : !hasEB
       ? '<p class="ch-note">Finanzas soporta conexión bancaria oficial PSD2 mediante <b>Enable Banking</b> (compatible con <b>Banco Santander, Revolut, BBVA, CaixaBank, ING, Sabadell, N26 y +2.500 bancos europeos</b>).</p>'
-        + '<div class="callout">Guarda tu <code>ENABLE_BANKING_APP_ID</code> y <code>ENABLE_BANKING_PRIVATE_KEY</code> directamente desde el Centro de conexiones sin salir de la app.</div>'
-        + '<div class="row ch-actions">' + btn('Configurar PSD2 en la app', 'id="eb-go-hub"', 'primary') + btn('Subir Excel / CSV mientras tanto', 'data-act="import"') + '</div>'
+        + callout('Guarda tu <code>ENABLE_BANKING_APP_ID</code> y <code>ENABLE_BANKING_PRIVATE_KEY</code> directamente desde el Centro de conexiones sin salir de la app.')
+        + '<div class="row ch-actions">' + btn('Configurar PSD2 en la app', 'id="eb-go-hub"', 'primary') + bAct('Subir Excel / CSV mientras tanto', 'import') + '</div>'
       : '<p class="ch-note">Elige el país y tu entidad para autorizar acceso oficial PSD2 de <b>solo lectura</b> durante hasta 180 días (el máximo legal PSD2 que permite tu banco: Santander, Revolut, BBVA, CaixaBank, ING, Sabadell, N26 y +2.500 bancos).</p>'
-        + '<div class="form"><label class="f ch-field"><span class="ch-label">País</span><select id="eb-country" class="ch-input"><option value="ES" selected>España (ES)</option><option value="LT">Lituania · Revolut (LT)</option><option value="DE">Alemania · N26 (DE)</option><option value="IE">Irlanda (IE)</option><option value="FR">Francia (FR)</option><option value="PT">Portugal (PT)</option><option value="IT">Italia (IT)</option><option value="NL">Países Bajos (NL)</option></select></label><label class="f ch-field"><span class="ch-label">Buscar entidad</span><input type="search" id="eb-filter" class="ch-input" value="' + esc(initialFilter) + '" placeholder="Santander, Revolut, BBVA, CaixaBank, ING…"></label></div>'
+        + '<div class="form">' + fSel('eb-country', '<span class="ch-label">País</span>', EB_COUNTRIES, 'ES', 'ch-field') + '<label class="f ch-field"><span class="ch-label">Buscar entidad</span><input type="search" id="eb-filter" class="ch-input" value="' + esc(initialFilter) + '" placeholder="Santander, Revolut, BBVA, CaixaBank, ING…"></label></div>'
         + '<div id="eb-list" class="ch-bank-list"><p class="muted">Cargando bancos autorizados…</p></div>');
-  if (!hasEB && $('eb-go-hub')) {
-    $('eb-go-hub').onclick = () => openConnectHub('bancos');
-  }
-  if (hasEB) {
-    const fetchBanks = async () => {
-      try {
-        const c = val('eb-country') || 'ES';
-        const r = await api('/bank/aspsps?country=' + encodeURIComponent(c));
-        const all = r.aspsps || [];
-        const paintList = () => {
-          const q = val('eb-filter').toLowerCase();
-          const list = all.filter(x => !q || String(x.name || '').toLowerCase().includes(q)).slice(0, 40);
-          $('eb-list').innerHTML = list.length ? list.map(b => {
-            const maxDays = +b.maximum_consent_validity ? Math.round(+b.maximum_consent_validity / 86400) : 0;
-            return '<button type="button" class="account-line ch-bank-item" data-eb-name="' + esc(b.name) + '" data-eb-country="' + esc(b.country || c) + '" data-eb-max-valid="' + esc(b.maximum_consent_validity || '') + '"><span class="account-mark">' + ico('bank') + '</span><span><b>' + esc(b.name) + '</b><small>' + esc(b.country || c) + ' · PSD2' + (maxDays ? ' · hasta ' + maxDays + ' días' : '') + '</small></span><span class="tag brand">Autorizar →</span></button>';
-          }).join('') : '<p class="muted">Ningún banco coincide con el filtro.</p>';
-          $$('[data-eb-name]', $('eb-list')).forEach(btnEl => {
-            btnEl.onclick = () => startBankAuth(btnEl.dataset.ebName, btnEl.dataset.ebCountry, +btnEl.dataset.ebMaxValid || 0);
-          });
-        };
-        $('eb-filter').oninput = paintList;
-        paintList();
-      } catch (e) { $('eb-list').innerHTML = '<div class="callout err">' + esc(e.message) + '</div>'; }
-    };
-    $('eb-country').onchange = fetchBanks;
-    fetchBanks();
-  }
+  if (!hasEB && $('eb-go-hub')) $('eb-go-hub').onclick = () => openConnectHub('bancos');
+  if (!hasEB) return;
+  const fetchBanks = async () => {
+    try {
+      const c = val('eb-country') || 'ES', all = (await api('/bank/aspsps?country=' + encodeURIComponent(c))).aspsps || [];
+      const paintList = () => {
+        const q = val('eb-filter').toLowerCase(), list = all.filter(x => !q || String(x.name || '').toLowerCase().includes(q)).slice(0, 40);
+        $('eb-list').innerHTML = list.length ? list.map(b => {
+          const maxDays = +b.maximum_consent_validity ? Math.round(+b.maximum_consent_validity / 86400) : 0;
+          return '<button type="button" class="account-line ch-bank-item" data-eb-name="' + esc(b.name) + '" data-eb-country="' + esc(b.country || c) + '" data-eb-max-valid="' + esc(b.maximum_consent_validity || '') + '"><span class="account-mark">' + ico('bank') + '</span><span><b>' + esc(b.name) + '</b><small>' + esc(b.country || c) + ' · PSD2' + (maxDays ? ' · hasta ' + maxDays + ' días' : '') + '</small></span>' + tag('Autorizar →', 'brand') + '</button>';
+        }).join('') : '<p class="muted">Ningún banco coincide con el filtro.</p>';
+        $('eb-list').onclick = e => { const b = e.target.closest('[data-eb-name]'); if (b) startBankAuth(b.dataset.ebName, b.dataset.ebCountry, +b.dataset.ebMaxValid || 0); };
+      };
+      $('eb-filter').oninput = paintList;
+      paintList();
+    } catch (e) { $('eb-list').innerHTML = callout(esc(e.message), 'err'); }
+  };
+  $('eb-country').onchange = fetchBanks;
+  fetchBanks();
 }
 
 async function startBankAuth(aspspName, country, maxValidSec = 0) {
@@ -558,151 +551,119 @@ async function saveVaultCredentials(group, opts = {}) {
 }
 
 function openConnectHub(initialTab = 'bancos') {
-  const ex = state.workerInfo?.exchanges || {};
-  const src = state.workerInfo?.credentialSources || {};
-  const hasWorker = !!state.settings.worker;
-  const ebOn = !!state.workerInfo?.openBanking;
-  const vaultLocked = !!state.workerInfo?.vaultLocked;
-  const ebAccCount = state.accounts.filter(a => a.ebUid).length;
+  const wi = state.workerInfo || {}, ex = wi.exchanges || {}, src = wi.credentialSources || {};
+  const hasWorker = !!state.settings.worker, ebOn = !!wi.openBanking, vaultLocked = !!wi.vaultLocked;
+  const ebAccsList = state.accounts.filter(a => a.ebUid), ebAccCount = ebAccsList.length;
   const wallets = state.accounts.filter(a => a.kind === 'wallet' && a.address);
-  const secAttrs = 'value="" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"';
-  const chField = (id, label, ph) => '<label class="f ch-field"><span class="ch-label">' + label + '</span><input type="password" class="ch-input" id="' + id + '" ' + secAttrs + ' placeholder="' + ph + '"></label>';
-  const badge = (on, prefix = '') => '<span class="tag ch-status-pill' + (on ? ' ok' : '') + '">' + (prefix ? prefix + ': ' : '') + (on ? 'Conectado ✓' : 'Pendiente') + '</span>';
-  const dot = on => '<span class="ch-dot' + (on ? ' on' : '') + '" style="background:' + (on ? 'var(--up)' : 'var(--line2)') + '"></span>';
-  const isVault = (p, on) => ('credentialSources' in (state.workerInfo || {})) ? src[p] === 'vault' : !!on;
-  const isEnv = p => src[p] === 'env';
-  const envTag = p => isEnv(p) ? '<span class="tag">Configurado en Cloudflare (secretos del Worker)</span>' : '';
-  const wrapCreds = (isOn, title, inner) => isOn
-    ? '<details class="ch-details"><summary>' + title + '</summary><div class="ch-details-body">' + inner + '</div></details>'
-    : inner;
+  const secAttrs = 'spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"';
+  const chField = ([id, label, ph]) => '<label class="f ch-field"><span class="ch-label">' + label + '</span><input type="password" class="ch-input" id="' + id + '" value="" ' + secAttrs + ' placeholder="' + (ph || ((VAULT_GROUPS[id] || '') + '…')) + '"></label>';
+  const vgForm = (grp, labels, slice = [0, 99]) => '<div class="form">' + VAULT_GROUPS[grp].fields.slice(...slice).map(([id, env], i) => chField([id, labels[i], env + '…'])).join('') + '</div>';
+  const badge = (on, prefix = '') => tag((prefix ? prefix + ': ' : '') + (on ? 'Conectado ✓' : 'Pendiente'), 'ch-status-pill' + (on ? ' ok' : ''));
+  const isVault = (p, on) => ('credentialSources' in wi) ? src[p] === 'vault' : !!on;
+  const envTag = (...ps) => ps.some(p => src[p] === 'env') ? tag('Configurado en Cloudflare (secretos del Worker)') : '';
+  const wrapCreds = (on, title, inner) => on ? '<details class="ch-details"><summary>' + title + '</summary><div class="ch-details-body">' + inner + '</div></details>' : inner;
+  const chHead = (title, sub, right, extra = '') => '<div class="ch-head"' + extra + '><div><b>' + title + '</b><div class="ch-note">' + sub + '</div></div><div class="row">' + right + '</div></div>';
+  const saveRow = (grp, saveLbl, clearLbl, extra = '', clsB = 'primary') => '<div class="row ch-actions">' + btn(ico('sync') + saveLbl, 'data-vault-save="' + grp + '"', clsB) + extra + (clearLbl ? btn(clearLbl, 'data-vault-clear="' + grp + '"', 'small') : '') + '</div>';
+  const histBtn = (id, lbl = 'Importar historial API') => bAct(lbl, 'sync-hist', 'small', id);
 
   const tabs = [
-    { id: 'bancos', label: 'Bancos · PSD2', on: ebOn || ebAccCount > 0 },
-    { id: 'kucoin', label: 'KuCoin', on: !!ex.kucoin },
-    { id: 'kraken', label: 'Kraken', on: !!(ex.kraken || ex.kraken_futures) },
-    { id: 'okx', label: 'OKX', on: !!(ex.okx || ex.okx_eth) },
-    { id: 'binance-bybit', label: 'Binance / Bybit', on: !!(ex.binance || ex.bybit) },
-    { id: 'wallets', label: 'Wallets On-Chain', on: wallets.length > 0 }
+    ['bancos', 'Bancos · PSD2', ebOn || ebAccCount > 0],
+    ['kucoin', 'KuCoin', !!ex.kucoin],
+    ['kraken', 'Kraken', !!(ex.kraken || ex.kraken_futures)],
+    ['okx', 'OKX', !!(ex.okx || ex.okx_eth)],
+    ['binance-bybit', 'Binance / Bybit', !!(ex.binance || ex.bybit)],
+    ['wallets', 'Wallets On-Chain', wallets.length > 0]
   ];
-  const curTab = tabs.some(t => t.id === initialTab) ? initialTab : 'bancos';
-
-  const workerBanner = hasWorker ? '' : '<div class="callout info">Para guardar claves de lectura en tu bóveda cifrada KV (<code>CAUDAL</code>) y sincronizar en automático, configura primero tu Worker en Ajustes. La importación por CSV/Excel funciona sin Worker.<div class="row ch-actions">' + btn('Configurar Worker en Ajustes', 'data-go="ajustes"', 'primary small') + btn('Subir Excel / CSV', 'data-act="import"', 'small') + '</div></div>';
-  const lockedBanner = vaultLocked ? '<div class="callout warn"><b>Bóveda bloqueada tras cambiar el TOKEN.</b> Vuelve a introducir tus claves; al guardar reemplazarás la copia anterior.</div>' : '';
-
-  const tabBar = '<div class="ch-tabs" role="tablist">'
-    + tabs.map(t => {
-      const active = t.id === curTab;
-      return '<button type="button" class="ch-tab' + (active ? ' on' : '') + '" role="tab" aria-selected="' + (active ? 'true' : 'false') + '" data-hub-tab="' + t.id + '">' + t.label + dot(t.on) + '</button>';
-    }).join('')
-    + '</div>';
-
+  const curTab = tabs.some(t => t[0] === initialTab) ? initialTab : 'bancos';
   const pane = (id, body) => '<div data-hub-pane="' + id + '"' + (curTab === id ? '' : ' style="display:none"') + '>' + body + '</div>';
-  const chHead = (title, sub, right, extra = '') => '<div class="ch-head"' + extra + '><div><b>' + title + '</b><div class="ch-note">' + sub + '</div></div><div class="row">' + right + '</div></div>';
-  const ebCanClear = isVault('eb', ebOn);
+
+  const banners = (hasWorker ? '' : callout('Para guardar claves de lectura en tu bóveda cifrada KV (<code>CAUDAL</code>) y sincronizar en automático, configura primero tu Worker en Ajustes. La importación por CSV/Excel funciona sin Worker.<div class="row ch-actions">' + btn('Configurar Worker en Ajustes', 'data-go="ajustes"', 'primary small') + bAct('Subir Excel / CSV', 'import', 'small') + '</div>', 'info'))
+    + (vaultLocked ? callout('<b>Bóveda bloqueada tras cambiar el TOKEN.</b> Vuelve a introducir tus claves; al guardar reemplazarás la copia anterior.', 'warn') : '');
+
+  const tabBar = '<div class="ch-tabs" role="tablist">' + tabs.map(([id, label, on]) =>
+    '<button type="button" class="ch-tab' + (id === curTab ? ' on' : '') + '" role="tab" aria-selected="' + (id === curTab) + '" data-hub-tab="' + id + '">' + label + '<span class="ch-dot' + (on ? ' on' : '') + '" style="background:' + (on ? 'var(--up)' : 'var(--line2)') + '"></span></button>'
+  ).join('') + '</div>';
+
   const ebCredsForm = '<div class="ch-head"><b>Credenciales PSD2 de Enable Banking (bóveda privada del Worker)</b> <a href="https://enablebanking.com" target="_blank" rel="noopener">enablebanking.com ↗</a></div>'
     + '<p class="ch-note">1) Regístrate en <b>enablebanking.com</b> · 2) Crea una aplicación PSD2 personal y descarga tu App ID y clave RSA (<code>.pem</code>) · 3) Guárdalos aquí:</p>'
-    + '<div class="form">'
-    + chField('vc-eb-id', 'ENABLE_BANKING_APP_ID', 'UUID de tu aplicación Enable Banking…')
-    + '<label class="f ch-field" style="grid-column:1/-1"><span class="ch-label">ENABLE_BANKING_PRIVATE_KEY (PEM PKCS#8)</span><textarea class="ch-textarea" id="vc-eb-key" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----"></textarea></label>'
-    + '</div>'
-    + '<div class="row ch-actions">' + btn(ico('check') + 'Guardar y elegir banco', 'data-vault-save="eb"', 'primary small') + (ebCanClear ? btn('Desconectar PSD2', 'data-vault-clear="eb"', 'small') : '') + envTag('eb') + '</div>';
+    + '<div class="form">' + chField(['vc-eb-id', 'ENABLE_BANKING_APP_ID', 'UUID de tu aplicación Enable Banking…'])
+    + '<label class="f ch-field wide"><span class="ch-label">ENABLE_BANKING_PRIVATE_KEY (PEM PKCS#8)</span><textarea class="ch-textarea" id="vc-eb-key" rows="3" ' + secAttrs + ' placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----"></textarea></label></div>'
+    + '<div class="row ch-actions">' + btn(ico('check') + 'Guardar y elegir banco', 'data-vault-save="eb"', 'primary small') + (isVault('eb', ebOn) ? btn('Desconectar PSD2', 'data-vault-clear="eb"', 'small') : '') + envTag('eb') + '</div>';
 
-  const ebAccsList = state.accounts.filter(a => a.ebUid);
   const hasSanEb = ebAccsList.some(a => instKey(a) === 'santander');
   const paneBancos = pane('bancos', chHead('Open Banking PSD2 · Cualquier banco europeo', 'Enable Banking (0 € uso personal) · Acceso oficial de solo lectura', envTag('eb') + badge(ebOn))
     + '<p class="ch-note">Conecta automáticamente <b>Banco Santander, Revolut, BBVA, CaixaBank, ING, Sabadell, N26 y +2.500 bancos europeos</b>, o importa tus extractos por archivo o captura.</p>'
     + (ebOn
-      ? '<div class="callout ' + (ebAccsList.some(a => a.ebLastError) ? 'warn' : 'ok') + '"><b>Enable Banking activo en tu Worker.</b>'
+      ? callout('<b>Enable Banking activo en tu Worker.</b>'
         + (ebAccCount ? ' Tienes <b>' + ebAccCount + ' cuenta(s)</b> conectada(s).' : ' Aún no has autorizado ninguna cuenta bancaria: pulsa abajo para conectar tu banco.')
-        + (ebAccsList.length ? '<div class="list mt-8">' + ebAccsList.map(a => '<div class="account-line"><span class="account-mark">' + ico('bank') + '</span><span><b>' + esc(a.name) + '</b><small>' + (a.ebLastError ? esc(a.ebLastError) : (a.ebBalTs ? 'Sync ' + ago(a.ebBalTs) : 'Conectada') + (a.ebValidUntil ? ' · válida hasta ' + esc(a.ebValidUntil.slice(0, 10)) : '')) + '</small></span><span class="tag ' + (a.ebLastError ? 'err' : 'ok') + '">' + (a.ebLastError ? 'Revisar' : 'PSD2') + '</span></div>').join('') + '</div>' : '')
-        + '<div class="row ch-actions">'
-        + (!hasSanEb ? btn(ico('bank') + 'Conectar Banco Santander', 'data-act="eb-quick-santander"', 'primary') : '')
-        + btn(ico('bank') + (hasSanEb ? 'Elegir banco y autorizar' : 'Otro banco'), 'data-act="bank-connect"', hasSanEb ? 'primary' : 'small')
-        + (ebAccCount ? btn(ico('sync') + 'Sincronizar bancos ahora', 'data-hub-act="sync-banks"', 'small') : '')
-        + '</div></div>'
-      : '')
-    + '<div class="row ch-actions">' + (!ebOn ? btn(ico('bank') + 'Elegir banco y autorizar', 'data-act="bank-connect"', 'primary small') : '') + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small') + btn(ico('brain') + 'Pegar o captura con IA', 'data-act="ai-import"', 'small') + '</div>'
+        + (ebAccCount ? '<div class="list mt-8">' + ebAccsList.map(a => '<div class="account-line"><span class="account-mark">' + ico('bank') + '</span><span><b>' + esc(a.name) + '</b><small>' + (a.ebLastError ? esc(a.ebLastError) : (a.ebBalTs ? 'Sync ' + ago(a.ebBalTs) : 'Conectada') + (a.ebValidUntil ? ' · válida hasta ' + esc(a.ebValidUntil.slice(0, 10)) : '')) + '</small></span>' + tag(a.ebLastError ? 'Revisar' : 'PSD2', a.ebLastError ? 'err' : 'ok') + '</div>').join('') + '</div>' : '')
+        + '<div class="row ch-actions">' + (!hasSanEb ? bAct(ico('bank') + 'Conectar Banco Santander', 'eb-quick-santander', 'primary') : '')
+        + bAct(ico('bank') + (hasSanEb ? 'Elegir banco y autorizar' : 'Otro banco'), 'bank-connect', hasSanEb ? 'primary' : 'small')
+        + (ebAccCount ? btn(ico('sync') + 'Sincronizar bancos ahora', 'data-hub-act="sync-banks"', 'small') : '') + '</div>', ebAccsList.some(a => a.ebLastError) ? 'warn' : 'ok') : '')
+    + '<div class="row ch-actions">' + (!ebOn ? bAct(ico('bank') + 'Elegir banco y autorizar', 'bank-connect', 'primary small') : '') + bAct(ico('upload') + 'Subir Excel / CSV', 'import', 'small') + bAct(ico('brain') + 'Pegar o captura con IA', 'ai-import', 'small') + '</div>'
     + wrapCreds(ebOn, 'Cambiar credenciales PSD2 (Enable Banking)', ebCredsForm));
 
-  const kcCanClear = isVault('kucoin', ex.kucoin);
-  const kcForm = '<div class="form">' + chField('vc-kc-key', 'API Key (Spot / General)', 'KUCOIN_KEY…') + chField('vc-kc-sec', 'API Secret', 'KUCOIN_SECRET…') + chField('vc-kc-pass', 'API Passphrase', 'Contraseña de la API (Passphrase)…') + '</div>'
-    + '<details class="ch-details"><summary>Claves dedicadas de KuCoin Futures (opcional si difieren de Spot)</summary><div class="form">' + chField('vc-kcf-key', 'Futures API Key', 'KUCOIN_FUTURES_KEY…') + chField('vc-kcf-sec', 'Futures API Secret', 'KUCOIN_FUTURES_SECRET…') + chField('vc-kcf-pass', 'Futures Passphrase', 'KUCOIN_FUTURES_PASSPHRASE…') + '</div></details>'
-    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kucoin"', 'primary') + btn('Importar historial API', 'data-act="sync-hist" data-id="kucoin"', 'small') + (kcCanClear ? btn('Desconectar', 'data-vault-clear="kucoin"', 'small') : '') + '</div>';
+  const exSimple = ({ id, title, sub, callout: co, on, canClear, right, form, sumTitle, syncLbl = 'Sincronizar ahora', hist = true, extra = '' }) =>
+    chHead(title, sub, right, extra)
+    + (co ? callout('<b>Solo lectura:</b> ' + co) : '')
+    + (on ? '<div class="row ch-actions">' + bAct(ico('sync') + syncLbl, 'refresh', 'primary small') + (hist ? histBtn(id) : '') + (canClear ? btn('Desconectar', 'data-vault-clear="' + id + '"', 'small') : '') + '</div>' : '')
+    + wrapCreds(on, sumTitle, form);
 
-  const paneKucoin = pane('kucoin', chHead('KuCoin · Spot, Earn y Futuros Perpetuos', 'API v2 oficial · Saldos, earn, margen, futuros e historial', envTag('kucoin') + badge(ex.kucoin))
-    + '<div class="callout"><b>Solo lectura:</b> En KuCoin → <i>API Management</i>, activa únicamente <b>General (Read-Only)</b>. <b>Nunca</b> marques <i>Spot/Futures Trading</i> ni <i>Withdraw</i>.</div>'
-    + (ex.kucoin ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + btn('Importar historial API', 'data-act="sync-hist" data-id="kucoin"', 'small') + (kcCanClear ? btn('Desconectar', 'data-vault-clear="kucoin"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.kucoin, 'Cambiar credenciales de KuCoin', kcForm));
+  const kcClear = isVault('kucoin', ex.kucoin);
+  const paneKucoin = pane('kucoin', exSimple({
+    id: 'kucoin', title: 'KuCoin · Spot, Earn y Futuros Perpetuos', sub: 'API v2 oficial · Saldos, earn, margen, futuros e historial',
+    callout: 'En KuCoin → <i>API Management</i>, activa únicamente <b>General (Read-Only)</b>. <b>Nunca</b> marques <i>Spot/Futures Trading</i> ni <i>Withdraw</i>.',
+    on: !!ex.kucoin, canClear: kcClear, right: envTag('kucoin') + badge(ex.kucoin), sumTitle: 'Cambiar credenciales de KuCoin',
+    form: vgForm('kucoin', ['API Key (Spot / General)', 'API Secret', 'API Passphrase'], [0, 3])
+      + '<details class="ch-details"><summary>Claves dedicadas de KuCoin Futures (opcional si difieren de Spot)</summary>' + vgForm('kucoin', ['Futures API Key', 'Futures API Secret', 'Futures Passphrase'], [3, 6]) + '</details>'
+      + saveRow('kucoin', 'Guardar y sincronizar ahora', kcClear ? 'Desconectar' : '', histBtn('kucoin'))
+  }));
 
-  const krOn = !!(ex.kraken || ex.kraken_futures);
-  const krCanClear = ('credentialSources' in (state.workerInfo || {})) ? (src.kraken === 'vault' || src.kraken_futures === 'vault') : krOn;
-  const krEnvHtml = (src.kraken === 'env' || src.kraken_futures === 'env') ? '<span class="tag">Configurado en Cloudflare (secretos del Worker)</span>' : '';
-  const krForm = '<div class="form">' + chField('vc-kr-key', 'Kraken Spot API Key', 'KRAKEN_KEY…') + chField('vc-kr-sec', 'Kraken Spot Private Key (Secret)', 'KRAKEN_SECRET…') + chField('vc-krf-key', 'Kraken Futures API Key (opcional)', 'KRAKEN_FUTURES_KEY (futures.kraken.com)…') + chField('vc-krf-sec', 'Kraken Futures Secret (opcional)', 'KRAKEN_FUTURES_SECRET…') + '</div>'
-    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kraken"', 'primary') + btn('Importar historial API', 'data-act="sync-hist" data-id="kraken"', 'small') + (krCanClear ? btn('Desconectar', 'data-vault-clear="kraken"', 'small') : '') + '</div>';
+  const krOn = !!(ex.kraken || ex.kraken_futures), krClear = ('credentialSources' in wi) ? (src.kraken === 'vault' || src.kraken_futures === 'vault') : krOn;
+  const paneKraken = pane('kraken', exSimple({
+    id: 'kraken', title: 'Kraken · Spot, Margen y Kraken Futures', sub: 'API oficial Kraken Pro &amp; Kraken Futures',
+    callout: 'En Kraken Pro → <i>Settings → API</i>, marca únicamente <b>Query Funds</b>, <b>Query Open Orders &amp; Trades</b> y <b>Query Ledger Entries</b>. <b>Nunca</b> actives retirar fondos ni crear órdenes.',
+    on: krOn, canClear: krClear, right: envTag('kraken', 'kraken_futures') + badge(ex.kraken, 'Spot') + badge(ex.kraken_futures, 'Futures'), sumTitle: 'Cambiar credenciales de Kraken',
+    form: vgForm('kraken', ['Kraken Spot API Key', 'Kraken Spot Private Key (Secret)', 'Kraken Futures API Key (opcional)', 'Kraken Futures Secret (opcional)'])
+      + saveRow('kraken', 'Guardar y sincronizar ahora', krClear ? 'Desconectar' : '', histBtn('kraken'))
+  }));
 
-  const paneKraken = pane('kraken', chHead('Kraken · Spot, Margen y Kraken Futures', 'API oficial Kraken Pro &amp; Kraken Futures', krEnvHtml + badge(ex.kraken, 'Spot') + badge(ex.kraken_futures, 'Futures'))
-    + '<div class="callout"><b>Solo lectura:</b> En Kraken Pro → <i>Settings → API</i>, marca únicamente <b>Query Funds</b>, <b>Query Open Orders &amp; Trades</b> y <b>Query Ledger Entries</b>. <b>Nunca</b> actives retirar fondos ni crear órdenes.</div>'
-    + (krOn ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + btn('Importar historial API', 'data-act="sync-hist" data-id="kraken"', 'small') + (krCanClear ? btn('Desconectar', 'data-vault-clear="kraken"', 'small') : '') + '</div>' : '')
-    + wrapCreds(krOn, 'Cambiar credenciales de Kraken', krForm));
-
-  const okxCanClear = isVault('okx', ex.okx), okxEthCanClear = isVault('okx_eth', ex.okx_eth);
-  const okxForm = '<div class="form">' + chField('vc-okx-key', 'OKX API Key (BTC_CORE / Principal)', 'OKX_KEY…') + chField('vc-okx-sec', 'OKX Secret Key', 'OKX_SECRET…') + chField('vc-okx-pass', 'OKX Passphrase', 'OKX_PASSPHRASE…') + '</div>'
-    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar BTC_CORE y sincronizar', 'data-vault-save="okx"', 'primary') + (ex.okx ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx"', 'small') : '') + (okxCanClear ? btn('Desconectar BTC_CORE', 'data-vault-clear="okx"', 'small') : '') + '</div>';
-  const okxEthForm = '<div class="form">' + chField('vc-okx-eth-key', 'OKX ETH_ALPHA API Key (opcional)', 'OKX_ETH_KEY…') + chField('vc-okx-eth-sec', 'OKX ETH_ALPHA Secret Key', 'OKX_ETH_SECRET…') + chField('vc-okx-eth-pass', 'OKX ETH_ALPHA Passphrase', 'OKX_ETH_PASSPHRASE…') + '</div>'
-    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar ETH_ALPHA y sincronizar', 'data-vault-save="okx_eth"', 'primary') + (ex.okx_eth ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '') + (okxEthCanClear ? btn('Desconectar ETH_ALPHA', 'data-vault-clear="okx_eth"', 'small') : '') + '</div>';
-  const okxGuide = '<details class="ch-details mt-12"><summary>Guía paso a paso: crear subcuentas y claves Read en OKX Europe</summary><div class="ch-details-body"><ol class="m-0" style="padding-left:18px;line-height:1.55">'
+  const okxSub = (id, tagN, labels) => vgForm(id, labels) + saveRow(id, 'Guardar ' + tagN + ' y sincronizar', isVault(id, ex[id]) ? 'Desconectar ' + tagN : '', ex[id] ? histBtn(id) : '');
+  const paneOkx = pane('okx', chHead('OKX Europe · Subcuentas Spot Margin &amp; X-Perps', 'API V5 oficial (eea.okx.com) · Balances, deuda USDC, mgnRatio, tasa e historial', envTag('okx') + badge(ex.okx, 'BTC_CORE') + badge(ex.okx_eth, 'ETH_ALPHA'))
+    + callout('<b>Solo lectura:</b> En OKX → <i>API → Create V5 API Key</i>, selecciona exclusivamente el permiso <b>Read</b>. <b>Nunca</b> marques <i>Trade</i> ni <i>Withdraw</i>.')
+    + ((ex.okx || ex.okx_eth) ? '<div class="row ch-actions">' + bAct(ico('sync') + 'Sincronizar ahora', 'refresh', 'primary small') + (ex.okx ? histBtn('okx', 'Historial BTC_CORE') : '') + (ex.okx_eth ? histBtn('okx_eth', 'Historial ETH_ALPHA') : '') + '</div>' : '')
+    + wrapCreds(!!ex.okx, 'Subcuenta 1 · BTC_CORE (OKX_KEY)', okxSub('okx', 'BTC_CORE', ['OKX API Key (BTC_CORE / Principal)', 'OKX Secret Key', 'OKX Passphrase']))
+    + '<div class="mt-10">' + wrapCreds(!!ex.okx_eth, 'Subcuenta 2 · ETH_ALPHA (opcional, OKX_ETH_KEY)', okxSub('okx_eth', 'ETH_ALPHA', ['OKX ETH_ALPHA API Key (opcional)', 'OKX ETH_ALPHA Secret Key', 'OKX ETH_ALPHA Passphrase'])) + '</div>'
+    + '<details class="ch-details mt-12"><summary>Guía paso a paso: crear subcuentas y claves Read en OKX Europe</summary><div class="ch-details-body"><ol class="m-0" style="padding-left:18px;line-height:1.55">'
     + '<li><b>Ingreso barato:</b> Transferencia SEPA desde Santander (0,00 €) y compra <code>USDC/EUR</code> con orden Límite <b>Post-Only</b> (0,00 % comisión).</li>'
     + '<li><b>Bajar comisiones a 0,08 % Maker:</b> Completa el test de idoneidad de derivados <code>X-Perps</code> en OKX Europe para desbloquear comisiones reducidas en Spot/Margin.</li>'
     + '<li><b>Crear 2 subcuentas:</b> Perfil → <i>Sub-accounts → Create sub-account</i>: crea <b>BTC_CORE</b> (cuenta estándar/trading unificado) y <b>ETH_ALPHA</b> (opcional hasta que toque rotar).</li>'
-    + '<li><b>Crear clave API v5 Read en cada subcuenta:</b> Entra en cada subcuenta → <i>API → Create V5 API Key</i> → selecciona <b>solo permiso Read</b> (nunca Trade ni Withdraw) y pégala arriba.</li>'
-    + '</ol></div></details>';
+    + '<li><b>Crear clave API v5 Read en cada subcuenta:</b> Entra en cada subcuenta → <i>API → Create V5 API Key</i> → selecciona <b>solo permiso Read</b> (nunca Trade ni Withdraw) y pégala arriba.</li></ol></div></details>');
 
-  const paneOkx = pane('okx', chHead('OKX Europe · Subcuentas Spot Margin &amp; X-Perps', 'API V5 oficial (eea.okx.com) · Balances, deuda USDC, mgnRatio, tasa e historial', envTag('okx') + badge(ex.okx, 'BTC_CORE') + badge(ex.okx_eth, 'ETH_ALPHA'))
-    + '<div class="callout"><b>Solo lectura:</b> En OKX → <i>API → Create V5 API Key</i>, selecciona exclusivamente el permiso <b>Read</b>. <b>Nunca</b> marques <i>Trade</i> ni <i>Withdraw</i>.</div>'
-    + ((ex.okx || ex.okx_eth) ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + (ex.okx ? btn('Historial BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'small') : '') + (ex.okx_eth ? btn('Historial ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.okx, 'Subcuenta 1 · BTC_CORE (OKX_KEY)', okxForm)
-    + '<div class="mt-10">' + wrapCreds(!!ex.okx_eth, 'Subcuenta 2 · ETH_ALPHA (opcional, OKX_ETH_KEY)', okxEthForm) + '</div>' + okxGuide);
+  const paneBinanceBybit = pane('binance-bybit',
+    exSimple({ id: 'binance', title: 'Binance · Spot, Fondos, Simple Earn y Futuros USDⓈ-M', sub: 'Permiso exclusivo: Enable Reading (sin trading ni retiradas)', on: !!ex.binance, canClear: isVault('binance', ex.binance), right: envTag('binance') + badge(ex.binance), sumTitle: 'Cambiar credenciales de Binance', syncLbl: 'Sincronizar Binance', hist: false, form: vgForm('binance', ['Binance API Key', 'Binance Secret Key']) + saveRow('binance', 'Guardar y sincronizar ahora', isVault('binance', ex.binance) ? 'Desconectar' : '', '', 'primary small') })
+    + exSimple({ id: 'bybit', title: 'Bybit · Cuenta Unificada V5 y Perpetuos USDT', sub: 'Permiso exclusivo: Read-Only (Contract &amp; Spot, sin órdenes ni retiradas)', on: !!ex.bybit, canClear: isVault('bybit', ex.bybit), right: envTag('bybit') + badge(ex.bybit), sumTitle: 'Cambiar credenciales de Bybit', syncLbl: 'Sincronizar Bybit', hist: false, extra: ' style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"', form: vgForm('bybit', ['Bybit API Key', 'Bybit Secret Key']) + saveRow('bybit', 'Guardar y sincronizar ahora', isVault('bybit', ex.bybit) ? 'Desconectar' : '', '', 'primary small') }));
 
-  const bnCanClear = isVault('binance', ex.binance), bbCanClear = isVault('bybit', ex.bybit);
-  const bnForm = '<div class="form">' + chField('vc-bn-key', 'Binance API Key', 'BINANCE_KEY…') + chField('vc-bn-sec', 'Binance Secret Key', 'BINANCE_SECRET…') + '</div><div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="binance"', 'primary small') + (bnCanClear ? btn('Desconectar', 'data-vault-clear="binance"', 'small') : '') + '</div>';
-  const bbForm = '<div class="form">' + chField('vc-bb-key', 'Bybit API Key', 'BYBIT_KEY…') + chField('vc-bb-sec', 'Bybit Secret Key', 'BYBIT_SECRET…') + '</div><div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="bybit"', 'primary small') + (bbCanClear ? btn('Desconectar', 'data-vault-clear="bybit"', 'small') : '') + '</div>';
-
-  const paneBinanceBybit = pane('binance-bybit', chHead('Binance · Spot, Fondos, Simple Earn y Futuros USDⓈ-M', 'Permiso exclusivo: Enable Reading (sin trading ni retiradas)', envTag('binance') + badge(ex.binance))
-    + (ex.binance ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar Binance', 'data-act="refresh"', 'primary small') + (bnCanClear ? btn('Desconectar', 'data-vault-clear="binance"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.binance, 'Cambiar credenciales de Binance', bnForm)
-    + chHead('Bybit · Cuenta Unificada V5 y Perpetuos USDT', 'Permiso exclusivo: Read-Only (Contract &amp; Spot, sin órdenes ni retiradas)', envTag('bybit') + badge(ex.bybit), ' style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"')
-    + (ex.bybit ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar Bybit', 'data-act="refresh"', 'primary small') + (bbCanClear ? btn('Desconectar', 'data-vault-clear="bybit"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.bybit, 'Cambiar credenciales de Bybit', bbForm));
-
-  const paneWallets = pane('wallets', chHead('Wallets On-Chain y Brókeres', 'Bitcoin, Ethereum, Arbitrum, Base, Polygon, Solana y brókeres tradicionales', '<span class="tag ch-status-pill ok">Sin API key</span>')
+  const paneWallets = pane('wallets', chHead('Wallets On-Chain y Brókeres', 'Bitcoin, Ethereum, Arbitrum, Base, Polygon, Solana y brókeres tradicionales', tag('Sin API key', 'ch-status-pill ok'))
     + '<p class="ch-note">Sigue direcciones públicas en modo de <b>solo lectura</b> (nunca se pide semilla ni clave privada) o añade cuentas de brókeres como Trade Republic, MyInvestor, Indexa o Interactive Brokers.</p>'
-    + (wallets.length ? '<div class="list">' + wallets.map(w => '<div class="account-line"><span class="account-mark">' + ico('shield') + '</span><span><b>' + esc(w.name) + '</b><small>' + esc(String(w.chain || '').toUpperCase()) + ' · ' + esc(String(w.address || '').slice(0, 10) + '…' + String(w.address || '').slice(-6)) + '</small></span><span class="tag ok">Activa</span></div>').join('') + '</div>' : '')
-    + '<div class="row ch-actions">' + btn(ico('shield') + 'Añadir wallet on-chain', 'data-act="add-wallet"', 'primary small') + btn(ico('plus') + 'Añadir cuenta / bróker', 'data-act="add-acc"', 'small') + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small') + '</div>');
+    + (wallets.length ? '<div class="list">' + wallets.map(w => '<div class="account-line"><span class="account-mark">' + ico('shield') + '</span><span><b>' + esc(w.name) + '</b><small>' + esc(String(w.chain || '').toUpperCase()) + ' · ' + esc(String(w.address || '').slice(0, 10) + '…' + String(w.address || '').slice(-6)) + '</small></span>' + tag('Activa', 'ok') + '</div>').join('') + '</div>' : '')
+    + '<div class="row ch-actions">' + bAct(ico('shield') + 'Añadir wallet on-chain', 'add-wallet', 'primary small') + bAct(ico('plus') + 'Añadir cuenta / bróker', 'add-acc', 'small') + bAct(ico('upload') + 'Subir Excel / CSV', 'import', 'small') + '</div>');
 
-  modal('Conectar bancos, exchanges y wallets', workerBanner + lockedBanner + tabBar + paneBancos + paneKucoin + paneKraken + paneOkx + paneBinanceBybit + paneWallets);
+  modal('Conectar bancos, exchanges y wallets', banners + tabBar + paneBancos + paneKucoin + paneKraken + paneOkx + paneBinanceBybit + paneWallets);
 
   const mb = $('modal-body') || $('modalBody');
   if (!mb) return;
-  $$('[data-hub-tab]', mb).forEach(tabBtn => {
-    tabBtn.onclick = () => {
-      const target = tabBtn.dataset.hubTab;
-      $$('[data-hub-tab]', mb).forEach(b => {
-        const isOn = b.dataset.hubTab === target;
-        b.classList.toggle('on', isOn);
-        b.setAttribute('aria-selected', isOn ? 'true' : 'false');
-      });
+  mb.onclick = e => {
+    const t = e.target.closest('[data-hub-tab],[data-vault-save],[data-vault-clear],[data-hub-act]');
+    if (!t) return;
+    if (t.dataset.hubTab) {
+      const target = t.dataset.hubTab;
+      $$('[data-hub-tab]', mb).forEach(b => { const on = b.dataset.hubTab === target; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
       $$('[data-hub-pane]', mb).forEach(p => { p.style.display = p.dataset.hubPane === target ? '' : 'none'; });
-    };
-  });
-  $$('[data-vault-save]', mb).forEach(saveBtn => {
-    saveBtn.onclick = () => saveVaultCredentials(saveBtn.dataset.vaultSave);
-  });
-  $$('[data-vault-clear]', mb).forEach(clearBtn => {
-    clearBtn.onclick = () => saveVaultCredentials(clearBtn.dataset.vaultClear, { clear: true });
-  });
-  $$('[data-hub-act="sync-banks"]', mb).forEach(syncBtn => {
-    syncBtn.onclick = () => syncConnectedBanks(true);
-  });
+    } else if (t.dataset.vaultSave) saveVaultCredentials(t.dataset.vaultSave);
+    else if (t.dataset.vaultClear) saveVaultCredentials(t.dataset.vaultClear, { clear: true });
+    else if (t.dataset.hubAct === 'sync-banks') syncConnectedBanks(true);
+  };
 }
 
 async function openCloudBackups() {

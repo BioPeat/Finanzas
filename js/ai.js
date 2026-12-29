@@ -168,6 +168,9 @@ function isPoisonedFallbackMsg(m) {
   return !!(m && (m.isFallback || (m.role === 'assistant' && AI_POISON_RE.test(String(m.text || '')))));
 }
 
+const aiPost = (body, timeout = 60000) => api('/ai', { method: 'POST', timeout, body: JSON.stringify({ provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '', ...body }) });
+const aiLocalOnly = () => !state.settings.worker || state.settings.aiProvider === 'local';
+
 let aiChatBusy = false;
 async function sendChatMessage(text, opts = {}) {
   text = String(text || '').trim();
@@ -179,24 +182,13 @@ async function sendChatMessage(text, opts = {}) {
   }
   aiChatBusy = true; render();
   try {
-    let reply = '';
-    if (!state.settings.worker || state.settings.aiProvider === 'local') {
-      reply = localChatReply(text);
-      change(() => { th.msgs.push({ role: 'assistant', text: reply, t: Date.now() }); });
-    } else {
-      const cleanMsgs = th.msgs.filter(m => !isPoisonedFallbackMsg(m)).slice(-12).map(m => ({ role: m.role, text: m.text }));
-      const r = await api('/ai', {
-        method: 'POST', timeout: 55000,
-        body: JSON.stringify({ mode: 'chat', provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '', context: aiContext(), messages: cleanMsgs })
-      });
-      reply = r.text || '';
-      change(() => { th.msgs.push({ role: 'assistant', text: reply, t: Date.now() }); });
-    }
+    const reply = aiLocalOnly()
+      ? localChatReply(text)
+      : (await aiPost({ mode: 'chat', context: aiContext(), messages: th.msgs.filter(m => !isPoisonedFallbackMsg(m)).slice(-12).map(m => ({ role: m.role, text: m.text })) }, 55000)).text || '';
+    change(() => { th.msgs.push({ role: 'assistant', text: reply, t: Date.now() }); });
   } catch (e) {
     const why = /no longer available|not found|404|model/i.test(e.message || '') ? 'el modelo configurado ya no existe; cámbialo en Ajustes → Copiloto' : (e.message || 'Error de red');
-    change(() => {
-      th.msgs.push({ role: 'assistant', text: localChatReply(text), isFallback: true, err: why, retryText: text, t: Date.now() });
-    });
+    change(() => { th.msgs.push({ role: 'assistant', text: localChatReply(text), isFallback: true, err: why, retryText: text, t: Date.now() }); });
   } finally {
     aiChatBusy = false; render();
     const box = document.querySelector('.ai-messages');
@@ -206,18 +198,12 @@ async function sendChatMessage(text, opts = {}) {
 
 async function runAI(kind) {
   const title = { brief: 'Lectura de posición', spend: 'Revisión de gasto', portfolio: 'Revisión de cartera', plan: 'Escenario del mes', risk: 'Riesgos a 30 días', quality: 'Auditoría de datos' }[kind] || 'Análisis';
-  let text = '';
-  if (!state.settings.worker || state.settings.aiProvider === 'local') text = localAdvice(kind);
-  else {
-    const body = { mode: 'preset', provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '', payload: aiPayload(kind) };
-    const r = await api('/ai', { method: 'POST', body: JSON.stringify(body), timeout: 60000 }); text = r.text || '';
-  }
+  const text = aiLocalOnly() ? localAdvice(kind) : (await aiPost({ mode: 'preset', payload: aiPayload(kind) })).text || '';
   const th = getActiveChat();
   change(() => {
     state.aiNotes.unshift({ id: 'ai_' + uid(), kind, title, text, t: Date.now() });
     if (state.aiNotes.length > 20) state.aiNotes.length = 20;
-    th.msgs.push({ role: 'user', text: 'Análisis rápido: ' + title, t: Date.now() });
-    th.msgs.push({ role: 'assistant', text, t: Date.now() });
+    th.msgs.push({ role: 'user', text: 'Análisis rápido: ' + title, t: Date.now() }, { role: 'assistant', text, t: Date.now() });
   }, 'Análisis guardado');
   go('copiloto');
 }
@@ -239,20 +225,10 @@ async function aiCategorizeUnknowns() {
     if (!unknownTxs.length) return;
   }
   const merchants = [...new Set(unknownTxs.map(t => merchantOf(t.desc)).filter(Boolean))].slice(0, 40);
-  if (!state.settings.worker || state.settings.aiProvider === 'local') {
-    return toast('Para auto-categorizar comercios desconocidos con IA, configura tu Worker + GEMINI_API_KEY en Ajustes.');
-  }
+  if (aiLocalOnly()) return toast('Para auto-categorizar comercios desconocidos con IA, configura tu Worker + GEMINI_API_KEY en Ajustes.');
   toast('Consultando Gemini IA para ' + merchants.length + ' comercios…');
-  const r = await api('/ai', {
-    method: 'POST', timeout: 45000,
-    body: JSON.stringify({
-      mode: 'categorize', provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '',
-      categories: CATS.filter(c => c.kind === 'expense' || c.kind === 'internal').map(c => ({ id: c.id, name: c.name })),
-      items: merchants
-    })
-  });
-  const j = parseJSONSafe(r.text);
-  const rules = Array.isArray(j.rules) ? j.rules : [];
+  const r = await aiPost({ mode: 'categorize', categories: CATS.filter(c => c.kind === 'expense' || c.kind === 'internal').map(c => ({ id: c.id, name: c.name })), items: merchants }, 45000);
+  const rules = Array.isArray(parseJSONSafe(r.text).rules) ? parseJSONSafe(r.text).rules : [];
   if (!rules.length) return toast('La IA no propuso nuevas categorías.');
   let applied = 0;
   change(() => {
@@ -267,12 +243,6 @@ async function aiCategorizeUnknowns() {
 }
 
 async function aiParseImport(payload) {
-  if (!state.settings.worker || state.settings.aiProvider === 'local') {
-    throw new Error('Configura tu Worker y GEMINI_API_KEY en Ajustes para usar el extractor inteligente IA.');
-  }
-  const r = await api('/ai', {
-    method: 'POST', timeout: 60000,
-    body: JSON.stringify({ mode: 'parse_import', provider: state.settings.aiProvider || 'auto', model: state.settings.aiModel || '', ...payload })
-  });
-  return parseJSONSafe(r.text);
+  if (aiLocalOnly()) throw new Error('Configura tu Worker y GEMINI_API_KEY en Ajustes para usar el extractor inteligente IA.');
+  return parseJSONSafe((await aiPost({ mode: 'parse_import', ...payload })).text);
 }

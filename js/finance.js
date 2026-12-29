@@ -35,25 +35,45 @@ function calcMemo(key, fn, cache = _calcCache) {
   return key in cache ? cache[key] : (cache[key] = fn());
 }
 const txMemo = (key, fn) => calcMemo(key, fn, _txCache);
+const dayMs = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
 // Movimientos agrupados una sola vez por mes y por cuenta. «flow» deja fuera los traspasos internos.
 function txIndex() {
   return txMemo('txi', () => {
-    const month = new Map(), flow = new Map(), acc = new Map();
+    const month = new Map(), flow = new Map(), acc = new Map(), accLast = new Map();
     let first = '', last = '';
     for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
       const t = list[i], d = t.date || '', m = monthKey(d);
       let a = month.get(m); if (a) a.push(t); else month.set(m, [t]);
       if (!isInternal(t)) { a = flow.get(m); if (a) a.push(t); else flow.set(m, [t]); }
       a = acc.get(t.acc); if (a) a.push(t); else acc.set(t.acc, [t]);
-      if (d && (!first || d < first)) first = d;
-      if (d > last) last = d;
+      if (d) {
+        if (!first || d < first) first = d;
+        if (d > last) last = d;
+        const al = accLast.get(t.acc); if (!al || d > al) accLast.set(t.acc, d);
+      }
     }
-    return { month, flow, acc, first, last };
+    return { month, flow, acc, accLast, first, last };
   });
 }
 const flowOf = m => txIndex().flow.get(m) || [];
 const byDateDesc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.ord ?? 0) - (b.ord ?? 0);
 const txByDate = () => txMemo('txd', () => state.tx.slice().sort(byDateDesc));
+function topTx(n) {
+  return txMemo('topTx:' + n, () => {
+    if ('txd' in _txCache) return _txCache.txd.slice(0, n);
+    const out = [];
+    for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
+      const t = list[i];
+      if (out.length < n || byDateDesc(t, out[out.length - 1]) < 0) {
+        let j = out.length;
+        while (j > 0 && byDateDesc(t, out[j - 1]) < 0) j--;
+        out.splice(j, 0, t);
+        if (out.length > n) out.pop();
+      }
+    }
+    return out;
+  });
+}
 const accTxAsc = id => txMemo('txa:' + id, () => (txIndex().acc.get(id) || []).slice().sort((a, b) => -byDateDesc(a, b)));
 
 const RULES_BASE = [
@@ -222,17 +242,29 @@ function trackedAssets() {
 function bankBalance(a) {
   return txMemo('bb:' + a.id, () => {
     if (a.ebUid && a.useApi !== false) {
-      const cur = a.currency || 'EUR';
-      const apiVal = state.apiBal?.[a.id]?.assets?.[cur];
+      const cur = a.currency || 'EUR', apiVal = state.apiBal?.[a.id]?.assets?.[cur];
       if (apiVal != null && isFinite(apiVal)) return +apiVal;
       if (a.ebBal != null && isFinite(a.ebBal)) return +a.ebBal;
     }
-    const txs = accTxAsc(a.id);
-    if (!txs.length) return +a.manualBal || 0;
-    let base = null, idx = -1;
-    for (let i = txs.length - 1; i >= 0; i--) if (txs[i].bal != null && isFinite(txs[i].bal)) { base = txs[i].bal; idx = i; break; }
-    if (base == null) return (+a.manualBal || 0) + sum(txs.map(t => t.amount));
-    return base + sum(txs.slice(idx + 1).map(t => t.amount));
+    const txs = txIndex().acc.get(a.id);
+    if (!txs || !txs.length) return +a.manualBal || 0;
+    let best = null, bestIdx = -1;
+    for (let i = 0, len = txs.length; i < len; i++) {
+      const t = txs[i];
+      if (t.bal != null && isFinite(t.bal) && (!best || byDateDesc(t, best) <= 0)) { best = t; bestIdx = i; }
+    }
+    if (!best) {
+      let tot = +a.manualBal || 0;
+      for (let i = 0, len = txs.length; i < len; i++) tot += (+txs[i].amount || 0);
+      return tot;
+    }
+    let tot = best.bal;
+    for (let i = 0, len = txs.length; i < len; i++) {
+      if (i === bestIdx) continue;
+      const c = byDateDesc(txs[i], best);
+      if (c < 0 || (c === 0 && i > bestIdx)) tot += (+txs[i].amount || 0);
+    }
+    return tot;
   });
 }
 function positionRows() {
@@ -269,41 +301,29 @@ function accValue(a, rows) {
 function derivRows() {
   return calcMemo('derivRows', () => {
   const out = [], usdFx = fx('USD') || 1.08;
-  for (const d of state.derivs.filter(d => !d.closeDate)) {
-    const sym = d.markSym || baseSym(d.instr);
-    const liveUsd = d.quote === 'EUR' ? priceEUR(sym) : state.prices[sym]?.usd;
+  const calc = (size, entry, mark, side, lev, marginIn, liq, quote, pnlFallback = null) => {
+    const dir = side === 'short' ? -1 : 1, qDiv = quote === 'EUR' ? 1 : usdFx;
+    const pnl = (mark && entry) ? (mark - entry) * size * dir : (pnlFallback ?? 0);
+    const pnlEUR = pnl / qDiv, notional = Math.abs(size) * (mark || entry || 0);
+    const margin = +marginIn || (lev ? notional / lev : 0), marginEUR = margin / qDiv, notionalEUR = notional / qDiv;
+    const liqDistPct = (liq && mark) ? ((dir > 0 ? (mark - liq) : (liq - mark)) / mark * 100) : null;
+    const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 8 ? 'danger' : liqDistPct < 18 ? 'warn' : 'ok';
+    return { pnl, pnlEUR, margin, marginEUR, notionalEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, liq, liqDistPct, riskLevel };
+  };
+  for (const d of state.derivs) {
+    if (d.closeDate) continue;
+    const sym = d.markSym || baseSym(d.instr), liveUsd = d.quote === 'EUR' ? priceEUR(sym) : state.prices[sym]?.usd;
     const mark = (d.markSym && liveUsd) ? liveUsd : (+d.mark || liveUsd || d.entry || 0);
     const dir = d.side === 'short' ? -1 : 1;
-    const pnl = mark ? (mark - d.entry) * d.size * dir : 0;
-    const qDiv = d.quote === 'EUR' ? 1 : usdFx;
-    const pnlEUR = pnl / qDiv;
-    const notional = Math.abs(d.size) * (mark || d.entry);
-    const margin = +d.margin || (d.lev ? notional / d.lev : 0);
-    const marginEUR = margin / qDiv;
-    const notionalEUR = notional / qDiv;
     const liq = +d.liq || (d.lev && d.lev > 1 ? (dir > 0 ? d.entry * (1 - 0.9 / d.lev) : d.entry * (1 + 0.9 / d.lev)) : null);
-    const liqDistPct = (liq && mark) ? ((dir > 0 ? (mark - liq) : (liq - mark)) / mark * 100) : null;
-    const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 8 ? 'danger' : liqDistPct < 18 ? 'warn' : 'ok';
-    out.push({ ...d, markSym: sym, mark, pnl, pnlEUR, margin, marginEUR, notionalEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, liq, liqDistPct, riskLevel, api: false });
+    out.push({ ...d, markSym: sym, mark, ...calc(d.size, d.entry, mark, d.side, d.lev, d.margin, liq, d.quote, 0), api: false });
   }
   for (const p of state.apiDerivs || []) {
-    const sym = baseSym(p.symbol);
-    const side = p.side || (p.amt < 0 ? 'short' : 'long');
-    const dir = side === 'short' ? -1 : 1;
-    const size = Math.abs(+p.amt || 0);
+    const sym = baseSym(p.symbol), side = p.side || (p.amt < 0 ? 'short' : 'long'), size = Math.abs(+p.amt || 0);
     const liveUsd = state.prices[sym]?.usd;
     const mark = (liveUsd && p.mark && Math.abs(liveUsd - p.mark) / Math.max(1, p.mark) < 0.25) ? liveUsd : (+p.mark || liveUsd || +p.entry || 0);
-    const pnl = (mark && p.entry) ? (mark - p.entry) * size * dir : (+p.pnl || 0);
-    const qDiv = p.quote === 'EUR' ? 1 : usdFx;
-    const pnlEUR = pnl / qDiv;
-    const notional = size * (mark || +p.entry || 0);
-    const margin = +p.margin || (p.lev ? notional / p.lev : 0);
-    const marginEUR = margin / qDiv;
-    const notionalEUR = notional / qDiv;
-    const liq = +p.liq || null;
-    const liqDistPct = (liq && mark) ? ((dir > 0 ? (mark - liq) : (liq - mark)) / mark * 100) : null;
-    const riskLevel = liqDistPct == null ? 'none' : liqDistPct < 8 ? 'danger' : liqDistPct < 18 ? 'warn' : 'ok';
-    out.push({ id: p.id || ('api_' + p.symbol), instr: p.symbol, markSym: sym, type: p.type || 'perpetuo', side, size, entry: +p.entry || 0, mark, lev: +p.lev || null, margin, marginEUR, notionalEUR, pnl, pnlEUR, roiPct: marginEUR > 0 ? (pnlEUR / marginEUR * 100) : null, api: true, acc: p.acc, exchange: p.exchange || accById(p.acc)?.api || '', inBalance: true, liq, liqDistPct, riskLevel, funding: +p.funding || 0, quote: p.quote || 'USD' });
+    const quote = p.quote || 'USD', entry = +p.entry || 0, lev = +p.lev || null;
+    out.push({ id: p.id || ('api_' + p.symbol), instr: p.symbol, markSym: sym, type: p.type || 'perpetuo', side, size, entry, mark, lev, ...calc(size, entry, mark, side, lev, p.margin, +p.liq || null, quote, +p.pnl || 0), api: true, acc: p.acc, exchange: p.exchange || accById(p.acc)?.api || '', inBalance: true, funding: +p.funding || 0, quote });
   }
   let cbCache = null;
   const mmrBuf = Math.min(0.4, Math.max(0.01, (+(state.strategy?.cfg?.mmrBufferPct ?? 5) || 5) / 100));
@@ -429,29 +449,38 @@ function snapshot() {
   if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; saveQuiet(); }
 }
 function bankHistory(days = 365) {
-  return txMemo('bh:' + days, () => {
-    const out = {};
+  const full = txMemo('bhFull', () => {
     const end = today(), old = txIndex().first, first = old && old < end ? old : end;
-    const since = addDays(end, -days), afterFirst = addDays(first, -1);
-    const start = since > afterFirst ? since : afterFirst;
-    const allDays = [];
+    const start = addDays(first, -1), allDays = [];
     for (const curD = new Date(start + 'T12:00:00'); ; curD.setDate(curD.getDate() + 1)) {
       const ds = localDate(curD);
       allDays.push(ds);
       if (ds >= end) break;
     }
+    const vals = new Array(allDays.length).fill(0);
     for (const a of state.accounts) {
       if (a.kind !== 'bank') continue;
-      const txs = accTxAsc(a.id);
-      let bal = bankBalance(a); const ends = Object.create(null);
-      for (let i = txs.length - 1; i >= 0; i--) { if (!(txs[i].date in ends)) ends[txs[i].date] = bal; bal -= txs[i].amount; }
-      let cur = bal; for (const d of Object.keys(ends).sort()) if (d < start) cur = ends[d];
+      const list = txIndex().acc.get(a.id) || [], daySum = Object.create(null);
+      for (let i = 0, len = list.length; i < len; i++) {
+        const d = list[i].date;
+        daySum[d] = (daySum[d] || 0) + list[i].amount;
+      }
+      const dates = Object.keys(daySum).sort(), ends = Object.create(null);
+      let bal = bankBalance(a);
+      for (let i = dates.length - 1; i >= 0; i--) { const d = dates[i]; ends[d] = bal; bal -= daySum[d]; }
+      let cur = bal;
       for (let i = 0, len = allDays.length; i < len; i++) {
         const d = allDays[i];
         if (d in ends) cur = ends[d];
-        out[d] = (out[d] || 0) + cur;
+        vals[i] += cur;
       }
     }
+    return { days: allDays, vals };
+  });
+  return txMemo('bh:' + days, () => {
+    const since = addDays(today(), -days), out = Object.create(null);
+    const { days: ds, vals } = full;
+    for (let i = 0, len = ds.length; i < len; i++) if (ds[i] >= since) out[ds[i]] = vals[i];
     return out;
   });
 }
@@ -469,7 +498,7 @@ function reliableHistory(points) {
 const sortedSnapDates = () => calcMemo('snapDates', () => Object.keys(state.snaps).sort());
 function netSeries(days) {
   return calcMemo('ns:' + days, () => {
-    const since = addDays(today(), -days), snapDates = sortedSnapDates(), nw = netWorth();
+    const since = addDays(today(), -days), snapDates = sortedSnapDates();
     if (snapDates.length >= 2) {
       const inWin = snapDates.filter(d => d >= since);
       const anchor = snapDates.filter(d => d < since).at(-1);
@@ -477,7 +506,7 @@ function netSeries(days) {
       const pts = dates.map(d => [d, +state.snaps[d].total || 0]);
       return { pts: reliableHistory(pts), src: 'snap' };
     }
-    const b = bankHistory(days), bankNow = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), nonBank = nw.total - bankNow;
+    const nw = netWorth(), b = bankHistory(days), bankNow = sum(nw.rows.filter(r => r.bank).map(r => r.eur)), nonBank = nw.total - bankNow;
     const pts = Object.keys(b).sort().map(d => [d, b[d] + nonBank]).filter((p, i, a) => i % Math.max(1, Math.floor(a.length / 120)) === 0 || i === a.length - 1);
     return { pts: reliableHistory(pts), src: 'bank' };
   });
@@ -486,7 +515,7 @@ function changeWindow(days) {
   return calcMemo('cw:' + days, () => {
     const ns = calcMemo('ns3650ms', () => {
       const pts = netSeries(3650).pts;
-      return { pts, ms: pts.map(p => Date.parse(p[0])) };
+      return { pts, ms: pts.map(p => dayMs(p[0])) };
     });
     const { pts, ms } = ns; if (pts.length < 2) return null;
     const lastIdx = pts.length - 1, end = pts[lastIdx][1], targetMs = ms[lastIdx] - days * 864e5;
@@ -555,7 +584,7 @@ function recurring() {
     const by = new Map();
     for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
       const t = list[i];
-      if (t.amount < 0 && !isInternal(t) && !REC_EXCLUDE.has(t.cat)) {
+      if (t.amount < 0 && !REC_EXCLUDE.has(t.cat) && !isInternal(t)) {
         const k = merchantOf(t.desc);
         let arr = by.get(k); if (arr) arr.push(t); else by.set(k, [t]);
       }
@@ -599,17 +628,19 @@ function pace() {
 }
 function upcoming(days = 31) {
   return txMemo('up:' + Math.round(days), () => {
-    const t = today(), lim = addDays(t, days), out = [], recs = recurring();
+    const t = today(), tMs = dayMs(t), lim = addDays(t, days), out = [], recs = recurring();
     for (const r of recs) {
       const ts = r._dates || [];
       if (ts.length < 2) continue;
-      let gapSum = 0, gapN = 0;
+      let gapSum = 0, gapN = 0, prevMs = dayMs(ts[0]);
       for (let i = 1; i < ts.length; i++) {
-        const g = (Date.parse(ts[i]) - Date.parse(ts[i - 1])) / 864e5;
+        const curMs = dayMs(ts[i]), g = (curMs - prevMs) / 864e5;
+        prevMs = curMs;
         if (g > 20) { gapSum += g; gapN++; }
       }
       const every = gapN ? Math.round(gapSum / gapN) : 30;
-      let next = addDays(ts.at(-1), every);
+      const steps = prevMs < tMs ? Math.ceil((tMs - prevMs) / (every * 864e5)) : 1;
+      let next = addDays(ts.at(-1), Math.max(1, steps) * every);
       while (next < t) next = addDays(next, every);
       if (next <= lim) out.push({ ...r, next, every });
     }
@@ -658,86 +689,69 @@ function dailyFlow(m) {
 function goalSaved(g) { if (g.acc) { const a = accById(g.acc); if (a) return sum(positionRows().filter(r => r.acc === a.id).map(r => r.eur)); } return +g.saved || 0; }
 
 function describeApiAlert(raw) {
-  const s = String(raw || '');
-  const low = s.toLowerCase();
-  const hubTab = /kraken/.test(low) ? 'kraken' : /okx/.test(low) ? 'okx' : /kucoin/.test(low) ? 'kucoin' : /binance/.test(low) ? 'binance' : /bybit/.test(low) ? 'bybit' : 'bancos';
+  const s = String(raw || ''), low = s.toLowerCase();
+  const hubTab = ['kraken', 'okx', 'kucoin', 'binance', 'bybit'].find(k => low.includes(k)) || 'bancos';
   const exName = s.split(':')[0].trim() || 'Conexión';
+  const retry = { actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"' };
+  const conn = { secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"' };
   if (/526|ssl/i.test(s)) {
     const isKr = /kraken/i.test(low);
-    return {
-      title: isKr ? exName + ': bloqueo SSL desde Cloudflare (HTTP 526)' : exName + ' no respondió (error SSL 526)',
-      desc: isKr
-        ? 'Cloudflare Workers rechaza el certificado interno de Kraken aunque funcione en tu navegador. Tus datos previos siguen guardados; configura un relé gratuito (KRAKEN_BASE) o importa CSV.'
-        : 'Fallo del servidor al validar SSL. Tus datos previos siguen guardados; pulsa Reintentar o revisa tus claves.',
-      actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"',
-      secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
-    };
+    return { title: isKr ? exName + ': bloqueo SSL desde Cloudflare (HTTP 526)' : exName + ' no respondió (error SSL 526)', desc: isKr ? 'Cloudflare Workers rechaza el certificado interno de Kraken aunque funcione en tu navegador. Tus datos previos siguen guardados; configura un relé gratuito (KRAKEN_BASE) o importa CSV.' : 'Fallo del servidor al validar SSL. Tus datos previos siguen guardados; pulsa Reintentar o revisa tus claves.', ...retry, ...conn };
   }
-  if (/invalid key|invalid sign|401|403|50119|50111|50101|claves|api-key|authent/i.test(s)) {
-    return {
-      title: exName + ': revisa tus claves API',
-      desc: 'El exchange rechazó la autenticación de solo lectura. Comprueba o actualiza las claves en Conexiones.',
-      actionLabel: 'Conexiones', actionAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
-    };
-  }
-  if (/timeout|tardó demasiado|no responde/i.test(s)) {
-    return {
-      title: exName + ' tardó demasiado en responder',
-      desc: 'La petición superó el tiempo de espera. Pulsa Reintentar en unos segundos.',
-      actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"'
-    };
-  }
-  return {
-    title: 'Conexión: ' + s,
-    desc: 'Revisa el estado de la conexión o vuelve a sincronizar tus cuentas.',
-    actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"',
-    secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"'
-  };
+  if (/invalid key|invalid sign|401|403|50119|50111|50101|claves|api-key|authent/i.test(s)) return { title: exName + ': revisa tus claves API', desc: 'El exchange rechazó la autenticación de solo lectura. Comprueba o actualiza las claves en Conexiones.', actionLabel: 'Conexiones', actionAttr: conn.secondaryAttr };
+  if (/timeout|tardó demasiado|no responde/i.test(s)) return { title: exName + ' tardó demasiado en responder', desc: 'La petición superó el tiempo de espera. Pulsa Reintentar en unos segundos.', ...retry };
+  return { title: 'Conexión: ' + s, desc: 'Revisa el estado de la conexión o vuelve a sincronizar tus cuentas.', ...retry, ...conn };
 }
 // Gastos de los últimos 10 días que triplican la mediana de su categoría
 function oddSpends() {
   return txMemo('odd', () => {
-    const old = addDays(today(), -30), recent = addDays(today(), -10), hist = {}, cand = [];
-    for (const t of state.tx) {
+    const old = addDays(today(), -30), recent = addDays(today(), -10), hist = Object.create(null), cand = [];
+    for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
+      const t = list[i];
       if (t.amount >= 0 || isInternal(t)) continue;
       if (t.date < old) (hist[t.cat] = hist[t.cat] || []).push(-t.amount);
       else if (t.amount < -50 && t.date >= recent) cand.push(t);
     }
-    for (const k in hist) hist[k].sort((a, b) => a - b);
-    return cand.filter(t => { const h = hist[t.cat] || []; return h.length >= 4 && -t.amount > h[Math.floor(h.length / 2)] * 3; });
+    if (!cand.length) return [];
+    const med = Object.create(null);
+    return cand.filter(t => {
+      if (!(t.cat in med)) {
+        const h = hist[t.cat];
+        med[t.cat] = h && h.length >= 4 ? (h.sort((a, b) => a - b), h[h.length >> 1] * 3) : Infinity;
+      }
+      return -t.amount > med[t.cat];
+    });
   });
 }
 function alerts() {
-  const out = [], m = monthKey(today()), mt = monthTotals(m);
-  const add = (id, lvl, txt, extra = {}) => {
+  const out = [], m = monthKey(today()), mt = monthTotals(m), td = today();
+  const add = (id, lvl, txt, title, desc = '', actionLabel = '', actionAttr = '', extra = {}) => {
     if (state.dismissed[id]) return;
-    out.push({ id, lvl, title: extra.title || txt, desc: extra.desc || '', txt: extra.txt || txt, actionLabel: extra.actionLabel || '', actionAttr: extra.actionAttr || '', secondaryLabel: extra.secondaryLabel || '', secondaryAttr: extra.secondaryAttr || '' });
+    out.push({ id, lvl, title: title || txt, desc, txt, actionLabel, actionAttr, secondaryLabel: extra.secondaryLabel || '', secondaryAttr: extra.secondaryAttr || '' });
   };
   for (const a of state.accounts) {
-    if (a.ebUid && a.ebLastError) add('eb|err|' + a.id + '|' + today(), 'err', 'Banco ' + a.name + ': ' + a.ebLastError, { title: 'Banco ' + a.name + ': sesión caducada o error', desc: a.ebLastError, actionLabel: 'Reconectar', actionAttr: 'data-act="connect-hub" data-id="bancos"' });
-    else if (a.ebPending && !a.ebUid) add('eb|pend|' + a.id, 'warn', a.name + ': Excel eliminado · autoriza Enable Banking en Cuentas.', { title: a.name + ' pendiente de autorizar', desc: 'Conecta el banco por Open Banking PSD2 para recibir saldo y movimientos en vivo.', actionLabel: 'Conectar banco', actionAttr: 'data-act="connect-hub" data-id="bancos"' });
+    if (a.ebUid && a.ebLastError) add('eb|err|' + a.id + '|' + td, 'err', 'Banco ' + a.name + ': ' + a.ebLastError, 'Banco ' + a.name + ': sesión caducada o error', a.ebLastError, 'Reconectar', 'data-act="connect-hub" data-id="bancos"');
+    else if (a.ebPending && !a.ebUid) add('eb|pend|' + a.id, 'warn', a.name + ': Excel eliminado · autoriza Enable Banking en Cuentas.', a.name + ' pendiente de autorizar', 'Conecta el banco por Open Banking PSD2 para recibir saldo y movimientos en vivo.', 'Conectar banco', 'data-act="connect-hub" data-id="bancos"');
+    if (a.kind === 'bank') { const b = bankBalance(a), low = +state.settings.lowBal || 0; if (b < low) add('low|' + a.id + '|' + td, 'err', a.name + ': saldo bajo (' + nf(b) + ' €).', a.name + ': saldo bajo (' + nf(b) + ' €)', 'Por debajo de tu suelo de seguridad de ' + nf(low, 0) + ' €.', 'Ver cuenta', 'data-acc="' + esc(a.id) + '"'); }
   }
-  for (const a of state.accounts.filter(a => a.kind === 'bank')) { const b = bankBalance(a); if (b < (+state.settings.lowBal || 0)) add('low|' + a.id + '|' + today(), 'err', a.name + ': saldo bajo (' + nf(b) + ' €).', { title: a.name + ': saldo bajo (' + nf(b) + ' €)', desc: 'Por debajo de tu suelo de seguridad de ' + nf(+state.settings.lowBal || 0, 0) + ' €.', actionLabel: 'Ver cuenta', actionAttr: 'data-acc="' + esc(a.id) + '"' }); }
-  for (const [c, lim] of Object.entries(state.budgets)) { const g = mt.byCat[c] || 0; if (lim > 0 && g >= lim * 0.9) add('bud|' + c + '|' + m, g > lim ? 'err' : 'warn', 'Presupuesto de ' + catById(c).name + ': ' + nf(g, 0) + ' de ' + nf(lim, 0) + ' €.', { title: 'Presupuesto ' + catById(c).name + ': ' + nf(g, 0) + ' / ' + nf(lim, 0) + ' €', desc: g > lim ? 'Has superado el límite mensual fijado.' : 'Estás cerca del límite mensual.', actionLabel: 'Ver gastos', actionAttr: 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: c, m, type: 'out' })) + '\'' }); }
-  for (const d of derivRows()) {
-    if (d.liqDistPct != null && d.liqDistPct < 15) add('liq|' + d.id + '|' + today(), d.liqDistPct < 8 ? 'err' : 'warn', d.instr + ' (' + d.side + '): precio a ' + nf(d.liqDistPct, 1) + ' % de liquidación.', { title: d.instr + ': liquidación a ' + nf(d.liqDistPct, 1) + ' %', desc: 'Añade colateral o reduce apalancamiento para alejar la liquidación.', actionLabel: 'Ver Derivados', actionAttr: 'data-go="inversiones" data-inv-deriv="1"' });
-  }
+  for (const [c, lim] of Object.entries(state.budgets)) { const g = mt.byCat[c] || 0; if (lim > 0 && g >= lim * 0.9) add('bud|' + c + '|' + m, g > lim ? 'err' : 'warn', 'Presupuesto de ' + catById(c).name + ': ' + nf(g, 0) + ' de ' + nf(lim, 0) + ' €.', 'Presupuesto ' + catById(c).name + ': ' + nf(g, 0) + ' / ' + nf(lim, 0) + ' €', g > lim ? 'Has superado el límite mensual fijado.' : 'Estás cerca del límite mensual.', 'Ver gastos', 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: c, m, type: 'out' })) + '\''); }
+  for (const d of derivRows()) if (d.liqDistPct != null && d.liqDistPct < 15) add('liq|' + d.id + '|' + td, d.liqDistPct < 8 ? 'err' : 'warn', d.instr + ' (' + d.side + '): precio a ' + nf(d.liqDistPct, 1) + ' % de liquidación.', d.instr + ': liquidación a ' + nf(d.liqDistPct, 1) + ' %', 'Añade colateral o reduce apalancamiento para alejar la liquidación.', 'Ver Derivados', 'data-go="inversiones" data-inv-deriv="1"');
   for (const pa of state.priceAlerts || []) {
     if (!pa.active) continue;
     const p = priceEUR(pa.sym);
-    if (p && ((pa.dir === 'above' && p >= pa.target) || (pa.dir === 'below' && p <= pa.target))) add('pa|' + pa.id + '|' + today(), 'info', 'Alerta de precio ' + pa.sym + ': ' + nf(p, p < 1 ? 4 : 2) + ' € (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', { title: pa.sym + ' alcanzó ' + nf(p, p < 1 ? 4 : 2) + ' €', desc: 'Se cumplió tu alerta (' + (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €).', actionLabel: 'Ver gráfico', actionAttr: 'data-select-sym="' + esc(pa.sym) + '"' });
+    if (p && ((pa.dir === 'above' && p >= pa.target) || (pa.dir === 'below' && p <= pa.target))) {
+      const pTxt = nf(p, p < 1 ? 4 : 2) + ' €', cond = (pa.dir === 'above' ? '≥' : '≤') + ' ' + nf(pa.target, 2) + ' €';
+      add('pa|' + pa.id + '|' + td, 'info', 'Alerta de precio ' + pa.sym + ': ' + pTxt + ' (' + cond + ').', pa.sym + ' alcanzó ' + pTxt, 'Se cumplió tu alerta (' + cond + ').', 'Ver gráfico', 'data-select-sym="' + esc(pa.sym) + '"');
+    }
   }
-  for (const t of oddSpends()) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').', { title: 'Gasto poco habitual: ' + fmtMerchant(merchantOf(t.desc)) + ' (' + nf(-t.amount, 0) + ' €)', desc: 'Triplica tu gasto típico en ' + catById(t.cat).name + '.', actionLabel: 'Revisar', actionAttr: 'data-tx="' + esc(t.id) + '"' });
+  for (const t of oddSpends()) add('odd|' + t.id, 'warn', 'Gasto poco habitual: ' + merchantOf(t.desc) + ' · ' + nf(-t.amount) + ' € (' + fmtDate(t.date) + ').', 'Gasto poco habitual: ' + fmtMerchant(merchantOf(t.desc)) + ' (' + nf(-t.amount, 0) + ' €)', 'Triplica tu gasto típico en ' + catById(t.cat).name + '.', 'Revisar', 'data-tx="' + esc(t.id) + '"');
   const nw = netWorth();
-  for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + today(), p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').', { title: r.asset + ' ' + pct(p.chg) + ' en 24 h', desc: nf(r.eur, 0) + ' € en ' + accName(r.acc) + '.', actionLabel: 'Ver activo', actionAttr: 'data-asset="' + esc(r.asset) + '"' }); }
-  if (nw.unpriced.length) add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + '. Revisa su ticker en Mercados.', { title: 'Activos sin cotización', desc: [...new Set(nw.unpriced.map(r => r.asset))].join(', ') + ' no tienen precio en vivo.', actionLabel: 'Ir a Mercados', actionAttr: 'data-go="inversiones"' });
-  for (const e of state.apiErrors || []) {
-    const d = describeApiAlert(e);
-    add('api|' + e, 'err', 'Conexión: ' + e, d);
-  }
-  if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), { title: 'Error al sincronizar dispositivos', desc: state.syncError || 'No se pudo subir o descargar la copia cifrada.', actionLabel: 'Reintentar', actionAttr: 'data-act="sync-now"' });
-  const lastTx = txIndex().last; if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(today(), -20)) add('old|' + monthKey(today()), 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', { title: 'Extracto bancario desactualizado', desc: 'Último movimiento del ' + fmtDate(lastTx) + '.', actionLabel: 'Actualizar', actionAttr: 'data-act="refresh"' });
-  if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt, a);
+  for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + td, p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').', r.asset + ' ' + pct(p.chg) + ' en 24 h', nf(r.eur, 0) + ' € en ' + accName(r.acc) + '.', 'Ver activo', 'data-asset="' + esc(r.asset) + '"'); }
+  if (nw.unpriced.length) { const syms = [...new Set(nw.unpriced.map(r => r.asset))].join(', '); add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + syms + '. Revisa su ticker en Mercados.', 'Activos sin cotización', syms + ' no tienen precio en vivo.', 'Ir a Mercados', 'data-go="inversiones"'); }
+  for (const e of state.apiErrors || []) { const d = describeApiAlert(e); add('api|' + e, 'err', 'Conexión: ' + e, d.title, d.desc, d.actionLabel, d.actionAttr, d); }
+  if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), 'Error al sincronizar dispositivos', state.syncError || 'No se pudo subir o descargar la copia cifrada.', 'Reintentar', 'data-act="sync-now"');
+  const lastTx = txIndex().last; if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(td, -20)) add('old|' + m, 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', 'Extracto bancario desactualizado', 'Último movimiento del ' + fmtDate(lastTx) + '.', 'Actualizar', 'data-act="refresh"');
+  if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt, a.title, a.desc, a.actionLabel, a.actionAttr, a);
   return out;
 }
 

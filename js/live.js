@@ -265,41 +265,16 @@ async function loadRadar(silent = false) {
       macro = r.macro || [];
       source = r.source || '';
     } else {
-      const stables = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'BUSD', 'USDP', 'PYUSD', 'USDE', 'EUR', 'EURC', 'EURI', 'USTC']);
+      const stables = new Set([...STABLE, ...FIAT]);
+      const feeds = [
+        ['OKX', 'https://www.okx.com/api/v5/market/tickers?instType=SPOT', j => (j?.data || []).filter(x => /-USDT$/.test(x.instId)).map(x => ({ symbol: x.instId.replace(/-USDT$/, ''), price: +x.last || 0, change: +x.open24h > 0 ? ((+x.last - +x.open24h) / +x.open24h) * 100 : 0, volume: +x.volCcy24h || 0 }))],
+        ['KuCoin', 'https://api.kucoin.com/api/v1/market/allTickers', j => (j?.data?.ticker || []).filter(x => /-USDT$/.test(x.symbol)).map(x => ({ symbol: x.symbol.replace(/-USDT$/, ''), price: +x.last || 0, change: (+x.changeRate || 0) * 100, volume: +x.volValue || 0 }))],
+        ['Binance', 'https://data-api.binance.vision/api/v3/ticker/24hr', j => (j || []).filter(x => /USDT$/.test(x.symbol)).map(x => ({ symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice || 0, change: +x.priceChangePercent || 0, volume: +x.quoteVolume || 0 }))]
+      ];
       let raw = [];
-      try {
-        const r = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
-        if (r.ok) {
-          const j = await r.json();
-          raw = (j?.data || []).filter(x => /-USDT$/.test(x.instId)).map(x => ({
-            symbol: x.instId.replace(/-USDT$/, ''), price: +x.last || 0, change: +x.open24h > 0 ? ((+x.last - +x.open24h) / +x.open24h) * 100 : 0, volume: +x.volCcy24h || 0
-          }));
-          if (raw.length) source = 'OKX';
-        }
-      } catch (e) { }
-      if (!raw.length) {
-        try {
-          const r = await fetch('https://api.kucoin.com/api/v1/market/allTickers');
-          if (r.ok) {
-            const j = await r.json();
-            raw = (j?.data?.ticker || []).filter(x => /-USDT$/.test(x.symbol)).map(x => ({
-              symbol: x.symbol.replace(/-USDT$/, ''), price: +x.last || 0, change: (+x.changeRate || 0) * 100, volume: +x.volValue || 0
-            }));
-            if (raw.length) source = 'KuCoin';
-          }
-        } catch (e) { }
-      }
-      if (!raw.length) {
-        try {
-          const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr');
-          if (r.ok) {
-            const j = await r.json();
-            raw = (j || []).filter(x => /USDT$/.test(x.symbol)).map(x => ({
-              symbol: x.symbol.replace(/USDT$/, ''), price: +x.lastPrice || 0, change: +x.priceChangePercent || 0, volume: +x.quoteVolume || 0
-            }));
-            if (raw.length) source = 'Binance';
-          }
-        } catch (e) { }
+      for (const [name, url, parse] of feeds) {
+        if (raw.length) break;
+        try { const r = await fetch(url); if (r.ok) { raw = parse(await r.json()); if (raw.length) source = name; } } catch (e) { }
       }
       const clean = raw.filter(x => x.symbol && !stables.has(x.symbol) && !/(UP|DOWN|BULL|BEAR|3L|3S|5L|5S)$/i.test(x.symbol) && x.price > 0 && x.volume > 3e6);
       rows = clean.slice().sort((a, b) => Math.abs(b.change) * Math.log10(Math.max(10, b.volume)) - Math.abs(a.change) * Math.log10(Math.max(10, a.volume))).slice(0, 15);
@@ -318,26 +293,20 @@ function ensureRadarFresh() {
   const ts = state.market?._trends?.ts || 0;
   if (!ts || Date.now() - ts > 5 * 60e3) loadRadar(true);
 }
+const DEF_TICKERS = [
+  ['BTC', 'Bitcoin'], ['ETH', 'Ethereum'], ['SOL', 'Solana'], ['XRP', 'Ripple'], ['KCS', 'KuCoin Token'], ['ADA', 'Cardano'],
+  ['^GSPC', 'S&P 500 Index', 'index', 1], ['^NDX', 'Nasdaq 100', 'index', 1], ['^IBEX', 'IBEX 35', 'index', 1], ['GC=F', 'Oro (Gold)', 'index', 1],
+  ['VWCE.DE', 'Vanguard FTSE All-World ETF', 'etf', 1], ['AAPL', 'Apple Inc.', 'stock'], ['NVDA', 'NVIDIA Corp.', 'stock'], ['SAN.MC', 'Banco Santander', 'stock', 1]
+].map(([symbol, name, cls = 'crypto', y]) => ({ symbol, name, cls, ...(y ? { yahoo: symbol } : {}) }));
 async function searchTickers(q) {
   q = String(q || '').trim(); if (!q) return [];
-  const defaults = [
-    { symbol: 'BTC', name: 'Bitcoin', cls: 'crypto' }, { symbol: 'ETH', name: 'Ethereum', cls: 'crypto' }, { symbol: 'SOL', name: 'Solana', cls: 'crypto' },
-    { symbol: 'XRP', name: 'Ripple', cls: 'crypto' }, { symbol: 'KCS', name: 'KuCoin Token', cls: 'crypto' }, { symbol: 'ADA', name: 'Cardano', cls: 'crypto' },
-    { symbol: '^GSPC', name: 'S&P 500 Index', cls: 'index', yahoo: '^GSPC' }, { symbol: '^NDX', name: 'Nasdaq 100', cls: 'index', yahoo: '^NDX' },
-    { symbol: '^IBEX', name: 'IBEX 35', cls: 'index', yahoo: '^IBEX' }, { symbol: 'GC=F', name: 'Oro (Gold)', cls: 'index', yahoo: 'GC=F' },
-    { symbol: 'VWCE.DE', name: 'Vanguard FTSE All-World ETF', cls: 'etf', yahoo: 'VWCE.DE' }, { symbol: 'AAPL', name: 'Apple Inc.', cls: 'stock' }, { symbol: 'NVDA', name: 'NVIDIA Corp.', cls: 'stock' }, { symbol: 'SAN.MC', name: 'Banco Santander', cls: 'stock', yahoo: 'SAN.MC' }
-  ];
-  const ql = q.toLowerCase();
-  const localMatches = defaults.filter(x => x.symbol.toLowerCase().includes(ql) || x.name.toLowerCase().includes(ql));
+  const ql = q.toLowerCase(), localMatches = DEF_TICKERS.filter(x => x.symbol.toLowerCase().includes(ql) || x.name.toLowerCase().includes(ql));
   if (!state.settings.worker) return localMatches;
   try {
     const r = await api('/market?q=' + encodeURIComponent(q));
     return [...localMatches, ...(r.quotes || []).map(x => ({
-      symbol: x.symbol,
-      name: x.name,
-      cls: x.type === 'ETF' ? 'etf' : x.type === 'CRYPTOCURRENCY' ? 'crypto' : (x.type === 'INDEX' || /^\^/.test(x.symbol) || /=F$|=X$/i.test(x.symbol)) ? 'index' : 'stock',
-      yahoo: x.symbol,
-      exchange: x.exchange || ''
+      symbol: x.symbol, name: x.name, yahoo: x.symbol, exchange: x.exchange || '',
+      cls: x.type === 'ETF' ? 'etf' : x.type === 'CRYPTOCURRENCY' ? 'crypto' : (x.type === 'INDEX' || /^\^/.test(x.symbol) || /=F$|=X$/i.test(x.symbol)) ? 'index' : 'stock'
     }))].slice(0, 12);
   } catch (e) { return localMatches; }
 }

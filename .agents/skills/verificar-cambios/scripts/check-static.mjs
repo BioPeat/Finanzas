@@ -124,6 +124,18 @@ if (jsAll.includes('<span class="money">') && jsAll.includes('t.bal') && css.inc
   fail('Falta algún marcador de máscara de privacidad');
 }
 
+// 7. Presupuesto de tamaño del frontend (AGENTS.md: css/app.css <= 82 KiB, frontend total <= 600 KiB en LF)
+const lfBytes = (file) => Buffer.byteLength(fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n'), 'utf8');
+const cssBytes = lfBytes('css/app.css');
+const frontendFiles = ['index.html', 'sw.js', 'css/app.css', ...JS_MODULES];
+const totalFrontendBytes = frontendFiles.reduce((acc, f) => acc + lfBytes(f), 0);
+const MAX_CSS = 82 * 1024;
+const MAX_FRONTEND = 600 * 1024;
+if (cssBytes <= MAX_CSS) ok(`Presupuesto CSS: ${(cssBytes / 1024).toFixed(2)} KiB / 82 KiB (LF)`);
+else fail(`css/app.css supera el presupuesto de 82 KiB: ${(cssBytes / 1024).toFixed(2)} KiB (LF)`);
+if (totalFrontendBytes <= MAX_FRONTEND) ok(`Presupuesto frontend total: ${(totalFrontendBytes / 1024).toFixed(2)} KiB / 600 KiB (LF)`);
+else fail(`Frontend total supera el presupuesto de 600 KiB: ${(totalFrontendBytes / 1024).toFixed(2)} KiB (LF)`);
+
 console.log();
 if (fails.length) {
   console.log(`FALLOS (${fails.length}):`);

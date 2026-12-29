@@ -3,16 +3,14 @@
 
 function vResumenMobile() {
   if (!state.accounts.length) {
-    return '<div class="mobile-home v12-mobile">'
-      + '<section class="mobile-hero"><div class="position-eyebrow">Finanzas personales</div><div class="position-value">Todo tu dinero en directo</div><p class="muted mt-8">Conecta Santander, OKX, KuCoin, Kraken o importa tu primer archivo en segundos.</p>'
-      + '<div class="row mt-16">' + btn(ico('upload') + 'Importar archivo', 'data-act="import"', 'primary') + btn(ico('link') + 'Conectar cuentas', 'data-act="connect-hub"') + '</div></section>'
-      + onboarding() + '</div>';
+    return '<div class="mobile-home v12-mobile"><section class="mobile-hero"><div class="position-eyebrow">Finanzas personales</div><div class="position-value">Todo tu dinero en directo</div><p class="muted mt-8">Conecta Santander, OKX, KuCoin, Kraken o importa tu primer archivo en segundos.</p>'
+      + '<div class="row mt-16">' + bAct(ico('upload') + 'Importar archivo', 'import', 'primary') + bAct(ico('link') + 'Conectar cuentas', 'connect-hub') + '</div></section>' + onboarding() + '</div>';
   }
   const nw = netWorth(), inv = investmentSummary(), ds = derivSummary(), ser = netSeries(rangeDays()), pts = ser.pts;
   const cw = range === 'Máx' ? null : changeWindow(rangeDays());
   const chg = cw ? cw.value : (pts.length > 1 ? pts.at(-1)[1] - pts[0][1] : null);
   const m = flowMonth || monthKey(today()), mt = monthTotals(m), up = upcoming(31).slice(0, 3), al = alerts();
-  const last = txByDate().slice(0, 4);
+  const last = topTx(4);
   const monthWord = monthLong(m).split(' ')[0], monthCap = monthWord.replace(/^./, c => c.toUpperCase());
 
   return '<div class="mobile-home v12-mobile claridad">'
@@ -48,7 +46,7 @@ function vInvMobile() {
   } else if (invView === 'activos') {
     body = '<section class="panel"><div class="position-eyebrow">Cartera Spot</div><div class="position-value">' + moneyBig(total) + '</div><div class="position-status"><b class="' + cls(day) + '">' + money(day, { sign: true, d: 0 }) + '</b><span>hoy</span>' + (coverage >= 80 ? '<b class="' + cls(gain) + '">' + money(gain, { sign: true, d: 0 }) + '</b><span>FIFO</span>' : '') + '</div></section>'
       + '<section class="panel"><div class="module-title"><b>Posiciones (' + list.length + ')</b><span class="row">' + btn(ico('plus') + 'Operación', 'data-act="add-op"', 'ghost small') + refreshBtn + '</span></div>' + (list.length ? list.map(holdingRow).join('') : compactEmpty('Cartera vacía', 'Importa CSV o conecta un exchange.', btn('Importar', 'data-act="import"', 'small'))) + '</section>'
-      + (dn.length ? '<section class="panel"><div class="module-title"><b>Exposición</b><span class="faint">sin restar préstamos</span></div><div class="donutwrap">' + donut(dn, { id: 'inv', label: 'expuesto', total: pm.total }) + '<div>' + dn.map(([k, v, col, n]) => '<div class="exposure-row"><i style="background:' + col + '"></i><span>' + esc(n) + '</span><b>' + nf(pm.total ? v / pm.total * 100 : 0, 1) + ' %</b></div>').join('') + '</div></div></section>' : '')
+      + (dn.length ? '<section class="panel"><div class="module-title"><b>Exposición</b><span class="faint">sin restar préstamos</span></div>' + exposureBoxHTML(dn, pm.total) + '</section>' : '')
       + (ops.length ? '<section class="panel"><div class="module-title"><b>Últimas operaciones</b></div>' + opsTable(ops.slice(0, 40)) + '</section>' : '');
   } else {
     body = '<div class="bar-row"><div class="months wl-strip">' + wl.map(s => '<button type="button" data-select-sym="' + esc(s) + '" aria-pressed="' + (selectedSymbol === s) + '">' + esc(s) + (state.prices[s]?.chg != null ? ' <span class="' + cls(state.prices[s].chg) + '">' + pct(state.prices[s].chg, 1) + '</span>' : '') + '</button>').join('') + '<button type="button" data-act="add-watch">+ Ticker</button></div>' + refreshBtn + '</div>'

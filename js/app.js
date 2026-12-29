@@ -103,10 +103,13 @@ function updateChromeIcons() {
     el.title = hideLbl; el.setAttribute('aria-label', hideLbl); el.setAttribute('aria-pressed', String(hid));
   }
 }
+let _lastNavHtml = '';
 function renderNav() {
   if (!narrow()) {
-    patchHTML($('nav-side'), sideNav() + sideAccountsHTML());
+    const navHtml = sideNav() + sideAccountsHTML();
+    if (navHtml !== _lastNavHtml) { patchHTML($('nav-side'), navHtml); _lastNavHtml = navHtml; }
   } else {
+    _lastNavHtml = '';
     const alCount = (state.priceAlerts || []).filter(x => x.active).length;
     const dr = $('nav-drawer');
     if (dr) {
@@ -145,15 +148,15 @@ function fieldsTouched(a, b) {
   const x = a.querySelectorAll('input,textarea,select'), y = x.length ? b.querySelectorAll('input,textarea,select') : [];
   return [...x].some((f, i) => !y[i] || !sameField(f, y[i]));
 }
-function patchNode(a, b, depth) {
+function patchNode(a, b, depth, hasFields) {
   if (a.nodeType === 1 && a.nodeName === b.nodeName) {
     if (isField(a)) { if (a.nodeName !== 'SELECT' && a.type === b.type && sameField(a, b)) syncAttrs(a, b); else if (!a.isEqualNode(b) || !sameField(a, b)) a.replaceWith(b); return; }
     const same = a.isEqualNode(b);
-    if (same && !fieldsTouched(a, b)) return;
+    if (same && (!hasFields || !fieldsTouched(a, b))) return;
     if (depth && a.childElementCount && a.childNodes.length === b.childNodes.length && !a.matches('svg,.ichart,.donut')) {
       if (!same) syncAttrs(a, b);
       const x = [...a.childNodes], y = [...b.childNodes];
-      for (let i = 0; i < x.length; i++) patchNode(x[i], y[i], depth - 1);
+      for (let i = 0; i < x.length; i++) patchNode(x[i], y[i], depth - 1, hasFields);
       return;
     }
   } else if (a.isEqualNode(b)) return;
@@ -162,17 +165,18 @@ function patchNode(a, b, depth) {
 function patchHTML(el, html) {
   const t = document.createElement('template'); t.innerHTML = html;
   const x = [...el.childNodes], y = [...t.content.childNodes];
-  if (!x.length || x.length !== y.length) el.replaceChildren(t.content); else x.forEach((n, i) => patchNode(n, y[i], 8));
+  if (!x.length || x.length !== y.length) el.replaceChildren(t.content);
+  else { const hf = !!el.querySelector('input,textarea,select'); x.forEach((n, i) => patchNode(n, y[i], 8, hf)); }
 }
 
+const withBatch = fn => { beginCalcBatch(); try { return fn(); } finally { endCalcBatch(); } };
 let mainHTML = '', liveDirty = false, renderPending = false;
 const viewHTML = v => ({ resumen: vResumen, movimientos: vMovs, inversiones: vInv, copiloto: vCopilot, objetivos: vGoalsDesktop, impuestos: vTax, cuentas: vCuentas, ajustes: vAjustes, mas: vAjustes }[v] || vResumen)();
 // soft: repintado de fondo (precios nuevos); si no cambia nada, no se toca la pantalla
 function render(soft = false) {
   if (gesture?.pane && Date.now() - gesture.t0 < 5000) { renderPending = true; return; }
   renderPending = false;
-  beginCalcBatch();
-  try {
+  withBatch(() => {
     const th = state.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : state.settings.theme;
     document.documentElement.dataset.theme = th;
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
@@ -181,10 +185,10 @@ function render(soft = false) {
     renderNav();
     const m = $('main'), html = viewHTML(view), same = m.dataset.v === view;
     if (!same) { m.innerHTML = html; m.dataset.v = view; }
-    else if (!soft || liveDirty || html !== mainHTML) patchHTML(m, html);
+    else if (liveDirty || html !== mainHTML || (!soft && m.querySelector('input,textarea,select'))) patchHTML(m, html);
     mainHTML = html; liveDirty = false;
     afterRender();
-  } finally { endCalcBatch(); }
+  });
   afterPaint();
 }
 // Tareas que esperan a que la pantalla esté pintada y quieta
@@ -247,15 +251,16 @@ function quickCat(id) {
   const mer = merchantOf(t.desc); quickCatId = id;
   modal('Categoría de ' + esc(fmtMerchant(mer)), '<p class="muted m-0 mb-12">' + money(t.amount, { sign: true }) + ' · ' + fmtDate(t.date) + '</p>' + catGridHTML(t.cat, 'data-quick-cat') + applyAllHTML(mer, sameMerchant(mer)));
 }
+const modalActs = (saveAct, id, delAct, delLbl = 'Eliminar', mt = 'mt-12') => '<div class="row ' + mt + '">' + btn('Guardar', 'data-act="' + saveAct + '" data-id="' + esc(id || '') + '"', 'primary') + (id && delAct ? btn(delLbl, 'data-act="' + delAct + '" data-id="' + esc(id) + '"', 'danger') : '') + '</div>';
 function editTx(id) {
   const t = state.tx.find(x => x.id === id); if (!t) return quickAdd();
   const mer = merchantOf(t.desc);
   modal(esc(mer), '<div class="big ' + (t.amount > 0 ? 'up' : '') + ' mb-10">' + money(t.amount, { sign: true }) + '</div><p class="muted m-0">' + fmtDate(t.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + esc(accName(t.acc)) + '</p><p class="faint mt-4 mb-12">' + esc(t.desc) + '</p>'
     + '<div class="label mt-0">Categoría</div>' + catGridHTML(t.cat, 'data-pick') + '<input type="hidden" id="tx-cat" value="' + t.cat + '">'
     + applyAllHTML(mer, sameMerchant(mer))
-    + '<label class="f mt-12">Nota<input type="text" id="tx-note" value="' + esc(t.note || '') + '" placeholder="Opcional"></label>'
-    + '<details class="mt-12"><summary>Editar importe, fecha o concepto</summary><div class="form mt-10"><label class="f">Importe (€)<input type="number" step="any" id="tx-amt" value="' + t.amount + '"></label><label class="f">Fecha<input type="date" id="tx-date" value="' + t.date.slice(0, 10) + '"></label><label class="f wide">Concepto<input type="text" id="tx-desc" value="' + esc(t.desc) + '"></label></div></details>'
-    + '<div class="row mt-16">' + btn('Guardar', 'data-act="tx-save" data-id="' + t.id + '"', 'primary') + btn('Eliminar', 'data-act="tx-del" data-id="' + t.id + '"', 'danger') + '</div>');
+    + fIn('tx-note', 'Nota', t.note || '', 'text', 'placeholder="Opcional"', 'mt-12')
+    + '<details class="mt-12"><summary>Editar importe, fecha o concepto</summary><div class="form mt-10">' + fIn('tx-amt', 'Importe (€)', t.amount, 'number', 'step="any"') + fIn('tx-date', 'Fecha', t.date.slice(0, 10), 'date') + fIn('tx-desc', 'Concepto', t.desc, 'text', '', 'wide') + '</div></details>'
+    + modalActs('tx-save', t.id, 'tx-del', 'Eliminar', 'mt-16'));
 }
 
 let qType = 'out';
@@ -266,15 +271,17 @@ function quickAdd() {
   const recent = [...new Set(state.tx.filter(t => catById(t.cat).kind === kind).sort((a, b) => b.date.localeCompare(a.date)).map(t => t.cat))];
   const suggested = [...recent, ...cats.map(c => c.id)].filter((x, i, a) => a.indexOf(x) === i).slice(0, 6), selected = suggested[0] || cats[0].id;
   const title = qType === 'out' ? 'Añadir gasto' : qType === 'in' ? 'Añadir ingreso' : 'Traspaso entre cuentas';
-  const tabs = '<div class="quick' + (accs.length >= 2 ? ' cols-3' : '') + '"><button type="button" data-qtype="out" aria-pressed="' + (qType === 'out') + '">' + ico('coin') + 'Gasto</button><button type="button" data-qtype="in" aria-pressed="' + (qType === 'in') + '">' + ico('trend') + 'Ingreso</button>' + (accs.length >= 2 ? '<button type="button" data-qtype="xfer" aria-pressed="' + (qType === 'xfer') + '">' + ico('repeat') + 'Traspaso</button>' : '') + '</div>';
+  const accOpts = accs.map(a => [a.id, a.name]);
+  const tabs = '<div class="quick' + (accs.length >= 2 ? ' cols-3' : '') + '">'
+    + [['out', 'coin', 'Gasto'], ['in', 'trend', 'Ingreso'], ...(accs.length >= 2 ? [['xfer', 'repeat', 'Traspaso']] : [])].map(([k, ic, n]) => '<button type="button" data-qtype="' + k + '" aria-pressed="' + (qType === k) + '">' + ico(ic) + n + '</button>').join('') + '</div>';
   const catFields = qType === 'xfer'
-    ? '<div class="form mt-12"><label class="f">Cuenta origen<select id="q-acc">' + accs.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('') + '</select></label><label class="f">Cuenta destino<select id="q-acc-to">' + accs.map((a, i) => '<option value="' + a.id + '"' + (i === 1 ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select></label><label class="f wide">Fecha<input type="date" id="q-date" value="' + today() + '"></label></div>'
+    ? '<div class="form mt-12">' + fSel('q-acc', 'Cuenta origen', accOpts, accs[0]?.id) + fSel('q-acc-to', 'Cuenta destino', accOpts, accs[1]?.id) + fIn('q-date', 'Fecha', today(), 'date', '', 'wide') + '</div>'
     : '<div class="label">Categoría</div><div class="quick-cats">' + suggested.map(id => { const c = catById(id); return '<button type="button" class="quick-cat" data-qcat="' + c.id + '" aria-pressed="' + (c.id === selected) + '">' + catAvatar(c, 'xs') + esc(c.name) + '</button>'; }).join('') + '</div>'
-      + '<label class="f mt-8">Todas las categorías<select id="q-cat">' + cats.map(c => '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>'
-      + '<div class="form mt-12"><label class="f">Fecha<input type="date" id="q-date" value="' + today() + '"></label><label class="f">Cuenta<select id="q-acc">' + accs.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('') + '<option value="__cash">' + (accs.some(a => a.kind === 'cash') ? '+ Otra de efectivo' : 'Efectivo (nueva)') + '</option></select></label></div>';
+      + fSel('q-cat', 'Todas las categorías', cats.map(c => [c.id, c.name]), selected, 'mt-8')
+      + '<div class="form mt-12">' + fIn('q-date', 'Fecha', today(), 'date') + fSel('q-acc', 'Cuenta', [...accOpts, ['__cash', accs.some(a => a.kind === 'cash') ? '+ Otra de efectivo' : 'Efectivo (nueva)']], accs[0]?.id) + '</div>';
   modal(title, tabs
     + '<input type="text" inputmode="decimal" id="q-amt" class="amount-in" placeholder="0,00 €" autocomplete="off" aria-label="Importe">'
-    + '<label class="f mt-12">Concepto<input type="text" id="q-desc" placeholder="' + (qType === 'out' ? 'Ej.: café, cena, taxi…' : qType === 'in' ? 'Ej.: venta, regalo…' : 'Traspaso entre cuentas') + '"></label>'
+    + fIn('q-desc', 'Concepto', '', 'text', 'placeholder="' + (qType === 'out' ? 'Ej.: café, cena, taxi…' : qType === 'in' ? 'Ej.: venta, regalo…' : 'Traspaso entre cuentas') + '"', 'mt-12')
     + catFields
     + '<button type="button" class="btn primary full mt-16" data-act="q-save">Guardar ' + (qType === 'out' ? 'gasto' : qType === 'in' ? 'ingreso' : 'traspaso') + '</button>'
     + '<div class="row mt-10 center quick-more">' + btn(ico('upload') + 'Extracto', 'data-act="import"', 'ghost small') + btn(ico('chart') + 'Inversión', 'data-act="add-op"', 'ghost small') + btn(ico('trend') + 'Derivado', 'data-act="add-deriv"', 'ghost small') + '</div>');
@@ -285,69 +292,68 @@ function editOp(id) {
   const l = state.ledger.find(x => x.id === id), accs = state.accounts.filter(a => a.kind !== 'bank');
   const v = l || { acc: accs[0]?.id || '', t: today() + ' 12:00:00', asset: '', change: 0, kind: 'trade' };
   modal(l ? 'Operación' : 'Añadir operación', (accs.length ? '' : '<p class="callout">Primero crea una cuenta de exchange, bróker o monedero en Cuentas.</p>') + '<div class="form">'
-    + '<label class="f">Cuenta<select id="op-acc">' + accs.map(a => '<option value="' + a.id + '"' + (a.id === v.acc ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select></label>'
-    + '<label class="f">Fecha<input type="date" id="op-date" value="' + v.t.slice(0, 10) + '"></label>'
-    + (l ? '<label class="f">Activo<input type="text" id="op-asset" value="' + esc(v.asset) + '"></label><label class="f">Cambio (con signo)<input type="number" step="any" id="op-qty" value="' + v.change + '"></label><label class="f wide">Tipo<select id="op-kind">' + Object.entries(OPK).map(([k, n]) => '<option value="' + k + '"' + (k === v.kind ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>'
-      : '<label class="f">Tipo<select id="op-kind"><option value="buy">Compra</option><option value="sell">Venta</option><option value="deposit">Ya lo tenía / depósito</option><option value="reward">Recompensa (staking, interés)</option><option value="withdraw">Retirada</option></select></label>'
-        + '<label class="f">Activo<input type="text" id="op-asset" placeholder="BTC, ETH, VWCE…"></label><label class="f">Cantidad<input type="number" step="any" id="op-qty"></label>'
-        + '<label class="f">Importe total en euros<input type="number" step="any" id="op-eur" placeholder="Lo que pagaste o cobraste"></label><label class="f">Comisión (€)<input type="number" step="any" id="op-fee" value="0"></label>')
-    + '</div><div class="row" style="margin-top:12px">' + btn('Guardar', 'data-act="op-save" data-id="' + (l ? l.id : '') + '"', 'primary') + (l ? btn('Eliminar', 'data-act="op-del" data-id="' + l.id + '"', 'danger') : '') + '</div>');
+    + fSel('op-acc', 'Cuenta', accs.map(a => [a.id, a.name]), v.acc) + fIn('op-date', 'Fecha', v.t.slice(0, 10), 'date')
+    + (l ? fIn('op-asset', 'Activo', v.asset) + fIn('op-qty', 'Cambio (con signo)', v.change, 'number', 'step="any"') + fSel('op-kind', 'Tipo', Object.entries(OPK), v.kind, 'wide')
+      : fSel('op-kind', 'Tipo', [['buy', 'Compra'], ['sell', 'Venta'], ['deposit', 'Ya lo tenía / depósito'], ['reward', 'Recompensa (staking, interés)'], ['withdraw', 'Retirada']], 'buy')
+        + fIn('op-asset', 'Activo', '', 'text', 'placeholder="BTC, ETH, VWCE…"') + fIn('op-qty', 'Cantidad', '', 'number', 'step="any"')
+        + fIn('op-eur', 'Importe total en euros', '', 'number', 'step="any" placeholder="Lo que pagaste o cobraste"') + fIn('op-fee', 'Comisión (€)', 0, 'number', 'step="any"'))
+    + '</div>' + modalActs('op-save', l?.id, 'op-del'));
 }
 
 function editDeriv(id) {
   const d = state.derivs.find(x => x.id === id) || { id: '', acc: '', instr: '', type: 'perpetuo', side: 'long', size: '', entry: '', lev: '', margin: '', liq: '', markSym: '', quote: 'USD' };
-  const f = (k, l, t = 'number', x = '') => '<label class="f">' + l + '<input type="' + t + '" step="any" id="dv-' + k + '" value="' + esc(d[k] ?? '') + '" ' + x + '></label>';
+  const f = (k, l, t = 'number', x = '') => fIn('dv-' + k, l, d[k] ?? '', t, (t === 'number' ? 'step="any" ' : '') + x);
   modal(d.id ? esc(d.instr) : 'Nueva posición de derivado', '<div class="form">' + f('instr', 'Instrumento', 'text', 'placeholder="BTCUSDT perpetuo, ETHUSDTM, AAPL call…"')
-    + '<label class="f">Tipo<select id="dv-type">' + ['perpetuo', 'futuro', 'margen', 'opción', 'CFD', 'otro'].map(x => '<option' + (x === d.type ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label>'
-    + '<label class="f">Lado<select id="dv-side"><option value="long"' + (d.side === 'long' ? ' selected' : '') + '>Largo (Long)</option><option value="short"' + (d.side === 'short' ? ' selected' : '') + '>Corto (Short)</option></select></label>'
+    + fSel('dv-type', 'Tipo', ['perpetuo', 'futuro', 'margen', 'opción', 'CFD', 'otro'], d.type)
+    + fSel('dv-side', 'Lado', [['long', 'Largo (Long)'], ['short', 'Corto (Short)']], d.side)
     + f('size', 'Tamaño (unidades del subyacente)') + f('entry', 'Precio de entrada') + f('lev', 'Apalancamiento (ej. 5)') + f('margin', 'Margen bloqueado') + f('liq', 'Precio de liquidación (opcional)')
-    + '<label class="f">Moneda<select id="dv-quote"><option' + (d.quote !== 'EUR' ? ' selected' : '') + '>USD</option><option' + (d.quote === 'EUR' ? ' selected' : '') + '>EUR</option></select></label>'
+    + fSel('dv-quote', 'Moneda', ['USD', 'EUR'], d.quote === 'EUR' ? 'EUR' : 'USD')
     + f('markSym', 'Precio en directo de (símbolo)', 'text', 'placeholder="BTC"') + f('mark', 'O precio actual manual')
     + f('closeDate', 'Fecha de cierre (si ya cerró)', 'date') + f('exit', 'Precio de salida') + f('fees', 'Comisiones y funding')
-    + '</div><div class="row" style="margin-top:14px">' + btn('Guardar', 'data-act="dv-save" data-id="' + d.id + '"', 'primary') + (d.id ? btn('Eliminar', 'data-act="dv-del" data-id="' + d.id + '"', 'danger') : '') + '</div>');
+    + '</div>' + modalActs('dv-save', d.id, 'dv-del', 'Eliminar', 'mt-16'));
 }
 function closeDerivModal(id) {
   const d = state.derivs.find(x => x.id === id); if (!d) return;
   const sym = d.markSym || baseSym(d.instr), live = d.quote === 'EUR' ? priceEUR(sym) : state.prices[sym]?.usd;
-  modal('Cerrar ' + esc(d.instr), '<div class="form"><label class="f">Fecha de cierre<input type="date" id="dvc-date" value="' + today() + '"></label><label class="f">Precio de salida<input type="number" step="any" id="dvc-exit" value="' + esc(live || d.mark || d.entry) + '"></label><label class="f wide">Comisiones / funding totales<input type="number" step="any" id="dvc-fees" value="' + esc(d.fees || 0) + '"></label></div><p class="note">Al cerrarlo pasa al historial fiscal del ejercicio correspondiente.</p><div class="row" style="margin-top:14px">' + btn('Confirmar cierre', 'data-act="dv-close-save" data-id="' + d.id + '"', 'primary') + '</div>');
+  modal('Cerrar ' + esc(d.instr), '<div class="form">' + fIn('dvc-date', 'Fecha de cierre', today(), 'date') + fIn('dvc-exit', 'Precio de salida', live || d.mark || d.entry, 'number', 'step="any"') + fIn('dvc-fees', 'Comisiones / funding totales', d.fees || 0, 'number', 'step="any"', 'wide') + '</div><p class="note">Al cerrarlo pasa al historial fiscal del ejercicio correspondiente.</p><div class="row mt-16">' + btn('Confirmar cierre', 'data-act="dv-close-save" data-id="' + d.id + '"', 'primary') + '</div>');
 }
 
 function editAcc(id) {
   const a = accById(id) || { id: '', name: '', kind: 'wallet', inst: '', currency: 'EUR', manualBal: '' };
-  modal(a.id ? esc(a.name) : 'Nueva cuenta', '<div class="form"><label class="f wide">Nombre<input type="text" id="ac-name" value="' + esc(a.name) + '"></label>'
-    + '<label class="f">Tipo<select id="ac-kind">' + Object.entries(KIND_NAMES).map(([k, n]) => '<option value="' + k + '"' + (k === a.kind ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>'
-    + '<label class="f">Entidad<input type="text" id="ac-inst" value="' + esc(a.inst || '') + '" placeholder="Santander, KuCoin, Kraken, Revolut…"></label>'
+  modal(a.id ? esc(a.name) : 'Nueva cuenta', '<div class="form">' + fIn('ac-name', 'Nombre', a.name, 'text', '', 'wide')
+    + fSel('ac-kind', 'Tipo', Object.entries(KIND_NAMES), a.kind)
+    + fIn('ac-inst', 'Entidad', a.inst || '', 'text', 'placeholder="Santander, KuCoin, Kraken, Revolut…"')
     + '<label class="f" id="ac-bal-w">Saldo inicial o manual (€)<input type="number" step="any" id="ac-bal" value="' + esc(a.manualBal ?? '') + '"></label>'
-    + '<label class="f wide row" style="gap:8px"><input type="checkbox" id="ac-rs"' + (a.reportsSpain ? ' checked' : '') + '> Esta plataforma informa a Hacienda (entidad española). Si no, cuenta para el modelo 721.</label>'
-    + ((a.api || a.ebUid) ? '<label class="f wide row" style="gap:8px"><input type="checkbox" id="ac-api"' + (a.useApi !== false ? ' checked' : '') + '> Usar saldo automático ' + (a.ebUid ? 'de Open Banking (PSD2)' : 'de la API') + '</label>' : '')
-    + '</div><div class="row" style="margin-top:12px">' + btn('Guardar', 'data-act="acc-save" data-id="' + a.id + '"', 'primary') + (a.id ? btn('Eliminar con sus datos', 'data-act="acc-del" data-id="' + a.id + '"', 'danger') : '') + '</div>');
+    + fField('', '<input type="checkbox" id="ac-rs"' + (a.reportsSpain ? ' checked' : '') + '> Esta plataforma informa a Hacienda (entidad española). Si no, cuenta para el modelo 721.', 'wide row')
+    + ((a.api || a.ebUid) ? fField('', '<input type="checkbox" id="ac-api"' + (a.useApi !== false ? ' checked' : '') + '> Usar saldo automático ' + (a.ebUid ? 'de Open Banking (PSD2)' : 'de la API'), 'wide row') : '')
+    + '</div>' + modalActs('acc-save', a.id, 'acc-del', 'Eliminar con sus datos'));
 }
 
 function editWalletModal() {
   modal('Añadir wallet On-Chain (gratis)', '<p class="muted">Consulta balances públicos en bloque sin claves privadas ni comisiones.</p><div class="form">'
-    + '<label class="f">Red<select id="wl-chain"><option value="btc">Bitcoin (mempool.space)</option><option value="eth">Ethereum (EVM + tokens)</option><option value="arb">Arbitrum</option><option value="base">Base</option><option value="pol">Polygon</option><option value="sol">Solana</option></select></label>'
-    + '<label class="f">Nombre<input type="text" id="wl-name" placeholder="Ej.: Ledger BTC, MetaMask…"></label>'
-    + '<label class="f wide">Dirección pública<input type="text" id="wl-addr" placeholder="bc1… / 0x… / dirección Solana"></label>'
-    + '</div><div class="row" style="margin-top:14px">' + btn('Guardar y consultar saldo', 'data-act="wallet-save"', 'primary') + '</div>');
+    + fSel('wl-chain', 'Red', [['btc', 'Bitcoin (mempool.space)'], ['eth', 'Ethereum (EVM + tokens)'], ['arb', 'Arbitrum'], ['base', 'Base'], ['pol', 'Polygon'], ['sol', 'Solana']], 'btc')
+    + fIn('wl-name', 'Nombre', '', 'text', 'placeholder="Ej.: Ledger BTC, MetaMask…"')
+    + fIn('wl-addr', 'Dirección pública', '', 'text', 'placeholder="bc1… / 0x… / dirección Solana"', 'wide')
+    + '</div><div class="row mt-16">' + btn('Guardar y consultar saldo', 'data-act="wallet-save"', 'primary') + '</div>');
 }
 
 function editGoal(id) {
   const g = state.goals.find(x => x.id === id) || { id: '', name: '', target: '', saved: '', acc: '', date: '' };
-  modal(g.id ? esc(g.name) : 'Nuevo bolsillo', '<div class="form"><label class="f wide">Nombre<input type="text" id="g-name" value="' + esc(g.name) + '" placeholder="Viaje a Japón, colchón, coche…"></label>'
-    + '<label class="f">Cuánto quieres reunir (€)<input type="number" step="any" id="g-target" value="' + esc(g.target) + '"></label><label class="f">Para cuándo (opcional)<input type="date" id="g-date" value="' + esc(g.date || '') + '"></label>'
-    + '<label class="f wide">Cómo se mide lo ahorrado<select id="g-acc"><option value="">Lo apunto yo a mano</option>' + state.accounts.map(a => '<option value="' + a.id + '"' + (a.id === g.acc ? ' selected' : '') + '>Saldo de «' + esc(a.name) + '»</option>').join('') + '</select></label>'
+  modal(g.id ? esc(g.name) : 'Nuevo bolsillo', '<div class="form">' + fIn('g-name', 'Nombre', g.name, 'text', 'placeholder="Viaje a Japón, colchón, coche…"', 'wide')
+    + fIn('g-target', 'Cuánto quieres reunir (€)', g.target, 'number', 'step="any"') + fIn('g-date', 'Para cuándo (opcional)', g.date || '', 'date')
+    + fSel('g-acc', 'Cómo se mide lo ahorrado', [['', 'Lo apunto yo a mano'], ...state.accounts.map(a => [a.id, 'Saldo de «' + a.name + '»'])], g.acc, 'wide')
     + '<label class="f wide" id="g-saved-w">Lo que llevas ahorrado (€)<input type="number" step="any" id="g-saved" value="' + esc(g.saved) + '"></label></div>'
-    + '<div class="row" style="margin-top:16px">' + btn('Guardar', 'data-act="goal-save" data-id="' + g.id + '"', 'primary') + (g.id ? btn('Eliminar', 'data-act="goal-del" data-id="' + g.id + '"', 'danger') : '') + '</div>');
+    + modalActs('goal-save', g.id, 'goal-del', 'Eliminar', 'mt-16'));
   const syncW = () => { $('g-saved-w').hidden = !!$('g-acc').value; }; $('g-acc').onchange = syncW; syncW();
 }
 
 function editPriceAlertModal(defaultSym = selectedSymbol || 'BTC') {
   const p = priceEUR(defaultSym);
   modal('Nueva alerta de precio en directo', '<div class="form">'
-    + '<label class="f">Activo<input type="text" id="pa-sym" value="' + esc(defaultSym) + '" placeholder="BTC, ETH, VWCE.DE…"></label>'
-    + '<label class="f">Condición<select id="pa-dir"><option value="above">Cuando suba a (≥ €)</option><option value="below">Cuando baje a (≤ €)</option></select></label>'
-    + '<label class="f wide">Precio objetivo en €<input type="number" step="any" id="pa-target" value="' + (p ? round(p * 1.05, p < 1 ? 4 : 2) : '') + '"></label>'
-    + '</div><p class="note">Se evalúa al instante con el stream en directo y con cada actualización de precios.</p><div class="row" style="margin-top:14px">' + btn('Crear alerta', 'data-act="pa-save"', 'primary') + '</div>');
+    + fIn('pa-sym', 'Activo', defaultSym, 'text', 'placeholder="BTC, ETH, VWCE.DE…"')
+    + fSel('pa-dir', 'Condición', [['above', 'Cuando suba a (≥ €)'], ['below', 'Cuando baje a (≤ €)']], 'above')
+    + fIn('pa-target', 'Precio objetivo en €', p ? round(p * 1.05, p < 1 ? 4 : 2) : '', 'number', 'step="any"', 'wide')
+    + '</div><p class="note">Se evalúa al instante con el stream en directo y con cada actualización de precios.</p><div class="row mt-16">' + btn('Crear alerta', 'data-act="pa-save"', 'primary') + '</div>');
 }
 
 function openAddWatchModal() {
@@ -401,31 +407,31 @@ function openFlowDetailModal(m = monthKey(today())) {
     + '<div class="flow-exp-row"><b>Reserva: ' + (cush == null ? '—' : nf(cush, 1) + ' meses') + '</b><small>Tienes ' + money(bankCash, { d: 0 }) + ' en bancos dividido entre tu gasto medio habitual de ' + money(avgExp, { d: 0 }) + '/mes.</small></div>'
     + '<div class="flow-exp-row"><b>Fin de mes estimado: ' + money(s.f.end, { d: 0 }) + '</b><small>Saldo bancario actual (' + money(s.f.bal, { d: 0 }) + ') menos fijos pendientes (' + money(s.f.fixed, { d: 0 }) + ') y gasto variable estimado (' + money(s.f.variable, { d: 0 }) + ')' + (s.f.salary ? ' más nómina esperada (' + money(s.f.salary, { d: 0 }) + ')' : '') + '.</small></div>'
     + '</div>'
-    + (cats.length ? '<div class="label mt-12">Gastos por categoría</div>' + cats.slice(0, 6).map(([k, v]) => catRow(k, v, maxCat, mt.exp, 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: k, m, type: 'out' })) + '\'')).join('') : '')
-    + (up.length ? '<div class="label mt-12">Próximos cargos previstos</div>' + up.map(x => '<div class="upcoming-line">' + catAvatar(catById(x.cat), 'sm') + '<span><b>' + esc(fmtMerchant(x.name)) + '</b><small>' + fmtDate(x.next, { day: 'numeric', month: 'short' }) + ' · ' + esc(fmtFreq(x.every)) + '</small></span><strong>' + money(-x.amount, { d: 0 }) + '</strong></div>').join('') : '')
-    + '<div class="row mt-16">' + btn('Ver movimientos de ' + mLong.split(' ')[0], 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ m, type: 'out', cat: '' })) + '\'', 'primary') + '</div>');
+    + (cats.length ? '<div class="label mt-12">Gastos por categoría</div>' + cats.slice(0, 6).map(([k, v]) => catRow(k, v, maxCat, mt.exp, goMovs({ cat: k, m, type: 'out' }))).join('') : '')
+    + (up.length ? '<div class="label mt-12">Próximos cargos previstos</div>' + up.map(upcomingLineHTML).join('') : '')
+    + '<div class="row mt-16">' + btn('Ver movimientos de ' + mLong.split(' ')[0], goMovs({ m, type: 'out', cat: '' }), 'primary') + '</div>');
   bindCharts($('modal-body'));
 }
 
 function assetIntelHTML(sym) {
   const d = state.market[sym];
-  if (!d) return '<div class="row" style="margin-top:12px">' + btn(ico('gauge') + 'Cargar técnico y noticias', 'data-act="asset-intel" data-id="' + esc(sym) + '"', 'primary small') + '</div>';
+  if (!d) return '<div class="row mt-12">' + btn(ico('gauge') + 'Cargar técnico y noticias', 'data-act="asset-intel" data-id="' + esc(sym) + '"', 'primary small') + '</div>';
   const t = calcTechnical((d.series || []).map(x => +x[1]));
-  return '<section style="margin-top:16px"><div class="module-title"><b>Lectura técnica diaria</b></div><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">'
-    + '<div class="stat"><small>RSI 14</small><b>' + nf(t.rsi, 0) + '</b></div><div class="stat"><small>SMA 20</small><b>' + nf(t.sma20 || 0, 2) + '</b></div><div class="stat"><small>SMA 50</small><b>' + nf(t.sma50 || 0, 2) + '</b></div><div class="stat"><small>Volatilidad</small><b>' + nf(t.vol, 0) + ' %</b></div><div class="stat"><small>Máx. caída</small><b class="down">' + nf(t.dd, 0) + ' %</b></div></div><p class="note">' + esc(t.trend) + '</p></section>'
-    + (d.news?.length ? '<section style="margin-top:14px"><div class="module-title"><b>Noticias recientes</b></div>' + d.news.slice(0, 6).map(n => '<a class="account-line" href="' + safeHref(n.url) + '" target="_blank" rel="noopener noreferrer"><span class="account-mark">' + ico('news') + '</span><span><b>' + esc(n.title) + '</b><small>' + esc(n.publisher || 'Fuente externa') + '</small></span>' + ico('ext') + '</a>').join('') + '</section>' : '');
+  return '<section class="mt-16"><div class="module-title"><b>Lectura técnica diaria</b></div><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">'
+    + statCard('RSI 14', nf(t.rsi, 0)) + statCard('SMA 20', nf(t.sma20 || 0, 2)) + statCard('SMA 50', nf(t.sma50 || 0, 2)) + statCard('Volatilidad', nf(t.vol, 0) + ' %') + statCard('Máx. caída', nf(t.dd, 0) + ' %', 'down') + '</div><p class="note">' + esc(t.trend) + '</p></section>'
+    + (d.news?.length ? '<section class="mt-12"><div class="module-title"><b>Noticias recientes</b></div>' + newsListHTML(d.news) + '</section>' : '');
 }
 
 function assetDetail(sym) {
   const a = state.assets[sym] || {}, rows = positionRows().filter(r => r.asset === sym), cb = costBasis()[sym], ops = state.ledger.filter(l => l.asset === sym).sort((x, y) => y.t.localeCompare(x.t)), pr = priceEUR(sym), chg = state.prices[sym]?.chg;
-  modal(esc(a.name || sym), '<div class="quote-head"><div><span class="tag ok">Tiempo real</span><div class="big" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</div>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + ' hoy</span>' : '') + '</div><div style="text-align:right"><b>' + money(sum(rows.map(r => r.eur)), { d: 0 }) + '</b><small class="faint" style="display:block">tu posición</small><div class="row" style="margin-top:6px;justify-content:flex-end">' + btn(ico('bell') + 'Alerta', 'data-act="add-price-alert" data-id="' + esc(sym) + '"', 'small') + '</div></div></div>'
+  modal(esc(a.name || sym), '<div class="quote-head"><div>' + tag('Tiempo real', 'ok') + '<div class="big" data-live-price="' + esc(sym) + '">' + fmtAssetPrice(sym, pr) + '</div>' + (chg != null ? '<span class="pill ' + cls(chg) + '" data-live-chg="' + esc(sym) + '">' + pct(chg) + ' hoy</span>' : '') + '</div><div style="text-align:right"><b>' + money(sum(rows.map(r => r.eur)), { d: 0 }) + '</b><small class="faint" style="display:block">tu posición</small><div class="row" style="margin-top:6px;justify-content:flex-end">' + btn(ico('bell') + 'Alerta', 'data-act="add-price-alert" data-id="' + esc(sym) + '"', 'small') + '</div></div></div>'
     + '<iframe class="tv-frame" title="Gráfico en tiempo real de ' + esc(sym) + '" loading="lazy" referrerpolicy="origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" src="' + esc(tradingViewURL(sym)) + '"></iframe>'
     + assetIntelHTML(sym)
-    + '<div class="kv" style="margin-top:16px">' + rows.map(r => '<dt>' + esc(accName(r.acc)) + '</dt><dd>' + nf(r.qty, 8, 0) + ' · ' + money(r.eur) + '</dd>').join('') + '</div>'
+    + '<div class="kv mt-16">' + rows.map(r => '<dt>' + esc(accName(r.acc)) + '</dt><dd>' + nf(r.qty, 8, 0) + ' · ' + money(r.eur) + '</dd>').join('') + '</div>'
     + (cb ? '<p class="note">Coste FIFO restante: ' + money(cb.cost) + ' por ' + nf(cb.qty, 8, 0) + ' (' + nf(cb.qty ? cb.cost / cb.qty : 0, 4, 2) + ' €/u).' + (cb.missing ? ' Falta coste en algún depósito.' : '') + '</p>' : '')
-    + '<details style="margin-top:16px"><summary>Ajustar activo y símbolo</summary><div class="form" style="margin-top:12px"><label class="f">Tipo de activo<select id="as-cls">' + ['crypto', 'stable', 'etf', 'fund', 'stock', 'bond', 'other'].map(c => '<option value="' + c + '"' + (assetCls(sym) === c ? ' selected' : '') + '>' + CLASS_NAMES[c] + '</option>').join('') + '</select></label>'
-    + '<label class="f">Ticker Yahoo<input type="text" id="as-yahoo" value="' + esc(a.yahoo || '') + '" placeholder="Ej.: VWCE.DE, AAPL"></label><label class="f">Símbolo TradingView<input type="text" id="as-tv" value="' + esc(a.tv || tvSymbol(sym)) + '" placeholder="Ej.: BINANCE:BTCUSDT"></label><label class="f">Nombre<input type="text" id="as-name" value="' + esc(a.name || '') + '"></label></div><div class="row" style="margin-top:10px">' + btn('Guardar', 'data-act="asset-save" data-id="' + esc(sym) + '"', 'primary') + '</div></details>'
-    + '<details style="margin-top:16px"><summary>Operaciones (' + ops.length + ')</summary>' + opsTable(ops) + '</details>');
+    + '<details class="mt-16"><summary>Ajustar activo y símbolo</summary><div class="form mt-12">' + fSel('as-cls', 'Tipo de activo', ['crypto', 'stable', 'etf', 'fund', 'stock', 'bond', 'other'].map(c => [c, CLASS_NAMES[c]]), assetCls(sym))
+    + fIn('as-yahoo', 'Ticker Yahoo', a.yahoo || '', 'text', 'placeholder="Ej.: VWCE.DE, AAPL"') + fIn('as-tv', 'Símbolo TradingView', a.tv || tvSymbol(sym), 'text', 'placeholder="Ej.: BINANCE:BTCUSDT"') + fIn('as-name', 'Nombre', a.name || '') + '</div><div class="row mt-10">' + btn('Guardar', 'data-act="asset-save" data-id="' + esc(sym) + '"', 'primary') + '</div></details>'
+    + '<details class="mt-16"><summary>Operaciones (' + ops.length + ')</summary>' + opsTable(ops) + '</details>');
   $('modal').classList.add('asset-dialog');
 }
 
@@ -703,67 +709,57 @@ function gestureEnd(e, isTouch = false) {
 // ===== Acciones centralizadas =====
 function confirmTwice(el) { if (el.dataset.sure) return true; el.dataset.sure = '1'; el.textContent = 'Toca otra vez para confirmar'; setTimeout(() => { delete el.dataset.sure; }, 4000); return false; }
 
+const SIMPLE_ACTS = {
+  drawer: () => openDrawer(), 'drawer-close': () => closeDrawer(), 'cmd-open': () => openCommandPalette(),
+  'connect-hub': (id, el) => openConnectHub(el.dataset.tab || id), 'bank-connect': () => openBankConnectModal(),
+  install: () => installApp(), 'repair-pwa': () => repairPWA(), 'backup-restore': () => restoreAutomaticBackup(),
+  'cloud-backups': () => openCloudBackups(), 'cloud-backup-restore': id => restoreCloudBackup(id),
+  'vault-save-gemini': () => saveVaultCredentials('gemini'), 'ai-import': () => openAIImportModal({}),
+  'load-ohlcv': id => loadOHLCV(id || selectedSymbol, chartInterval, true), 'add-watch': () => openAddWatchModal(),
+  import: () => $('file-in').click(), refresh: () => syncBalances(true), 'sync-banks': () => syncConnectedBanks(true),
+  'eb-quick-santander': () => quickAuthorizeSantander(), 'purge-bank-excel': id => purgeBankExcelByAccId(id),
+  'sync-hist': id => syncExchangeHistory(id), quick: () => quickAdd(), 'goal-new': () => editGoal(''),
+  'add-price-alert': id => editPriceAlertModal(id || selectedSymbol), menu: () => go('ajustes'),
+  'add-op': () => editOp(''), 'add-deriv': () => editDeriv(''), 'dv-close': id => closeDerivModal(id),
+  'add-acc': () => editAcc(''), 'edit-acc': id => editAcc(id), 'add-wallet': () => editWalletModal(),
+  'acc-back': () => { activeAccId = ''; render(); }, pair: id => pairDevice(id),
+  'tax-csv': () => taxCSV(String(state.settings.taxYear || val('tax-year'))),
+  'tax-ai': () => copyText(taxAIText(val('tax-year')), 'Copiado: pégalo en el Copiloto IA o en tu gestor.'),
+  'strat-config-reset': () => saveStrategy(st => { st.cfg = strategyDefaults().cfg; }, 'Plan restaurado'),
+  'ai-model-reset': () => change(() => { state.settings.aiModel = ''; }, 'Modelo automático activado'),
+  'rule-del': id => change(() => state.rules.splice(+id, 1), 'Regla quitada'),
+  export: () => download('Finanzas_copia_' + today() + '.json', JSON.stringify(syncPayload(), null, 1))
+};
+
 async function act(a, el) {
   const id = el.dataset.id;
+  if (SIMPLE_ACTS[a]) return await SIMPLE_ACTS[a](id, el);
+  const closeChg = (fn, msg) => { change(fn, msg); $('modal').close(); };
   switch (a) {
-    case 'drawer': openDrawer(); break;
-    case 'drawer-close': closeDrawer(); break;
-    case 'cmd-open': openCommandPalette(); break;
-    case 'connect-hub': openConnectHub(el.dataset.tab); break;
-    case 'bank-connect': await openBankConnectModal(); break;
-    case 'install': await installApp(); break;
-    case 'repair-pwa': await repairPWA(); break;
-    case 'backup-restore': restoreAutomaticBackup(); break;
-    case 'cloud-backups': await openCloudBackups(); break;
-    case 'cloud-backup-restore': await restoreCloudBackup(id); break;
-    case 'vault-save-gemini': await saveVaultCredentials('gemini'); break;
     case 'ai-run': try { el.disabled = true; el.textContent = 'Analizando…'; await runAI(id); } catch (e) { toast('No se pudo analizar: ' + e.message); } finally { el.disabled = false; } break;
     case 'ai-new-chat': change(() => { const th = { id: 'ch_' + uid(), title: 'Nuevo chat', msgs: [] }; state.aiChats.unshift(th); activeChatId = th.id; }); break;
     case 'ai-cat': try { await aiCategorizeUnknowns(); } catch (e) { toast('IA categorías: ' + e.message); } break;
     case 'reapply-rules': {
       let fixed = 0;
-      const hasAny = state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros');
-      if (!hasAny) { toast('Todas las reglas locales ya están aplicadas.'); break; }
+      if (!state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros')) { toast('Todas las reglas locales ya están aplicadas.'); break; }
       change(() => { fixed = reapplyRules(); });
-      toast(fixed + (fixed === 1 ? ' movimiento reclasificado' : ' movimientos reclasificados'));
-      break;
+      toast(fixed + (fixed === 1 ? ' movimiento reclasificado' : ' movimientos reclasificados')); break;
     }
-    case 'ai-model-reset': {
-      change(() => { state.settings.aiModel = ''; }, 'Modelo automático activado');
-      break;
-    }
-    case 'ai-import': openAIImportModal({}); break;
     case 'ai-settings': change(() => { state.settings.aiProvider = val('set-ai-provider'); state.settings.aiModel = val('set-ai-model').trim(); state.settings.aiShareDetails = !!$('set-ai-details')?.checked; }, 'Copiloto configurado'); break;
     case 'asset-intel': try { await loadAssetIntel(id); } catch (e) { toast(e.message); } break;
     case 'market-radar': try { await loadRadar(false); } catch (e) { toast(e.message); } break;
     case 'quick-watch': {
-      const sym = String(id || '').toUpperCase();
-      if (!sym) break;
-      const cls = el.dataset.watchCls || 'crypto';
-      const wName = el.dataset.watchName || sym;
+      const sym = String(id || '').toUpperCase(); if (!sym) break;
       const wYahoo = el.dataset.watchYahoo || (sym.includes('.') || /^\^|=/.test(sym) ? sym : '');
       change(() => {
         const prev = state.assets[sym] || {};
-        state.assets[sym] = { ...prev, cls: prev.cls || cls, name: prev.name || wName, yahoo: prev.yahoo || wYahoo };
+        state.assets[sym] = { ...prev, cls: prev.cls || el.dataset.watchCls || 'crypto', name: prev.name || el.dataset.watchName || sym, yahoo: prev.yahoo || wYahoo };
         state.watchlist[sym] = { sym, added: Date.now() };
       }, sym + ' añadido a seguimiento');
-      refreshPrices(true);
-      break;
+      refreshPrices(true); break;
     }
-    case 'load-ohlcv': await loadOHLCV(id || selectedSymbol, chartInterval, true); break;
-    case 'add-watch': openAddWatchModal(); break;
-    case 'flow-detail': beginCalcBatch(); try { openFlowDetailModal(id || monthKey(today())); } finally { endCalcBatch(); } break;
-    case 'import': $('file-in').click(); break;
-    case 'refresh': await syncBalances(true); break;
-    case 'sync-banks': await syncConnectedBanks(true); break;
-    case 'eb-quick-santander': await quickAuthorizeSantander(); break;
-    case 'purge-bank-excel': await purgeBankExcelByAccId(id); break;
-    case 'dedupe-tx': {
-      let removed = 0;
-      change(() => { removed = dedupeBankTransactions(state, { markDeleted: true }); }, removed ? removed + ' duplicados eliminados' : 'No había duplicados');
-      break;
-    }
-    case 'sync-hist': await syncExchangeHistory(id); break;
+    case 'flow-detail': withBatch(() => openFlowDetailModal(id || monthKey(today()))); break;
+    case 'dedupe-tx': { let n = 0; change(() => { n = dedupeBankTransactions(state, { markDeleted: true }); }, n ? n + ' duplicados eliminados' : 'No había duplicados'); break; }
     case 'prices': await refreshPrices(true); toast('Precios actualizados'); break;
     case 'own-name-yes': {
       const name = String(el.dataset.name || '').trim(); if (!name) break;
@@ -771,177 +767,122 @@ async function act(a, el) {
       change(() => {
         const cur = String(state.settings.ownNames || '').split(/[;,\n]/).map(x => x.trim()).filter(Boolean);
         if (!cur.some(x => normName(x) === normName(name))) cur.push(name);
-        state.settings.ownNames = cur.join(', ');
-        invalidateCalcCache();
-        fixed = reapplyRules();
+        state.settings.ownNames = cur.join(', '); invalidateCalcCache(); fixed = reapplyRules();
       });
-      toast(fixed + (fixed === 1 ? ' transferencia pasa' : ' transferencias pasan') + ' a «Entre tus cuentas»: ya no cuentan como gasto.', true);
-      break;
+      toast(fixed + (fixed === 1 ? ' transferencia pasa' : ' transferencias pasan') + ' a «Entre tus cuentas»: ya no cuentan como gasto.', true); break;
     }
     case 'own-name-no': {
       const key = normName(el.dataset.name || ''); if (!key) break;
-      change(() => { const cur = String(state.settings.notOwnNames || '').split('|').filter(Boolean); if (!cur.includes(key)) cur.push(key); state.settings.notOwnNames = cur.join('|'); });
-      break;
+      change(() => { const cur = String(state.settings.notOwnNames || '').split('|').filter(Boolean); if (!cur.includes(key)) cur.push(key); state.settings.notOwnNames = cur.join('|'); }); break;
     }
-    case 'own-names-save': {
-      let fixed = 0;
-      change(() => { state.settings.ownNames = val('set-own-names').trim(); invalidateCalcCache(); fixed = reapplyRules(); }, 'Titulares guardados');
-      if (fixed) toast(fixed + ' movimientos reclasificados como traspaso interno', true);
-      break;
-    }
+    case 'own-names-save': { let fixed = 0; change(() => { state.settings.ownNames = val('set-own-names').trim(); invalidateCalcCache(); fixed = reapplyRules(); }, 'Titulares guardados'); if (fixed) toast(fixed + ' movimientos reclasificados como traspaso interno', true); break; }
     case 'clear-filt': filt = { q: '', m: filt.m, cat: '', acc: '', type: '', day: '' }; movLimit = narrow() ? 60 : 120; render(); break;
-    case 'mov-more': {
-      movLimit += 80;
-      const box = $('mov-list');
-      if (box) { beginCalcBatch(); try { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); } finally { endCalcBatch(); } }
-      break;
-    }
-    case 'quick': quickAdd(); break;
+    case 'mov-more': { movLimit += 80; const box = $('mov-list'); if (box) withBatch(() => { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); }); break; }
     case 'q-save': {
-      const amt = Math.abs(numv('q-amt') || 0);
-      if (!amt) return toast('Escribe el importe.');
+      const amt = Math.abs(numv('q-amt') || 0); if (!amt) return toast('Escribe el importe.');
       if (qType === 'xfer') {
         const from = val('q-acc'), to = val('q-acc-to'), dt = val('q-date') || today();
         if (!from || !to || from === to) return toast('Elige dos cuentas distintas.');
         const desc = val('q-desc').trim() || ('Traspaso · ' + accName(from) + ' → ' + accName(to));
-        change(() => {
-          state.tx.push(
-            { id: 't_' + uid(), acc: from, date: dt, desc, amount: round(-amt), bal: null, cat: 'interno', note: '', src: 'manual' },
-            { id: 't_' + uid(), acc: to, date: dt, desc, amount: round(amt), bal: null, cat: 'interno', note: '', src: 'manual' }
-          );
-        }, 'Traspaso guardado');
-        $('modal').close(); break;
+        closeChg(() => state.tx.push(
+          { id: 't_' + uid(), acc: from, date: dt, desc, amount: round(-amt), bal: null, cat: 'interno', note: '', src: 'manual' },
+          { id: 't_' + uid(), acc: to, date: dt, desc, amount: round(amt), bal: null, cat: 'interno', note: '', src: 'manual' }
+        ), 'Traspaso guardado'); break;
       }
       const desc = val('q-desc').trim() || catById(val('q-cat')).name;
-      change(() => {
+      closeChg(() => {
         let acc = val('q-acc');
         if (acc === '__cash') { const newA = { id: 'a_' + uid(), name: 'Efectivo', kind: 'cash', inst: '', currency: 'EUR', manualBal: 0 }; state.accounts.push(newA); acc = newA.id; }
         state.tx.push({ id: 't_' + uid(), acc, date: val('q-date') || today(), desc, amount: round(qType === 'out' ? -amt : amt), bal: null, cat: val('q-cat'), note: '', src: 'manual' });
-      }, (qType === 'out' ? 'Gasto' : 'Ingreso') + ' añadido');
-      $('modal').close(); break;
+      }, (qType === 'out' ? 'Gasto' : 'Ingreso') + ' añadido'); break;
     }
-    case 'goal-new': editGoal(''); break;
     case 'goal-save': {
       const name = val('g-name').trim(), target = numv('g-target'); if (!name || !target) return toast('Pon un nombre y una cantidad.');
-      change(() => { let g = state.goals.find(x => x.id === id); if (!g) { g = { id: 'g_' + uid() }; state.goals.push(g); } Object.assign(g, { name, target, date: val('g-date'), acc: val('g-acc'), saved: numv('g-saved') || 0 }); }, 'Bolsillo guardado');
-      $('modal').close(); break;
+      closeChg(() => { let g = state.goals.find(x => x.id === id); if (!g) { g = { id: 'g_' + uid() }; state.goals.push(g); } Object.assign(g, { name, target, date: val('g-date'), acc: val('g-acc'), saved: numv('g-saved') || 0 }); }, 'Bolsillo guardado'); break;
     }
-    case 'goal-del': change(() => { state.goals = state.goals.filter(x => x.id !== id); }, 'Bolsillo eliminado'); $('modal').close(); break;
-    case 'add-price-alert': editPriceAlertModal(id || selectedSymbol); break;
+    case 'goal-del': closeChg(() => { state.goals = state.goals.filter(x => x.id !== id); }, 'Bolsillo eliminado'); break;
     case 'pa-save': {
       const sym = normAsset(val('pa-sym')), target = numv('pa-target'); if (!sym || !target) return toast('Indica activo y precio.');
-      change(() => { ensureAsset(sym); state.priceAlerts.unshift({ id: 'pa_' + uid(), sym, dir: val('pa-dir'), target, active: true }); }, 'Alerta de precio creada');
-      $('modal').close(); break;
+      closeChg(() => { ensureAsset(sym); state.priceAlerts.unshift({ id: 'pa_' + uid(), sym, dir: val('pa-dir'), target, active: true }); }, 'Alerta de precio creada'); break;
     }
     case 'pa-toggle': change(() => { const pa = (state.priceAlerts || []).find(x => x.id === id); if (pa) pa.active = !pa.active; }, 'Alerta actualizada'); break;
     case 'pa-del': change(() => { state.priceAlerts = state.priceAlerts.filter(x => x.id !== id); }, 'Alerta eliminada'); break;
     case 'rm-watch': change(() => { delete state.watchlist[id]; if (selectedSymbol === id) selectedSymbol = watchlistSymbols(buildPortfolioContext().list)[0] || 'BTC'; }, id + ' quitado de seguimiento'); break;
     case 'export-tx-csv': {
-      const rows = filtered();
-      if (!rows.length) return toast('No hay movimientos para exportar.');
+      const rows = filtered(); if (!rows.length) return toast('No hay movimientos para exportar.');
       const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-      const csv = '\uFEFFFecha;Cuenta;Comercio;Concepto;Categoría;Importe;Saldo;Nota\n'
-        + rows.map(t => [t.date, accName(t.acc), merchantOf(t.desc), t.desc, catById(t.cat).name, t.amount, t.bal ?? '', t.note || ''].map(q).join(';')).join('\n');
-      download('Movimientos_' + (filt.m || 'todos') + '.csv', csv, 'text/csv;charset=utf-8');
+      download('Movimientos_' + (filt.m || 'todos') + '.csv', '\uFEFFFecha;Cuenta;Comercio;Concepto;Categoría;Importe;Saldo;Nota\n' + rows.map(t => [t.date, accName(t.acc), merchantOf(t.desc), t.desc, catById(t.cat).name, t.amount, t.bal ?? '', t.note || ''].map(q).join(';')).join('\n'), 'text/csv;charset=utf-8');
       toast(rows.length + ' movimientos exportados a CSV'); break;
     }
     case 'theme': {
       const th = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-      state.settings.theme = th;
-      document.documentElement.dataset.theme = th;
+      state.settings.theme = th; document.documentElement.dataset.theme = th;
       document.querySelector('meta[name=theme-color]')?.setAttribute('content', th === 'light' ? '#f2f3f6' : '#0b0c0f');
       updateChromeIcons();
       if (view === 'ajustes') $$('[data-set="theme"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === th)));
-      touchSetting('theme');
-      break;
+      touchSetting('theme'); break;
     }
     case 'hide': {
-      state.settings.hide = !state.settings.hide;
-      document.body.classList.toggle('hide-amounts', !!state.settings.hide);
+      state.settings.hide = !state.settings.hide; document.body.classList.toggle('hide-amounts', !!state.settings.hide);
       updateChromeIcons();
       if (view === 'ajustes') $$('[data-set="hide"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.val === String(state.settings.hide))));
-      touchSetting('hide');
-      break;
+      touchSetting('hide'); break;
     }
-    case 'menu': go('ajustes'); break;
     case 'forecast': {
       const f = forecast();
-      modal('Previsión a fin de mes', '<div class="kv"><dt>Saldo de hoy (banco y efectivo)</dt><dd>' + money(f.bal) + '</dd>' + (f.salary ? '<dt>Nómina pendiente</dt><dd class="up">' + money(f.salary, { sign: true }) + '</dd>' : '') + '<dt>Cargos fijos pendientes</dt><dd>' + money(-f.fixed) + '</dd><dt>Gasto variable previsto (' + Math.round(f.left) + ' días)</dt><dd>' + money(-f.variable) + '</dd><dt><b>Saldo estimado</b></dt><dd><b>' + money(f.end) + '</b></dd></div>');
-      break;
+      modal('Previsión a fin de mes', '<div class="kv"><dt>Saldo de hoy (banco y efectivo)</dt><dd>' + money(f.bal) + '</dd>' + (f.salary ? '<dt>Nómina pendiente</dt><dd class="up">' + money(f.salary, { sign: true }) + '</dd>' : '') + '<dt>Cargos fijos pendientes</dt><dd>' + money(-f.fixed) + '</dd><dt>Gasto variable previsto (' + Math.round(f.left) + ' días)</dt><dd>' + money(-f.variable) + '</dd><dt><b>Saldo estimado</b></dt><dd><b>' + money(f.end) + '</b></dd></div>'); break;
     }
     case 'tx-save': {
       const cat = val('tx-cat'), note = val('tx-note').trim(), newAmt = numv('tx-amt'), newDate = val('tx-date'), newDesc = val('tx-desc').trim();
       const t = state.tx.find(x => x.id === id), mer = merchantOf(t.desc), all = $('tx-all')?.checked;
-      change(() => {
-        setTxCategory(t, cat, all); t.note = note;
-        if (isFinite(newAmt) && newAmt !== 0) t.amount = round(newAmt);
-        if (newDate) t.date = newDate;
-        if (newDesc) t.desc = newDesc;
-      }, all ? 'Categoría aplicada a «' + mer + '» (y futuros)' : 'Guardado');
-      $('modal').close(); break;
+      closeChg(() => { setTxCategory(t, cat, all); t.note = note; if (isFinite(newAmt) && newAmt !== 0) t.amount = round(newAmt); if (newDate) t.date = newDate; if (newDesc) t.desc = newDesc; }, all ? 'Categoría aplicada a «' + mer + '» (y futuros)' : 'Guardado'); break;
     }
-    case 'tx-del': change(() => { state.tx = state.tx.filter(x => x.id !== id); }, 'Movimiento eliminado'); $('modal').close(); break;
-    case 'add-op': editOp(''); break;
+    case 'tx-del': closeChg(() => { state.tx = state.tx.filter(x => x.id !== id); }, 'Movimiento eliminado'); break;
     case 'op-save': {
       const acc = val('op-acc'), date = val('op-date') + ' 12:00:00', asset = normAsset(val('op-asset')), qty = numv('op-qty');
       if (!acc || !asset || !qty) return toast('Completa cuenta, activo y cantidad.');
-      if (id) { change(() => { const l = state.ledger.find(x => x.id === id); Object.assign(l, { acc, t: l.t.slice(0, 10) === val('op-date') ? l.t : date, asset, change: qty, kind: val('op-kind') }); }, 'Operación guardada'); }
+      if (id) closeChg(() => { const l = state.ledger.find(x => x.id === id); Object.assign(l, { acc, t: l.t.slice(0, 10) === val('op-date') ? l.t : date, asset, change: qty, kind: val('op-kind') }); }, 'Operación guardada');
       else {
         const k = val('op-kind'), eur = numv('op-eur'), fee = numv('op-fee') || 0, ref = 'man|' + uid();
-        change(() => {
+        closeChg(() => {
           ensureAsset(asset);
           const pushL = o => state.ledger.push({ id: 'l_' + uid(), acc, t: date, ref, src: 'manual', note: 'Manual', ...o });
           if (k === 'buy') { pushL({ asset, change: Math.abs(qty), kind: 'trade' }); pushL({ asset: 'EUR', change: -Math.abs(eur || 0) - fee, kind: 'trade' }); }
           else if (k === 'sell') { pushL({ asset, change: -Math.abs(qty), kind: 'trade' }); pushL({ asset: 'EUR', change: Math.abs(eur || 0) - fee, kind: 'trade' }); }
           else if (k === 'deposit') { const l = { id: 'l_' + uid(), acc, t: date, ref, asset, change: Math.abs(qty), kind: 'deposit', src: 'manual', note: 'Manual' }; state.ledger.push(l); if (eur != null) state.costs[l.id] = Math.abs(eur) + fee; }
-          else if (k === 'reward') pushL({ asset, change: Math.abs(qty), kind: 'reward' });
-          else pushL({ asset, change: -Math.abs(qty), kind: 'withdraw' });
+          else pushL({ asset, change: k === 'reward' ? Math.abs(qty) : -Math.abs(qty), kind: k === 'reward' ? 'reward' : 'withdraw' });
         }, 'Operación añadida');
         refreshPrices();
       }
-      $('modal').close(); break;
+      break;
     }
     case 'op-del': {
-      const l = state.ledger.find(x => x.id === id);
-      const paired = l && /^man\|/.test(l.ref || '') && state.ledger.filter(x => x.ref === l.ref).length > 1;
-      change(() => {
-        state.ledger = paired ? state.ledger.filter(x => x.ref !== l.ref) : state.ledger.filter(x => x.id !== id);
-      }, paired ? 'Operación y contrapartida eliminadas' : 'Operación eliminada');
-      $('modal').close(); break;
+      const l = state.ledger.find(x => x.id === id), paired = l && /^man\|/.test(l.ref || '') && state.ledger.filter(x => x.ref === l.ref).length > 1;
+      closeChg(() => { state.ledger = paired ? state.ledger.filter(x => x.ref !== l.ref) : state.ledger.filter(x => x.id !== id); }, paired ? 'Operación y contrapartida eliminadas' : 'Operación eliminada'); break;
     }
-    case 'asset-save': change(() => { const x = state.assets[id] = state.assets[id] || {}; x.cls = val('as-cls'); x.yahoo = val('as-yahoo').trim(); x.tv = val('as-tv').trim(); x.name = val('as-name').trim(); }, 'Activo guardado'); $('modal').close(); refreshPrices(); break;
-    case 'add-deriv': editDeriv(''); break;
+    case 'asset-save': closeChg(() => { const x = state.assets[id] = state.assets[id] || {}; x.cls = val('as-cls'); x.yahoo = val('as-yahoo').trim(); x.tv = val('as-tv').trim(); x.name = val('as-name').trim(); }, 'Activo guardado'); refreshPrices(); break;
     case 'dv-save': {
       const g = k => val('dv-' + k), n = k => numv('dv-' + k);
       const d = { id: id || 'd_' + uid(), instr: g('instr').trim(), type: g('type'), side: g('side'), size: n('size'), entry: n('entry'), lev: n('lev'), margin: n('margin'), liq: n('liq'), quote: g('quote'), markSym: normAsset(g('markSym')), mark: n('mark'), closeDate: g('closeDate'), exit: n('exit'), fees: n('fees') };
       if (!d.instr || !d.size || !d.entry) return toast('Pon instrumento, tamaño y precio de entrada.');
-      change(() => { const i = state.derivs.findIndex(x => x.id === d.id); if (i >= 0) state.derivs[i] = d; else state.derivs.push(d); }, 'Posición de derivado guardada');
-      $('modal').close(); if (d.markSym) refreshPrices(); break;
+      closeChg(() => { const i = state.derivs.findIndex(x => x.id === d.id); if (i >= 0) state.derivs[i] = d; else state.derivs.push(d); }, 'Posición de derivado guardada');
+      if (d.markSym) refreshPrices(); break;
     }
-    case 'dv-close': closeDerivModal(id); break;
     case 'dv-close-save': {
       const exPrice = numv('dvc-exit'); if (!exPrice) return toast('Indica el precio de salida.');
-      change(() => { const d = state.derivs.find(x => x.id === id); if (d) Object.assign(d, { closeDate: val('dvc-date') || today(), exit: exPrice, fees: numv('dvc-fees') || 0 }); }, 'Posición cerrada y registrada en fiscalidad');
-      $('modal').close(); break;
+      closeChg(() => { const d = state.derivs.find(x => x.id === id); if (d) Object.assign(d, { closeDate: val('dvc-date') || today(), exit: exPrice, fees: numv('dvc-fees') || 0 }); }, 'Posición cerrada y registrada en fiscalidad'); break;
     }
-    case 'dv-del': change(() => { state.derivs = state.derivs.filter(x => x.id !== id); state.deleted[id] = Date.now(); }, 'Posición eliminada'); $('modal').close(); break;
-    case 'add-acc': editAcc(''); break;
-    case 'edit-acc': editAcc(id); break;
-    case 'acc-back': activeAccId = ''; render(); break;
-    case 'add-wallet': editWalletModal(); break;
+    case 'dv-del': closeChg(() => { state.derivs = state.derivs.filter(x => x.id !== id); state.deleted[id] = Date.now(); }, 'Posición eliminada'); break;
     case 'wallet-save': {
       const addr = val('wl-addr').trim(), chain = val('wl-chain'); if (!addr) return toast('Pega la dirección pública.');
-      change(() => { state.accounts.push({ id: 'a_' + uid(), name: val('wl-name').trim() || ('Wallet ' + chain.toUpperCase()), kind: 'wallet', inst: chain.toUpperCase(), currency: 'EUR', chain, address: addr }); }, 'Wallet añadida');
-      $('modal').close(); await syncOnChainWallets(true); break;
+      closeChg(() => { state.accounts.push({ id: 'a_' + uid(), name: val('wl-name').trim() || ('Wallet ' + chain.toUpperCase()), kind: 'wallet', inst: chain.toUpperCase(), currency: 'EUR', chain, address: addr }); }, 'Wallet añadida');
+      await syncOnChainWallets(true); break;
     }
     case 'acc-save': {
       const name = val('ac-name').trim(); if (!name) return toast('Ponle un nombre.');
-      change(() => { let a = accById(id); if (!a) { a = { id: 'a_' + uid(), currency: 'EUR' }; state.accounts.push(a); } Object.assign(a, { name, kind: val('ac-kind'), inst: val('ac-inst').trim(), manualBal: numv('ac-bal'), reportsSpain: $('ac-rs').checked }); if ($('ac-api')) a.useApi = $('ac-api').checked; }, 'Cuenta guardada');
-      $('modal').close(); break;
+      closeChg(() => { let a = accById(id); if (!a) { a = { id: 'a_' + uid(), currency: 'EUR' }; state.accounts.push(a); } Object.assign(a, { name, kind: val('ac-kind'), inst: val('ac-inst').trim(), manualBal: numv('ac-bal'), reportsSpain: $('ac-rs').checked }); if ($('ac-api')) a.useApi = $('ac-api').checked; }, 'Cuenta guardada'); break;
     }
-    case 'acc-del': if (!confirmTwice(el)) return; change(() => { state.accounts = state.accounts.filter(a => a.id !== id); state.tx = state.tx.filter(t => t.acc !== id); state.ledger = state.ledger.filter(l => l.acc !== id); delete state.apiBal[id]; state.deleted[id] = Date.now(); if (activeAccId === id) activeAccId = ''; }, 'Cuenta eliminada'); $('modal').close(); break;
-    case 'rule-del': change(() => state.rules.splice(+id, 1), 'Regla quitada'); break;
-    case 'export': download('Finanzas_copia_' + today() + '.json', JSON.stringify(syncPayload(), null, 1)); break;
+    case 'acc-del': if (!confirmTwice(el)) return; closeChg(() => { state.accounts = state.accounts.filter(a => a.id !== id); state.tx = state.tx.filter(t => t.acc !== id); state.ledger = state.ledger.filter(l => l.acc !== id); delete state.apiBal[id]; state.deleted[id] = Date.now(); if (activeAccId === id) activeAccId = ''; }, 'Cuenta eliminada'); break;
     case 'wipe': if (!confirmTwice(el)) return; localStorage.removeItem(BOOT); { const keep = clone(state.settings); change(() => { state = defaults(); state.settings = keep; }, 'Datos borrados'); } break;
     case 'gen-token': $('set-token').value = randKey(24); $('set-token').dataset.fresh = '1'; toast('TOKEN nuevo generado y enmascarado. Cópialo y cámbialo también en Cloudflare.'); break;
     case 'copy-token': { const t = val('set-token'); if (!t) return toast('Primero genera o pega un TOKEN nuevo.'); await copyText(t, 'TOKEN nuevo copiado. Pégalo como secreto TOKEN en Cloudflare.'); break; }
@@ -949,47 +890,20 @@ async function act(a, el) {
     case 'worker-test': {
       if (!readWorkerInputs(true)) break;
       if (typeof resetWorkerRoute === 'function') resetWorkerRoute();
-      save(false);
-      $('worker-res').innerHTML = '<p class="muted">Probando conexión…</p>';
+      save(false); $('worker-res').innerHTML = '<p class="muted">Probando conexión…</p>';
       try { state.workerInfo = await api('/ping'); } catch (e) { state.workerInfo = { error: e.message }; }
       $('worker-res').innerHTML = workerInfoHTML(state.workerInfo);
-      if (!state.workerInfo.error) { syncBalances(); if (state.settings.sync) syncNow(); }
-      break;
+      if (!state.workerInfo.error) { syncBalances(); if (state.settings.sync) syncNow(); } break;
     }
-    case 'sync-on': state.settings.sync = randKey(32); state.settings.lastSync = 0; state.settings.lastRemote = 0; state.settings.lastPush = 0; state.settings.pushed = -1; save(false); await syncNow(true); render(); break;
+    case 'sync-on': Object.assign(state.settings, { sync: randKey(32), lastSync: 0, lastRemote: 0, lastPush: 0, pushed: -1 }); save(false); await syncNow(true); render(); break;
     case 'sync-off': state.settings.sync = ''; save(false); render(); break;
-    case 'sync-now': {
-      if (!readWorkerInputs(false)) break;
-      save(false);
-      if (!syncOn()) { go('ajustes'); toast('Activa la sincronización en Ajustes.'); break; }
-      await syncNow(true); if (workerEndpoints().length) syncBalances(); break;
-    }
-    case 'pair': pairDevice(id); break;
+    case 'sync-now': if (!readWorkerInputs(false)) break; save(false); if (!syncOn()) { go('ajustes'); toast('Activa la sincronización en Ajustes.'); break; } await syncNow(true); if (workerEndpoints().length) syncBalances(); break;
     case 'push': try { el.disabled = true; await setPush(id === 'on'); } catch (e) { toast('Avisos: ' + e.message); } finally { el.disabled = false; } break;
     case 'push-test': try { await api('/push/test', { method: 'POST', body: JSON.stringify({ device: state.settings.deviceId }) }); toast('Aviso de prueba enviado'); } catch (e) { toast('Avisos: ' + e.message); } break;
     case 'tax-prices': { taxBusy = true; render(); try { const n = await taxPrefetch((i, t) => { const b = document.querySelector('[data-act="tax-prices"]'); if (b) b.textContent = 'Precios ' + i + ' de ' + t + '…'; }); toast(n ? 'Precios históricos descargados: ' + n : 'Ya estaban todos los precios'); } catch (e) { toast(e.message); } taxBusy = false; render(); break; }
-    case 'tax-csv': taxCSV(String(state.settings.taxYear || val('tax-year'))); break;
-    case 'tax-ai': copyText(taxAIText(val('tax-year')), 'Copiado: pégalo en el Copiloto IA o en tu gestor.'); break;
-    case 'tax-721': { const y = val('tax-year'); el.textContent = 'Calculando…'; const r = await modelo721(y); m721 = { ...r, year: y }; render(); break; }
-    case 'strat-refresh': {
-      toast('Actualizando velas y datos OKX/Kraken…');
-      await Promise.allSettled([loadStrategyMarketData(true), workerEndpoints().length ? syncBalances(false) : refreshPrices(true)]);
-      render();
-      break;
-    }
-    case 'strat-config-reset': {
-      saveStrategy(st => { st.cfg = strategyDefaults().cfg; }, 'Plan restaurado');
-      break;
-    }
-    case 'ai-retry': {
-      const th = getActiveChat(), idx = +id;
-      const msg = th.msgs[idx];
-      if (msg && msg.retryText && !aiChatBusy) {
-        th.msgs.splice(idx, 1);
-        await sendChatMessage(msg.retryText, { retry: true });
-      }
-      break;
-    }
+    case 'tax-721': { const y = val('tax-year'); el.textContent = 'Calculando…'; m721 = { ...(await modelo721(y)), year: y }; render(); break; }
+    case 'strat-refresh': toast('Actualizando velas y datos OKX/Kraken…'); await Promise.allSettled([loadStrategyMarketData(true), workerEndpoints().length ? syncBalances(false) : refreshPrices(true)]); render(); break;
+    case 'ai-retry': { const th = getActiveChat(), idx = +id, msg = th.msgs[idx]; if (msg?.retryText && !aiChatBusy) { th.msgs.splice(idx, 1); await sendChatMessage(msg.retryText, { retry: true }); } break; }
   }
 }
 
@@ -1027,48 +941,30 @@ document.addEventListener('click', async e => {
   if (d.radartab) { radarTab = d.radartab; render(); ensureRadarFresh(); return; }
   if (d.flowMonth != null) { flowMonth = d.flowMonth; render(); return; }
   if (d.planchart) { planChartTab = d.planchart; updatePlanLiveUI(); return; }
-  if (d.planAsset) { const st = getStrategy(); st.cfg.activeAsset = d.planAsset; st.cfg.useLivePosition = true; render(); schedulePlanSave(); return; }
-  if (d.planSyncLive) { const st = getStrategy(); st.cfg.useLivePosition = true; render(); schedulePlanSave(); return; }
-  if (d.planShield != null) { const st = getStrategy(); st.cfg.applyMonthlyShield = d.planShield === '1'; render(); schedulePlanSave(); return; }
-  if (d.planSelector) { const st = getStrategy(); st.cfg.okxSelectorLev = +d.planSelector; render(); schedulePlanSave(); return; }
+  const stMut = (fn, msg) => { fn(getStrategy()); render(); schedulePlanSave(); if (msg) toast(msg); };
+  if (d.planAsset) return stMut(st => { st.cfg.activeAsset = d.planAsset; st.cfg.useLivePosition = true; });
+  if (d.planSyncLive) return stMut(st => { st.cfg.useLivePosition = true; });
+  if (d.planShield != null) return stMut(st => { st.cfg.applyMonthlyShield = d.planShield === '1'; });
+  if (d.planSelector) return stMut(st => { st.cfg.okxSelectorLev = +d.planSelector; });
   if (d.planAutorepayScope) { planAutoRepayScope = d.planAutorepayScope; updatePlanLiveUI(); return; }
-  if (d.planPreset) {
-    const st = getStrategy();
-    if (d.planPreset === 'dca4') st.cfg.ladder = defaultPlanLadder();
-    else if (d.planPreset === 'two2') st.cfg.ladder = twoStepLadder();
-    else if (d.planPreset === 'clear') st.cfg.ladder = [];
-    render(); schedulePlanSave(); return;
-  }
+  if (d.planPreset) return stMut(st => { st.cfg.ladder = d.planPreset === 'dca4' ? defaultPlanLadder() : d.planPreset === 'two2' ? twoStepLadder() : []; });
   if (d.planImportOrders) {
     const s = computeStrategyState(), sim = computePlanSimulation(s);
     const ords = (state.apiOrders || []).filter(o => baseSym(o.symbol) === sim.sym && o.side === 'buy');
-    if (ords.length) {
-      const st = getStrategy();
-      st.cfg.ladder = ords.map((o, i) => ({ id: 'okx_' + (o.id || i), priceUsd: Math.round(o.price), amountUsd: Math.round(o.amountUsd || o.sizeBase * o.price), enabled: true, note: 'OKX abierta' }));
-      render(); schedulePlanSave(); toast(ords.length + ' órdenes importadas a la escalera');
-    }
+    if (ords.length) stMut(st => { st.cfg.ladder = ords.map((o, i) => ({ id: 'okx_' + (o.id || i), priceUsd: Math.round(o.price), amountUsd: Math.round(o.amountUsd || o.sizeBase * o.price), enabled: true, note: 'OKX abierta' })); }, ords.length + ' órdenes importadas a la escalera');
     return;
   }
-  if (d.planAddRung) {
-    const st = getStrategy();
+  if (d.planAddRung) return stMut(st => {
     const lastPx = st.cfg.ladder.length ? Math.min(...st.cfg.ladder.map(r => +r.priceUsd || 40000)) : 42000;
     st.cfg.ladder.push({ id: 'r_' + uid(), priceUsd: Math.max(1000, Math.round(lastPx * 0.94 / 100) * 100), amountUsd: 500, enabled: true, note: '' });
-    render(); schedulePlanSave(); return;
-  }
-  if (d.planRmRung) {
-    const st = getStrategy();
-    st.cfg.ladder = st.cfg.ladder.filter(r => r.id !== d.planRmRung);
-    render(); schedulePlanSave(); return;
-  }
+  });
+  if (d.planRmRung) return stMut(st => { st.cfg.ladder = st.cfg.ladder.filter(r => r.id !== d.planRmRung); });
   if (d.planSet) {
     const k = d.planSet, v = +t.dataset.val;
-    const st = getStrategy();
-    st.cfg[k] = v;
+    getStrategy().cfg[k] = v;
     const inp = document.querySelector('[data-plan-ctrl="' + k + '"]');
     if (inp) inp.value = String(v);
-    updatePlanLiveUI(k);
-    schedulePlanSave();
-    return;
+    updatePlanLiveUI(k); schedulePlanSave(); return;
   }
   if (d.derivChart) {
     // Abre el gráfico de velas de la posición (pestaña con gráfico) y sube hasta él
@@ -1101,32 +997,24 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('input', e => {
-  const t = e.target;
-  if (t.dataset && t.dataset.planCtrl) {
-    const k = t.dataset.planCtrl, v = +t.value;
-    const st = getStrategy();
-    st.cfg[k] = v;
-    updatePlanLiveUI(k);
-    schedulePlanSave();
+  const t = e.target, d = t.dataset;
+  if (d?.planCtrl) {
+    const k = d.planCtrl;
+    getStrategy().cfg[k] = +t.value;
+    updatePlanLiveUI(k); schedulePlanSave(); return;
+  }
+  if (d?.ladderId && d.ladderField) {
+    const r = getStrategy().cfg.ladder.find(x => x.id === d.ladderId);
+    if (r) { r[d.ladderField] = Math.max(0, +t.value || 0); updatePlanLiveUI('ladder'); schedulePlanSave(); }
     return;
   }
-  if (t.dataset && t.dataset.ladderId && t.dataset.ladderField) {
-    const st = getStrategy();
-    const r = st.cfg.ladder.find(x => x.id === t.dataset.ladderId);
-    if (r) {
-      r[t.dataset.ladderField] = Math.max(0, +t.value || 0);
-      updatePlanLiveUI('ladder');
-      schedulePlanSave();
-    }
-    return;
-  }
-  if (t.dataset && t.dataset.derivShock) {
+  if (d?.derivShock) {
     marketShock = +t.value;
     const lbl = $('pv-derivShock');
     if (lbl) { lbl.textContent = (marketShock > 0 ? '+' : '') + marketShock + ' %'; lbl.className = 'scn-pill ' + cls(marketShock); }
     document.querySelectorAll('[data-scenario]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.scenario === marketShock)));
     const out = $('deriv-scen-out');
-    if (out) { beginCalcBatch(); try { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); } finally { endCalcBatch(); } }
+    if (out) withBatch(() => { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); });
     return;
   }
   if (t.id === 'f-q') {
@@ -1135,7 +1023,7 @@ document.addEventListener('input', e => {
     t._tm = setTimeout(() => {
       movLimit = narrow() ? 60 : 120;
       const box = $('mov-list');
-      if (box) { beginCalcBatch(); try { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); } finally { endCalcBatch(); } }
+      if (box) withBatch(() => { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); });
       else { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
     }, 100);
   }
@@ -1144,30 +1032,29 @@ document.addEventListener('input', e => {
     if (v > 0) {
       stratSimExitUsd = v;
       const out = $('strat-sim-out');
-      if (out) { beginCalcBatch(); try { const s = computeStrategyState(); out.innerHTML = stratSimOutputHTML(simulateAutoRepay(s, v), s); } finally { endCalcBatch(); } }
+      if (out) withBatch(() => { const s = computeStrategyState(); out.innerHTML = stratSimOutputHTML(simulateAutoRepay(s, v), s); });
     }
   }
 });
 document.addEventListener('change', e => {
-  const t = e.target, m = { 'f-m': 'm', 'f-cat': 'cat', 'f-type': 'type', 'f-acc': 'acc' }[t.id];
+  const t = e.target, d = t.dataset, m = { 'f-m': 'm', 'f-cat': 'cat', 'f-type': 'type', 'f-acc': 'acc' }[t.id];
   if (m) { filt[m] = t.value; render(); return; }
-  if (t.dataset && t.dataset.planToggleRung) {
-    const st = getStrategy();
-    const r = st.cfg.ladder.find(x => x.id === t.dataset.planToggleRung);
+  if (d?.planToggleRung) {
+    const r = getStrategy().cfg.ladder.find(x => x.id === d.planToggleRung);
     if (r) { r.enabled = !!t.checked; updatePlanLiveUI('ladder'); schedulePlanSave(); }
     return;
   }
-  if (t.dataset && t.dataset.derivIncludePlan) {
+  if (d?.derivIncludePlan) {
     derivIncludePlan = !!t.checked;
     const out = $('deriv-scen-out');
-    if (out) { beginCalcBatch(); try { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); } finally { endCalcBatch(); } }
+    if (out) withBatch(() => { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); });
     return;
   }
   if (t.id === 'tax-year') { state.settings.taxYear = t.value; m721 = null; save(false); render(); return; }
   if (t.id === 'tax-extra') { taxExtra = toNum(t.value) || 0; render(); return; }
   if (t.id === 'set-low') { change(() => { state.settings.lowBal = toNum(t.value) || 0; }); return; }
-  if (t.dataset.budget) { const v = toNum(t.value); change(() => { if (v > 0) state.budgets[t.dataset.budget] = v; else delete state.budgets[t.dataset.budget]; }); return; }
-  if (t.dataset.cost) { const v = toNum(t.value); change(() => { if (isFinite(v)) state.costs[t.dataset.cost] = v; else delete state.costs[t.dataset.cost]; }, 'Coste guardado'); return; }
+  if (d?.budget) { const v = toNum(t.value); change(() => { if (v > 0) state.budgets[d.budget] = v; else delete state.budgets[d.budget]; }); return; }
+  if (d?.cost) { const v = toNum(t.value); change(() => { if (isFinite(v)) state.costs[d.cost] = v; else delete state.costs[d.cost]; }, 'Coste guardado'); return; }
   if (t.id === 'file-in') { importFiles([...t.files]); t.value = ''; }
 });
 

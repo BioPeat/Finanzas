@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 36, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 37, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -120,7 +120,6 @@ const ICON = {
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
-  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   brain: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><circle cx="12" cy="12" r="1.1"/>',
   install: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/>',
   gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="18" r="1"/>',
@@ -320,63 +319,92 @@ function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);
 }
-// Foto previa a un cambio: guarda listas (como Map id->json), metadatos ligeros (MAPS+SHARED) y resto sin solapar
+function snapObj(x) {
+  if (!x || typeof x !== 'object') return x;
+  const o = Array.isArray(x) ? new Array(x.length) : {};
+  for (const k in x) { const v = x[k]; o[k] = (v && typeof v === 'object') ? clone(v) : v; }
+  return o;
+}
+function sameObj(a, b, skipM = false) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  let na = 0, nb = 0;
+  for (const k in a) {
+    const va = a[k];
+    if (va === undefined || (skipM && k === '_m')) continue;
+    na++;
+    const vb = b[k];
+    if (va !== vb) {
+      if (va && vb && typeof va === 'object' && typeof vb === 'object') {
+        if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+      } else return false;
+    }
+  }
+  for (const k in b) if (b[k] !== undefined && !(skipM && k === '_m')) nb++;
+  return na === nb;
+}
+// Foto previa a un cambio: copias rápidas sin JSON.stringify por fila
 function coreSnapshot() {
   const { ohlcv, hist, market, ...core } = state, lists = {}, prevMaps = {}, metaObj = { settings: {} };
   for (const k of LISTS) {
-    const arr = core[k], len = arr.length, strArr = new Array(len), pm = new Map();
+    const arr = core[k], len = arr.length, copy = new Array(len), pm = new Map();
+    const flat = k !== 'aiChats' && k !== 'aiNotes';
     for (let i = 0; i < len; i++) {
-      const x = arr[i], s = JSON.stringify(x) || 'null';
-      strArr[i] = s;
-      if (x && x.id) pm.set(x.id, s);
+      const s = flat ? { ...arr[i] } : snapObj(arr[i]);
+      copy[i] = s;
+      if (s && s.id) pm.set(s.id, s);
     }
-    lists[k] = strArr; prevMaps[k] = pm; delete core[k];
+    lists[k] = copy; prevMaps[k] = pm; delete core[k];
   }
   for (const k of MAPS) { metaObj[k] = core[k]; delete core[k]; }
   for (const key of SHARED) metaObj.settings[key] = core.settings?.[key];
-  return { lists, prevMaps, meta: JSON.stringify(metaObj), rest: JSON.stringify(core) };
+  const meta = JSON.stringify(metaObj);
+  return { lists, prevMaps, meta, rest: JSON.stringify(core) };
 }
 function restoreSnapshot(s, caches) {
   const o = JSON.parse(s.rest), meta = JSON.parse(s.meta);
   for (const k of MAPS) o[k] = meta[k];
-  for (const k of LISTS) o[k] = JSON.parse('[' + s.lists[k].join(',') + ']');
+  for (const k of LISTS) o[k] = s.lists[k].map(snapObj);
   return migrate(Object.assign(o, caches));
 }
 function markStamp(grp, key) { const g = state.stamps[grp] = state.stamps[grp] || {}; g[key] = Math.max(Date.now(), (g[key] || 0) + 1); }
 // Ajuste compartido cambiado sin pasar por change(): se sella para que llegue al otro dispositivo
 function touchSetting(key) { markStamp('settings', key); state.dirty = (state.dirty || 0) + 1; saveDeferred(true); }
 function stampChanges(before, snap) {
-  const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 }), obj = p => typeof p === 'string' ? JSON.parse(p) : p;
+  const now = Date.now();
   for (const k of LISTS) {
     const prev = snap ? snap.prevMaps[k] : new Map((before[k] || []).map(x => [x.id, x]));
     const arr = state[k], len = arr.length;
-    const seen = prev.size ? new Set() : null;
     for (let i = 0; i < len; i++) {
       const x = arr[i];
       if (!x.id) continue;
-      let p = prev.get(x.id);
+      const p = prev.get(x.id);
       if (p !== undefined) {
-        seen.add(x.id);
-        if (snap && p === JSON.stringify(x)) continue;
+        prev.delete(x.id);
+        if (sameObj(p, x, true)) continue;
       }
-      p = obj(p);
-      if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
+      x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
     }
-    if (seen && seen.size < prev.size) {
-      for (const [id, p] of prev) if (id && !seen.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
+    if (prev.size) {
+      for (const [id, p] of prev) if (id) state.deleted[id] = Math.max(now, (p._m || 0) + 1);
     }
   }
   for (const k of MAPS) {
     const a = before[k] || {}, b = state[k] || {};
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) markStamp(k, key);
+    for (const key in a) if (a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])) markStamp(k, key);
+    for (const key in b) if (!(key in a) && b[key] !== undefined) markStamp(k, key);
   }
-  for (const key of SHARED) if (JSON.stringify(before.settings?.[key]) !== JSON.stringify(state.settings[key])) markStamp('settings', key);
+  for (const key of SHARED) {
+    const a = before.settings?.[key], b = state.settings[key];
+    if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) markStamp('settings', key);
+  }
   state.dirty = (state.dirty || 0) + 1;
 }
 function change(fn, msg) {
   const before = coreSnapshot(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
   try { fn(); } catch (e) { state = restoreSnapshot(before, caches); toast(e.message); return false; }
   stampChanges(JSON.parse(before.meta), before);
+  before.prevMaps = null;
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
   saveDeferred(true, false, 60); render();
   if (_saveDefTimer) { clearPendingSave(); queueSave(60); } // se cuenta desde aquí para que primero se vea el cambio; si el pintado falla, vale el aviso anterior
