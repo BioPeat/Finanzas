@@ -77,10 +77,14 @@ function svgCandles(candles, { h, w, id = 'ohlcv', sym = 'BTC', showSma = true }
   const smaPath = period => {
     if (allScaled.length < period) return '';
     const pts = [];
+    let s = 0;
+    const startIdx = Math.max(0, off - period + 1);
+    for (let j = startIdx; j < off; j++) s += allScaled[j][4];
     for (let i = 0; i < n; i++) {
       const gi = off + i;
+      s += allScaled[gi][4];
+      if (gi >= period) s -= allScaled[gi - period][4];
       if (gi < period - 1) continue;
-      let s = 0; for (let j = gi - period + 1; j <= gi; j++) s += allScaled[j][4];
       pts.push((pts.length ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Yv(s / period).toFixed(1));
     }
     return pts.length >= 2 ? pts.join(' ') : '';
@@ -242,6 +246,9 @@ function bindCharts(root = document) {
     const curLine = svg.querySelector('.cur');
     const cdot = C.type === 'line' ? el.querySelector('.cdot') : null;
     const barsG = (C.type !== 'line' && C.type !== 'candles' && C.type !== 'cmp' && C.type !== 'days') ? [...svg.querySelectorAll('g[data-i]')] : null;
+    const dayGroups = C.type === 'days' ? [...el.querySelectorAll('g[data-day]')] : null;
+    const dayRo = C.type === 'days' ? el.parentElement?.querySelector('.day-readout') : null;
+    let hovIdx = -1;
     const at = clientX => {
       if (!cachedRect) cachedRect = svg.getBoundingClientRect();
       return cachedRect.width ? Math.max(0, Math.min(1, (clientX - cachedRect.left) / cachedRect.width)) : 0;
@@ -272,11 +279,14 @@ function bindCharts(root = document) {
         tip.innerHTML = '<span class="money">Día ' + (i + 1) + ': ' + (a != null ? fmtChartMoney(a, 0) : '—') + '</span><small>Mes pasado: ' + (b != null ? fmtChartMoney(b, 0) : '—') + '</small>';
         place(C.X(i) / C.w);
       } else if (C.type === 'days') {
-        const i = Math.min(C.n - 1, Math.floor(x * C.n)), d = C.data[i];
+        const i = Math.min(C.n - 1, Math.floor(x * C.n));
+        if (i === hovIdx) return;
+        const d = C.data[i];
         // Sin globo flotante: el detalle se escribe en una franja fija bajo la gráfica (legible en claro y oscuro, no tapa nada)
-        const ro = el.parentElement?.querySelector('.day-readout');
-        if (ro) ro.innerHTML = dayReadoutHTML(d[0], { inc: d[1] || 0, exp: d[2] || 0 });
-        el.querySelectorAll('g[data-day]').forEach(g => g.classList.toggle('hov', +g.dataset.i === i));
+        if (dayRo) dayRo.innerHTML = dayReadoutHTML(d[0], { inc: d[1] || 0, exp: d[2] || 0 });
+        if (hovIdx >= 0 && dayGroups?.[hovIdx]) dayGroups[hovIdx].classList.remove('hov');
+        if (dayGroups?.[i]) dayGroups[i].classList.add('hov');
+        hovIdx = i;
       } else {
         const i = Math.min(C.data.length - 1, Math.floor(x * C.data.length)), d = C.data[i];
         tip.innerHTML = '<span class="money">' + fmtChartMoney(d.inc, 0, true) + ' · −' + fmtChartMoney(d.exp, 0) + '</span><small>' + monthLong(d.m) + ' · ' + (d.inc - d.exp >= 0 ? 'ahorro ' : '') + fmtChartMoney(d.inc - d.exp, 0) + '</small>';
@@ -294,9 +304,10 @@ function bindCharts(root = document) {
       cachedRect = null;
       tip.hidden = true; if (barsG) for (const g of barsG) g.style.opacity = 1;
       if (C.type === 'days') {
-        el.querySelectorAll('g.hov').forEach(g => g.classList.remove('hov'));
-        const ro = el.parentElement?.querySelector('.day-readout'), sel = filt.day && C.data.find(r => r[0] === filt.day);
-        if (ro) ro.innerHTML = sel ? dayReadoutHTML(sel[0], { inc: sel[1], exp: sel[2] }) : dayReadoutHTML('');
+        if (hovIdx >= 0 && dayGroups?.[hovIdx]) dayGroups[hovIdx].classList.remove('hov');
+        hovIdx = -1;
+        const sel = filt.day && C.data.find(r => r[0] === filt.day);
+        if (dayRo) dayRo.innerHTML = sel ? dayReadoutHTML(sel[0], { inc: sel[1], exp: sel[2] }) : dayReadoutHTML('');
       }
       if (curLine) curLine.setAttribute('visibility', 'hidden');
       if (cdot) { cdot.style.left = '100%'; cdot.style.top = (C.Yv(C.pts.at(-1)[1]) / (C.h + 4) * 100) + '%'; }

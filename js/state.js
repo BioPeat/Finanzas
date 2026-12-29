@@ -1,11 +1,12 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 34, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 35, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ESC_MAP[c]);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clone = o => JSON.parse(JSON.stringify(o));
 const sum = a => a.reduce((s, x) => s + (+x || 0), 0);
@@ -16,15 +17,23 @@ function addDays(s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDat
 const monthKey = s => String(s || '').slice(0, 7);
 function monthAdd(m, n) { const [y, mm] = m.split('-').map(Number), d = new Date(y, mm - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-const monthLong = m => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
-const _nfCache = Object.create(null), DAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const MONTHS_LONG = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const monthLong = m => MONTHS_LONG[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+const _nfCache = Object.create(null), DAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], DAYS_LONG = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 function fmtDate(s, o) {
   const str = String(s || '');
   const y = +str.slice(0, 4), m = +str.slice(5, 7), d = +str.slice(8, 10);
   if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
     if (!o || (o.day === 'numeric' && o.month === 'short' && !o.weekday && !o.year)) return d + ' ' + MONTHS[m - 1];
-    if (o.weekday === 'short' && o.day === 'numeric' && o.month === 'short' && !o.year && y > 1900) {
-      return DAYS_SHORT[new Date(y, m - 1, d).getDay()] + ', ' + d + ' ' + MONTHS[m - 1];
+    if (y > 1900) {
+      if (o.day === 'numeric' && o.month === 'short' && o.year === 'numeric' && !o.weekday) return d + ' ' + MONTHS[m - 1] + ' ' + y;
+      if (o.month === 'short' && o.year === 'numeric' && !o.day && !o.weekday) return MONTHS[m - 1] + ' ' + y;
+      if (o.weekday === 'short' && o.day === 'numeric' && o.month === 'short' && !o.year) {
+        return DAYS_SHORT[new Date(y, m - 1, d).getDay()] + ', ' + d + ' ' + MONTHS[m - 1];
+      }
+      if (o.weekday === 'long' && o.day === 'numeric' && o.month === 'long') {
+        return DAYS_LONG[new Date(y, m - 1, d).getDay()] + ', ' + d + ' de ' + MONTHS_LONG[m - 1] + (o.year === 'numeric' ? ' de ' + y : '');
+      }
     }
   }
   return new Date(str.slice(0, 10) + 'T12:00:00').toLocaleDateString('es-ES', o || { day: 'numeric', month: 'short' });
@@ -311,14 +320,25 @@ function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);
 }
-// Foto previa a un cambio: un texto por elemento, así se ve qué ha cambiado sin volver a leer todo el estado
+// Foto previa a un cambio: guarda listas (como Map id->json), metadatos ligeros (MAPS+SHARED) y resto sin solapar
 function coreSnapshot() {
-  const { ohlcv, hist, market, ...core } = state, lists = {}, ids = {};
-  for (const k of LISTS) { ids[k] = core[k].map(x => x && x.id); lists[k] = core[k].map(x => JSON.stringify(x) || 'null'); delete core[k]; }
-  return { ids, lists, rest: JSON.stringify(core) };
+  const { ohlcv, hist, market, ...core } = state, lists = {}, prevMaps = {}, metaObj = { settings: {} };
+  for (const k of LISTS) {
+    const arr = core[k], len = arr.length, strArr = new Array(len), pm = new Map();
+    for (let i = 0; i < len; i++) {
+      const x = arr[i], s = JSON.stringify(x) || 'null';
+      strArr[i] = s;
+      if (x && x.id) pm.set(x.id, s);
+    }
+    lists[k] = strArr; prevMaps[k] = pm; delete core[k];
+  }
+  for (const k of MAPS) { metaObj[k] = core[k]; delete core[k]; }
+  for (const key of SHARED) metaObj.settings[key] = core.settings?.[key];
+  return { lists, prevMaps, meta: JSON.stringify(metaObj), rest: JSON.stringify(core) };
 }
 function restoreSnapshot(s, caches) {
-  const o = JSON.parse(s.rest);
+  const o = JSON.parse(s.rest), meta = JSON.parse(s.meta);
+  for (const k of MAPS) o[k] = meta[k];
   for (const k of LISTS) o[k] = JSON.parse('[' + s.lists[k].join(',') + ']');
   return migrate(Object.assign(o, caches));
 }
@@ -328,14 +348,26 @@ function touchSetting(key) { markStamp('settings', key); state.dirty = (state.di
 function stampChanges(before, snap) {
   const now = Date.now(), strip = x => JSON.stringify({ ...x, _m: 0 }), obj = p => typeof p === 'string' ? JSON.parse(p) : p;
   for (const k of LISTS) {
-    const prev = new Map(snap ? snap.lists[k].map((s, i) => [snap.ids[k][i], s]) : (before[k] || []).map(x => [x.id, x]));
-    const nowIds = new Set();
-    for (const x of state[k]) {
-      if (!x.id) continue; nowIds.add(x.id);
-      let p = prev.get(x.id); if (snap && p === JSON.stringify(x)) continue;
-      p = obj(p); if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
+    const prev = snap ? snap.prevMaps[k] : new Map((before[k] || []).map(x => [x.id, x]));
+    const arr = state[k], len = arr.length;
+    let matchedPrev = 0, nowIds = null;
+    for (let i = 0; i < len; i++) {
+      const x = arr[i];
+      if (!x.id) continue;
+      let p = prev.get(x.id);
+      if (p !== undefined) {
+        matchedPrev++;
+        if (snap && p === JSON.stringify(x)) continue;
+      }
+      if (nowIds) nowIds.add(x.id);
+      p = obj(p);
+      if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
     }
-    for (const [id, p] of prev) if (id && !nowIds.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
+    if (matchedPrev < prev.size) {
+      nowIds = new Set();
+      for (let i = 0; i < len; i++) if (arr[i].id) nowIds.add(arr[i].id);
+      for (const [id, p] of prev) if (id && !nowIds.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
+    }
   }
   for (const k of MAPS) {
     const a = before[k] || {}, b = state[k] || {};
@@ -347,7 +379,7 @@ function stampChanges(before, snap) {
 function change(fn, msg) {
   const before = coreSnapshot(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
   try { fn(); } catch (e) { state = restoreSnapshot(before, caches); toast(e.message); return false; }
-  stampChanges(JSON.parse(before.rest), before);
+  stampChanges(JSON.parse(before.meta), before);
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
   saveDeferred(true, false, 60); render();
   if (_saveDefTimer) { clearPendingSave(); queueSave(60); } // se cuenta desde aquí para que primero se vea el cambio; si el pintado falla, vale el aviso anterior
@@ -538,7 +570,7 @@ function readPair() {
   } catch (e) { setTimeout(() => toast('El enlace de vinculación no es válido.'), 50); return false; }
 }
 
-const accById = id => state.accounts.find(a => a.id === id);
+const accById = id => (typeof txMemo === 'function' ? txMemo('accMap', () => new Map(state.accounts.map(a => [a.id, a]))).get(id) : state.accounts.find(a => a.id === id));
 const accName = id => accById(id)?.name || 'Cuenta';
 function instKey(a) {
   const s = String(a?.inst || a?.name || a?.api || '').toLowerCase();
@@ -549,9 +581,9 @@ function instKey(a) {
   if (/binance/.test(s)) return 'binance';
   return '';
 }
+const ASSET_COLORS = { BTC: '#f7931a', ETH: '#627eea', SOL: '#14b8a6', USDT: '#26a17b', USDC: '#2775ca', BNB: '#d8a51b', EUR: '#3b82f6', XRP: '#4b5563', ADA: '#0033ad', DOGE: '#c2a633', KCS: '#23af91', DOT: '#e6007a', AVAX: '#e84142', LINK: '#2a5ada' };
 function assetColor(sym) {
-  const K = { BTC: '#f7931a', ETH: '#627eea', SOL: '#14b8a6', USDT: '#26a17b', USDC: '#2775ca', BNB: '#d8a51b', EUR: '#3b82f6', XRP: '#4b5563', ADA: '#0033ad', DOGE: '#c2a633', KCS: '#23af91', DOT: '#e6007a', AVAX: '#e84142', LINK: '#2a5ada' };
-  if (K[sym]) return K[sym];
+  if (ASSET_COLORS[sym]) return ASSET_COLORS[sym];
   let h = 0; for (const c of String(sym || '')) h = (h * 31 + c.charCodeAt(0)) % 997;
   return PAL[h % PAL.length];
 }

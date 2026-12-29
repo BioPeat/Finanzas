@@ -16,11 +16,12 @@ const CAT_ICON = { nomina: 'briefcase', ingresos: 'arrowdown', bizum_in: 'arrowd
 function catAvatar(c, size = '') {
   return '<span class="av' + (size ? ' av-' + size : '') + '" style="--av:var(' + c.color + ')" aria-hidden="true">' + ico(CAT_ICON[c.id] || 'tag') + '</span>';
 }
+const ACC_HUES = [[/santander/, '#ec0000'], [/revolut/, '#0666eb'], [/kucoin/, '#23af91'], [/kraken/, '#7132f5'], [/binance/, '#d9a406'], [/okx/, '#6b7280'], [/bybit/, '#f7a600'], [/bbva/, '#1464a5'], [/caixa/, '#0081b8'], [/\bing\b/, '#ff6200'], [/n26/, '#36a18b'], [/sabadell/, '#0099cc'], [/trade republic/, '#6b7280'], [/myinvestor/, '#00a19a']];
+const ACC_KIND_HUE = { bank: '#3b82f6', exchange: '#10b981', broker: '#8b5cf6', wallet: '#f59e0b', cash: '#14b8a6' };
 function accHue(a) {
   const s = String((a && (a.inst || a.name || a.api)) || '').toLowerCase();
-  const M = [[/santander/, '#ec0000'], [/revolut/, '#0666eb'], [/kucoin/, '#23af91'], [/kraken/, '#7132f5'], [/binance/, '#d9a406'], [/okx/, '#6b7280'], [/bybit/, '#f7a600'], [/bbva/, '#1464a5'], [/caixa/, '#0081b8'], [/\bing\b/, '#ff6200'], [/n26/, '#36a18b'], [/sabadell/, '#0099cc'], [/trade republic/, '#6b7280'], [/myinvestor/, '#00a19a']];
-  for (const [re, c] of M) if (re.test(s)) return c;
-  return { bank: '#3b82f6', exchange: '#10b981', broker: '#8b5cf6', wallet: '#f59e0b', cash: '#14b8a6' }[a?.kind] || '#6b7280';
+  for (let i = 0; i < ACC_HUES.length; i++) if (ACC_HUES[i][0].test(s)) return ACC_HUES[i][1];
+  return ACC_KIND_HUE[a?.kind] || '#6b7280';
 }
 function accAvatar(a, size = '') {
   const w = String(a?.name || '?').replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -127,7 +128,7 @@ function homeAssets(rows) {
 function txItem(t) {
   const rawC = catById(t.cat), c = isInternal(t) && t.cat === 'otros' ? catById('interno') : (t.amount > 0 && rawC.kind === 'expense' ? catById('ingresos') : rawC);
   const incoming = t.amount > 0, mer = merchantOf(t.desc);
-  const multiBank = state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1;
+  const multiBank = txMemo('multiBank', () => state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1);
   return '<button class="item" type="button" data-tx="' + t.id + '">'
     + catAvatar(c)
     + '<span class="item-main"><b>' + esc(fmtMerchant(mer)) + '</b><small>' + esc(c.name) + (multiBank ? ' · ' + esc(accName(t.acc)) : '') + '</small></span>'
@@ -158,7 +159,7 @@ function holdingRow(x) {
 function accMeta(a, rows) {
   const v = accValue(a, rows), n = a.kind === 'bank' || a.kind === 'cash' ? 0 : rows.filter(r => r.acc === a.id && !r.bank).length;
   const iban4 = a.iban ? a.iban.slice(-4) : '', hasIbanInName = iban4 && String(a.name || '').includes(iban4);
-  const lastTx = (a.kind === 'bank' || a.kind === 'cash') ? state.tx.filter(t => t.acc === a.id).map(t => t.date).sort().at(-1) : '';
+  const lastTx = (a.kind === 'bank' || a.kind === 'cash') ? (accTxAsc(a.id).at(-1)?.date || '') : '';
   const ik = instKey(a), auto = !!(state.apiBal[a.id] || a.ebUid);
   const syncTs = a.ebBalTs || state.apiBal[a.id]?.ts || 0;
   const ebExp = a.ebUid && a.ebValidUntil && a.ebValidUntil <= addDays(today(), 7);
@@ -499,7 +500,7 @@ function marketChartDeck(sym) {
 }
 
 function computeDerivScenario(ctx, shockPct = marketShock, includePlan = derivIncludePlan) {
-  const { ders } = ctx;
+  const ders = ctx?.ders || derivRows();
   const usdFx = fx('USD') || 1.08;
   const marginCoveredKeys = new Set(ders.filter(d => d.isSpotMargin).map(d => d.acc + '|' + d.markSym));
   const rawSpotRows = positionRows().filter(r => !r.bank && !FIAT.includes(r.asset) && assetCls(r.asset) !== 'stable' && !marginCoveredKeys.has(r.acc + '|' + r.asset));
@@ -705,23 +706,29 @@ function buildMovsContext() {
   const months = txMemo('txMonths', () => [...txIndex().month.keys()].sort().reverse());
   if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
   const rows = filtered();
-  let inc = 0, exp = 0, intMoved = 0;
-  const byCat = {};
-  for (const t of filt.m ? txIndex().month.get(filt.m) || [] : state.tx) {
-    if (isInternal(t)) {
-      if (t.amount < 0) {
-        intMoved -= t.amount;
-        if (filt.type === 'int') { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; }
+  const agg = txMemo('movAgg:' + (filt.m || '') + ':' + (filt.type || ''), () => {
+    let inc = 0, exp = 0, intMoved = 0;
+    const byCat = {};
+    const src = filt.m ? (txIndex().month.get(filt.m) || []) : state.tx;
+    for (let i = 0, len = src.length; i < len; i++) {
+      const t = src[i];
+      if (isInternal(t)) {
+        if (t.amount < 0) {
+          intMoved -= t.amount;
+          if (filt.type === 'int') { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; }
+        }
+        continue;
       }
-      continue;
+      if (t.amount > 0 && catById(t.cat).kind === 'income') inc += t.amount;
+      else if (t.amount < 0) { exp -= t.amount; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - t.amount; }
     }
-    if (t.amount > 0 && catById(t.cat).kind === 'income') inc += t.amount;
-    else if (t.amount < 0) { exp -= t.amount; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - t.amount; }
-  }
+    const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    return { inc, exp, intMoved, cats, maxCat: cats[0]?.[1] || 1 };
+  });
+  const { inc, exp, intMoved, cats, maxCat } = agg;
   const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
   const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
   const catTot = filt.type === 'int' ? intMoved : exp;
-  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), maxCat = cats[0]?.[1] || 1;
   const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
   const otrosCount = txMemo('otrosCount', () => state.tx.filter(t => t.cat === 'otros').length);
   const canReapply = otrosCount > 0 && txMemo('canReapply', () => state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros'));
@@ -795,7 +802,7 @@ function vMovsDesktop() {
 function vAccountDetail(accId) {
   const a = accById(accId); if (!a) { activeAccId = ''; return vCuentasDesktop(); }
   const nw = netWorth(), valAcc = accValue(a, nw.rows), rows = nw.rows.filter(r => r.acc === a.id).sort((x, y) => y.eur - x.eur);
-  const txs = state.tx.filter(t => t.acc === a.id).sort((x, y) => y.date.localeCompare(x.date) || ((x.ord ?? 0) - (y.ord ?? 0)));
+  const txs = txMemo('txad:' + a.id, () => (txIndex().acc.get(a.id) || []).slice().sort(byDateDesc));
   const ops = state.ledger.filter(l => l.acc === a.id).sort((x, y) => y.t.localeCompare(x.t));
   const ders = derivRows().filter(d => d.acc === a.id);
   const isCash = a.kind === 'bank' || a.kind === 'cash';

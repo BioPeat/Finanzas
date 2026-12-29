@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-v12-34', SHARE_CACHE = 'compartido-finanzas';
+const CACHE = 'finanzas-v12-35', SHARE_CACHE = 'compartido-finanzas';
 // index.html pide sus archivos con ?v=revisión: así nunca se mezclan piezas de dos versiones (lo mantiene tools/sincronizar_version.py)
 const V = '?v=' + CACHE.split('-').pop();
 const CORE = [
@@ -56,7 +56,8 @@ self.addEventListener('fetch', e => {
     const cached = await c.match(e.request);
     if (cached && url.search === V) return cached; // archivo de esta versión: no cambia
     const net = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r && r.ok) c.put(e.request, r.clone()); return r; }).catch(() => null);
-    return cached || (await net) || new Response('', { status: 504 });
+    if (cached) { e.waitUntil(net); return cached; }
+    return (await net) || new Response('', { status: 504 });
   }));
 });
 

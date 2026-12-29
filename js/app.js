@@ -76,14 +76,14 @@ function sideAccountsHTML() {
   if (!state.accounts.length) return '';
   const nw = netWorth();
   const isB = a => a.kind === 'bank' || a.kind === 'cash';
-  const accs = state.accounts.slice().sort((a, b) => (isB(b) - isB(a)) || (accValue(b, nw.rows) - accValue(a, nw.rows))).slice(0, 8);
+  const accs = state.accounts.map(a => [a, accValue(a, nw.rows)]).sort((x, y) => (isB(y[0]) - isB(x[0])) || (y[1] - x[1])).slice(0, 8);
   return '<div class="nav-group-label side-acc-head"><span>Cuentas</span><button type="button" class="side-add-btn" data-act="connect-hub" title="Conectar cuenta" aria-label="Conectar cuenta">+</button></div>'
-    + accs.map(a => {
+    + accs.map(([a, v]) => {
       const ik = instKey(a), cur = view === 'cuentas' && activeAccId === a.id;
       return '<button type="button" class="side-acc" data-acc="' + a.id + '"' + (cur ? ' aria-current="true"' : '') + '>'
         + '<i class="cat-dot sm k-' + a.kind + (ik ? ' inst-' + ik : '') + '"></i>'
         + '<span class="side-acc-name">' + esc(a.name) + '</span>'
-        + '<span class="side-acc-val" data-live-acc="' + a.id + '">' + money(accValue(a, nw.rows), { d: 0 }) + '</span>'
+        + '<span class="side-acc-val" data-live-acc="' + a.id + '">' + money(v, { d: 0 }) + '</span>'
         + '</button>';
     }).join('');
 }
@@ -793,7 +793,7 @@ async function act(a, el) {
     case 'mov-more': {
       movLimit += 80;
       const box = $('mov-list');
-      if (box) box.innerHTML = renderMovsListHTML(filtered(), !narrow());
+      if (box) { beginCalcBatch(); try { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); } finally { endCalcBatch(); } }
       break;
     }
     case 'quick': quickAdd(); break;
@@ -1123,10 +1123,10 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.derivShock) {
     marketShock = +t.value;
     const lbl = $('pv-derivShock');
-    if (lbl) { lbl.textContent = (marketShock > 0 ? '+' : '') + marketShock + ' %'; lbl.className = cls(marketShock); }
+    if (lbl) { lbl.textContent = (marketShock > 0 ? '+' : '') + marketShock + ' %'; lbl.className = 'scn-pill ' + cls(marketShock); }
     document.querySelectorAll('[data-scenario]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.scenario === marketShock)));
     const out = $('deriv-scen-out');
-    if (out) out.outerHTML = renderDerivScenarioOutHTML(buildPortfolioContext());
+    if (out) { beginCalcBatch(); try { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); } finally { endCalcBatch(); } }
     return;
   }
   if (t.id === 'f-q') {
@@ -1135,7 +1135,7 @@ document.addEventListener('input', e => {
     t._tm = setTimeout(() => {
       movLimit = narrow() ? 60 : 120;
       const box = $('mov-list');
-      if (box) box.innerHTML = renderMovsListHTML(filtered(), !narrow());
+      if (box) { beginCalcBatch(); try { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); } finally { endCalcBatch(); } }
       else { const pos = t.selectionStart; render(); const n = $('f-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
     }, 100);
   }
@@ -1144,7 +1144,7 @@ document.addEventListener('input', e => {
     if (v > 0) {
       stratSimExitUsd = v;
       const out = $('strat-sim-out');
-      if (out) { const s = computeStrategyState(); out.innerHTML = stratSimOutputHTML(simulateAutoRepay(s, v), s); }
+      if (out) { beginCalcBatch(); try { const s = computeStrategyState(); out.innerHTML = stratSimOutputHTML(simulateAutoRepay(s, v), s); } finally { endCalcBatch(); } }
     }
   }
 });
@@ -1160,7 +1160,7 @@ document.addEventListener('change', e => {
   if (t.dataset && t.dataset.derivIncludePlan) {
     derivIncludePlan = !!t.checked;
     const out = $('deriv-scen-out');
-    if (out) out.outerHTML = renderDerivScenarioOutHTML(buildPortfolioContext());
+    if (out) { beginCalcBatch(); try { out.outerHTML = renderDerivScenarioOutHTML({ ders: derivRows() }); } finally { endCalcBatch(); } }
     return;
   }
   if (t.id === 'tax-year') { state.settings.taxYear = t.value; m721 = null; save(false); render(); return; }

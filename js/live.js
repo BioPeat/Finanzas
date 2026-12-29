@@ -59,37 +59,48 @@ function flushLiveDOM() {
     const syms = new Set();
     for (const [sym, t] of ticks) {
       syms.add(sym);
-      const { eur, chg, prevEur } = t;
-      const dir = prevEur && Math.abs(eur - prevEur) / prevEur > 0.0001 ? (eur > prevEur ? 'tick-up' : 'tick-down') : '';
-      const priceEls = document.querySelectorAll('[data-live-price="' + sym + '"]');
-      for (const el of priceEls) {
-        el.innerHTML = money(eur, { d: eur < 1 ? 4 : 2 });
-        if (dir) {
-          el.classList.remove('tick-up', 'tick-down');
-          requestAnimationFrame(() => el.classList.add(dir));
-        }
+      const { eur, chg } = t;
+      const priceHtml = money(eur, { d: eur < 1 ? 4 : 2 });
+      for (const el of document.querySelectorAll('[data-live-price="' + sym + '"]')) {
+        if (el.innerHTML !== priceHtml) el.innerHTML = priceHtml;
       }
       if (chg != null) {
+        const chgTxt = pct(chg), chgCls = 'num ' + cls(chg);
         for (const el of document.querySelectorAll('[data-live-chg="' + sym + '"]')) {
-          el.textContent = pct(chg); el.className = 'num ' + cls(chg);
+          if (el.textContent !== chgTxt) el.textContent = chgTxt;
+          if (el.className !== chgCls) el.className = chgCls;
         }
       }
     }
     const nwEls = document.querySelectorAll('[data-live-nw]');
-    if (nwEls.length) {
-      const nwHtml = moneyBig(netWorth().total);
-      for (const el of nwEls) el.innerHTML = nwHtml;
-    }
-    // Saldos por cuenta y por activo: mismos importes en la barra lateral, las tarjetas y la cartera
-    const put = (sel, fn) => { for (const el of document.querySelectorAll(sel)) { const h = fn(el.dataset); if (h !== el.innerHTML) el.innerHTML = h; } };
-    put('[data-live-acc]', d => money(accValue({ id: d.liveAcc }, netWorth().rows), { d: 0 }));
-    put('[data-live-hold]', d => money(sum(netWorth().rows.filter(r => !r.bank && r.asset === d.liveHold).map(r => r.eur)), { d: 0 }));
-    if (document.querySelector('[data-live-dpnl]')) {
-      for (const d of derivRows()) {
-        if (syms.has(d.markSym)) {
-          const pEl = document.querySelector('[data-live-dpnl="' + d.id + '"]');
-          if (pEl) { pEl.innerHTML = money(d.pnlEUR, { sign: true }); pEl.className = 'num ' + cls(d.pnlEUR); }
+    const accEls = document.querySelectorAll('[data-live-acc]');
+    const holdEls = document.querySelectorAll('[data-live-hold]');
+    if (nwEls.length || accEls.length || holdEls.length) {
+      const nw = netWorth();
+      if (nwEls.length) {
+        const nwHtml = moneyBig(nw.total);
+        for (const el of nwEls) if (el.innerHTML !== nwHtml) el.innerHTML = nwHtml;
+      }
+      // Saldos por cuenta y por activo: un solo recorrido de nw.rows para barra lateral, tarjetas y cartera
+      if (accEls.length || holdEls.length) {
+        const accMap = new Map(), holdMap = new Map();
+        for (let i = 0, rows = nw.rows, len = rows.length; i < len; i++) {
+          const r = rows[i];
+          accMap.set(r.acc, (accMap.get(r.acc) || 0) + r.eur);
+          if (!r.bank) holdMap.set(r.asset, (holdMap.get(r.asset) || 0) + r.eur);
         }
+        for (const el of accEls) { const h = money(accMap.get(el.dataset.liveAcc) || 0, { d: 0 }); if (h !== el.innerHTML) el.innerHTML = h; }
+        for (const el of holdEls) { const h = money(holdMap.get(el.dataset.liveHold) || 0, { d: 0 }); if (h !== el.innerHTML) el.innerHTML = h; }
+      }
+    }
+    const dpnlEls = document.querySelectorAll('[data-live-dpnl]');
+    if (dpnlEls.length) {
+      const dpnlMap = new Map();
+      for (const el of dpnlEls) dpnlMap.set(el.dataset.liveDpnl, el);
+      for (const d of derivRows()) {
+        if (!syms.has(d.markSym)) continue;
+        const pEl = dpnlMap.get(d.id);
+        if (pEl) { pEl.innerHTML = money(d.pnlEUR, { sign: true }); pEl.className = 'num ' + cls(d.pnlEUR); }
       }
     }
   } finally {

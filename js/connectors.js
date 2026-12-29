@@ -484,85 +484,14 @@ async function syncConnectedBanks(manual = false, opts = {}) {
 }
 
 const VAULT_GROUPS = {
-  eb: {
-    label: 'Open Banking PSD2',
-    tab: 'bancos',
-    fields: [
-      ['vc-eb-id', 'ENABLE_BANKING_APP_ID'],
-      ['vc-eb-key', 'ENABLE_BANKING_PRIVATE_KEY']
-    ],
-    required: ['ENABLE_BANKING_APP_ID', 'ENABLE_BANKING_PRIVATE_KEY']
-  },
-  kucoin: {
-    label: 'KuCoin',
-    tab: 'kucoin',
-    fields: [
-      ['vc-kc-key', 'KUCOIN_KEY'],
-      ['vc-kc-sec', 'KUCOIN_SECRET'],
-      ['vc-kc-pass', 'KUCOIN_PASSPHRASE'],
-      ['vc-kcf-key', 'KUCOIN_FUTURES_KEY'],
-      ['vc-kcf-sec', 'KUCOIN_FUTURES_SECRET'],
-      ['vc-kcf-pass', 'KUCOIN_FUTURES_PASSPHRASE']
-    ],
-    required: ['KUCOIN_KEY', 'KUCOIN_SECRET', 'KUCOIN_PASSPHRASE']
-  },
-  kraken: {
-    label: 'Kraken',
-    tab: 'kraken',
-    fields: [
-      ['vc-kr-key', 'KRAKEN_KEY'],
-      ['vc-kr-sec', 'KRAKEN_SECRET'],
-      ['vc-krf-key', 'KRAKEN_FUTURES_KEY'],
-      ['vc-krf-sec', 'KRAKEN_FUTURES_SECRET']
-    ],
-    required: []
-  },
-  okx: {
-    label: 'OKX · BTC_CORE',
-    tab: 'okx',
-    fields: [
-      ['vc-okx-key', 'OKX_KEY'],
-      ['vc-okx-sec', 'OKX_SECRET'],
-      ['vc-okx-pass', 'OKX_PASSPHRASE']
-    ],
-    required: ['OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE']
-  },
-  okx_eth: {
-    label: 'OKX · ETH_ALPHA',
-    tab: 'okx',
-    fields: [
-      ['vc-okx-eth-key', 'OKX_ETH_KEY'],
-      ['vc-okx-eth-sec', 'OKX_ETH_SECRET'],
-      ['vc-okx-eth-pass', 'OKX_ETH_PASSPHRASE']
-    ],
-    required: ['OKX_ETH_KEY', 'OKX_ETH_SECRET', 'OKX_ETH_PASSPHRASE']
-  },
-  binance: {
-    label: 'Binance',
-    tab: 'binance-bybit',
-    fields: [
-      ['vc-bn-key', 'BINANCE_KEY'],
-      ['vc-bn-sec', 'BINANCE_SECRET']
-    ],
-    required: ['BINANCE_KEY', 'BINANCE_SECRET']
-  },
-  bybit: {
-    label: 'Bybit',
-    tab: 'binance-bybit',
-    fields: [
-      ['vc-bb-key', 'BYBIT_KEY'],
-      ['vc-bb-sec', 'BYBIT_SECRET']
-    ],
-    required: ['BYBIT_KEY', 'BYBIT_SECRET']
-  },
-  gemini: {
-    label: 'Gemini IA',
-    tab: 'gemini',
-    fields: [
-      ['vc-gemini-key', 'GEMINI_API_KEY']
-    ],
-    required: ['GEMINI_API_KEY']
-  }
+  eb: { label: 'Open Banking PSD2', tab: 'bancos', fields: [['vc-eb-id', 'ENABLE_BANKING_APP_ID'], ['vc-eb-key', 'ENABLE_BANKING_PRIVATE_KEY']], required: ['ENABLE_BANKING_APP_ID', 'ENABLE_BANKING_PRIVATE_KEY'] },
+  kucoin: { label: 'KuCoin', tab: 'kucoin', fields: [['vc-kc-key', 'KUCOIN_KEY'], ['vc-kc-sec', 'KUCOIN_SECRET'], ['vc-kc-pass', 'KUCOIN_PASSPHRASE'], ['vc-kcf-key', 'KUCOIN_FUTURES_KEY'], ['vc-kcf-sec', 'KUCOIN_FUTURES_SECRET'], ['vc-kcf-pass', 'KUCOIN_FUTURES_PASSPHRASE']], required: ['KUCOIN_KEY', 'KUCOIN_SECRET', 'KUCOIN_PASSPHRASE'] },
+  kraken: { label: 'Kraken', tab: 'kraken', fields: [['vc-kr-key', 'KRAKEN_KEY'], ['vc-kr-sec', 'KRAKEN_SECRET'], ['vc-krf-key', 'KRAKEN_FUTURES_KEY'], ['vc-krf-sec', 'KRAKEN_FUTURES_SECRET']], required: [] },
+  okx: { label: 'OKX · BTC_CORE', tab: 'okx', fields: [['vc-okx-key', 'OKX_KEY'], ['vc-okx-sec', 'OKX_SECRET'], ['vc-okx-pass', 'OKX_PASSPHRASE']], required: ['OKX_KEY', 'OKX_SECRET', 'OKX_PASSPHRASE'] },
+  okx_eth: { label: 'OKX · ETH_ALPHA', tab: 'okx', fields: [['vc-okx-eth-key', 'OKX_ETH_KEY'], ['vc-okx-eth-sec', 'OKX_ETH_SECRET'], ['vc-okx-eth-pass', 'OKX_ETH_PASSPHRASE']], required: ['OKX_ETH_KEY', 'OKX_ETH_SECRET', 'OKX_ETH_PASSPHRASE'] },
+  binance: { label: 'Binance', tab: 'binance-bybit', fields: [['vc-bn-key', 'BINANCE_KEY'], ['vc-bn-sec', 'BINANCE_SECRET']], required: ['BINANCE_KEY', 'BINANCE_SECRET'] },
+  bybit: { label: 'Bybit', tab: 'binance-bybit', fields: [['vc-bb-key', 'BYBIT_KEY'], ['vc-bb-sec', 'BYBIT_SECRET']], required: ['BYBIT_KEY', 'BYBIT_SECRET'] },
+  gemini: { label: 'Gemini IA', tab: 'gemini', fields: [['vc-gemini-key', 'GEMINI_API_KEY']], required: ['GEMINI_API_KEY'] }
 };
 
 async function saveVaultCredentials(group, opts = {}) {
@@ -637,6 +566,7 @@ function openConnectHub(initialTab = 'bancos') {
   const ebAccCount = state.accounts.filter(a => a.ebUid).length;
   const wallets = state.accounts.filter(a => a.kind === 'wallet' && a.address);
   const secAttrs = 'value="" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"';
+  const chField = (id, label, ph) => '<label class="f ch-field"><span class="ch-label">' + label + '</span><input type="password" class="ch-input" id="' + id + '" ' + secAttrs + ' placeholder="' + ph + '"></label>';
   const badge = (on, prefix = '') => '<span class="tag ch-status-pill' + (on ? ' ok' : '') + '">' + (prefix ? prefix + ': ' : '') + (on ? 'Conectado ✓' : 'Pendiente') + '</span>';
   const dot = on => '<span class="ch-dot' + (on ? ' on' : '') + '" style="background:' + (on ? 'var(--up)' : 'var(--line2)') + '"></span>';
   const isVault = (p, on) => ('credentialSources' in (state.workerInfo || {})) ? src[p] === 'vault' : !!on;
@@ -666,23 +596,20 @@ function openConnectHub(initialTab = 'bancos') {
     }).join('')
     + '</div>';
 
+  const pane = (id, body) => '<div data-hub-pane="' + id + '"' + (curTab === id ? '' : ' style="display:none"') + '>' + body + '</div>';
+  const chHead = (title, sub, right, extra = '') => '<div class="ch-head"' + extra + '><div><b>' + title + '</b><div class="ch-note">' + sub + '</div></div><div class="row">' + right + '</div></div>';
   const ebCanClear = isVault('eb', ebOn);
   const ebCredsForm = '<div class="ch-head"><b>Credenciales PSD2 de Enable Banking (bóveda privada del Worker)</b> <a href="https://enablebanking.com" target="_blank" rel="noopener">enablebanking.com ↗</a></div>'
     + '<p class="ch-note">1) Regístrate en <b>enablebanking.com</b> · 2) Crea una aplicación PSD2 personal y descarga tu App ID y clave RSA (<code>.pem</code>) · 3) Guárdalos aquí:</p>'
     + '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">ENABLE_BANKING_APP_ID</span><input type="password" class="ch-input" id="vc-eb-id" ' + secAttrs + ' placeholder="UUID de tu aplicación Enable Banking…"></label>'
+    + chField('vc-eb-id', 'ENABLE_BANKING_APP_ID', 'UUID de tu aplicación Enable Banking…')
     + '<label class="f ch-field" style="grid-column:1/-1"><span class="ch-label">ENABLE_BANKING_PRIVATE_KEY (PEM PKCS#8)</span><textarea class="ch-textarea" id="vc-eb-key" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----"></textarea></label>'
     + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('check') + 'Guardar y elegir banco', 'data-vault-save="eb"', 'primary small')
-    + (ebCanClear ? btn('Desconectar PSD2', 'data-vault-clear="eb"', 'small') : '')
-    + envTag('eb')
-    + '</div>';
+    + '<div class="row ch-actions">' + btn(ico('check') + 'Guardar y elegir banco', 'data-vault-save="eb"', 'primary small') + (ebCanClear ? btn('Desconectar PSD2', 'data-vault-clear="eb"', 'small') : '') + envTag('eb') + '</div>';
 
   const ebAccsList = state.accounts.filter(a => a.ebUid);
   const hasSanEb = ebAccsList.some(a => instKey(a) === 'santander');
-  const paneBancos = '<div data-hub-pane="bancos"' + (curTab === 'bancos' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>Open Banking PSD2 · Cualquier banco europeo</b><div class="ch-note">Enable Banking (0 € uso personal) · Acceso oficial de solo lectura</div></div><div class="row">' + envTag('eb') + badge(ebOn) + '</div></div>'
+  const paneBancos = pane('bancos', chHead('Open Banking PSD2 · Cualquier banco europeo', 'Enable Banking (0 € uso personal) · Acceso oficial de solo lectura', envTag('eb') + badge(ebOn))
     + '<p class="ch-note">Conecta automáticamente <b>Banco Santander, Revolut, BBVA, CaixaBank, ING, Sabadell, N26 y +2.500 bancos europeos</b>, o importa tus extractos por archivo o captura.</p>'
     + (ebOn
       ? '<div class="callout ' + (ebAccsList.some(a => a.ebLastError) ? 'warn' : 'ok') + '"><b>Enable Banking activo en tu Worker.</b>'
@@ -694,83 +621,35 @@ function openConnectHub(initialTab = 'bancos') {
         + (ebAccCount ? btn(ico('sync') + 'Sincronizar bancos ahora', 'data-hub-act="sync-banks"', 'small') : '')
         + '</div></div>'
       : '')
-    + '<div class="row ch-actions">'
-    + (!ebOn ? btn(ico('bank') + 'Elegir banco y autorizar', 'data-act="bank-connect"', 'primary small') : '')
-    + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small')
-    + btn(ico('brain') + 'Pegar o captura con IA', 'data-act="ai-import"', 'small')
-    + '</div>'
-    + wrapCreds(ebOn, 'Cambiar credenciales PSD2 (Enable Banking)', ebCredsForm)
-    + '</div>';
+    + '<div class="row ch-actions">' + (!ebOn ? btn(ico('bank') + 'Elegir banco y autorizar', 'data-act="bank-connect"', 'primary small') : '') + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small') + btn(ico('brain') + 'Pegar o captura con IA', 'data-act="ai-import"', 'small') + '</div>'
+    + wrapCreds(ebOn, 'Cambiar credenciales PSD2 (Enable Banking)', ebCredsForm));
 
   const kcCanClear = isVault('kucoin', ex.kucoin);
-  const kcForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">API Key (Spot / General)</span><input type="password" class="ch-input" id="vc-kc-key" ' + secAttrs + ' placeholder="KUCOIN_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">API Secret</span><input type="password" class="ch-input" id="vc-kc-sec" ' + secAttrs + ' placeholder="KUCOIN_SECRET…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">API Passphrase</span><input type="password" class="ch-input" id="vc-kc-pass" ' + secAttrs + ' placeholder="Contraseña de la API (Passphrase)…"></label>'
-    + '</div>'
-    + '<details class="ch-details"><summary>Claves dedicadas de KuCoin Futures (opcional si difieren de Spot)</summary>'
-    + '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">Futures API Key</span><input type="password" class="ch-input" id="vc-kcf-key" ' + secAttrs + ' placeholder="KUCOIN_FUTURES_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Futures API Secret</span><input type="password" class="ch-input" id="vc-kcf-sec" ' + secAttrs + ' placeholder="KUCOIN_FUTURES_SECRET…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Futures Passphrase</span><input type="password" class="ch-input" id="vc-kcf-pass" ' + secAttrs + ' placeholder="KUCOIN_FUTURES_PASSPHRASE…"></label>'
-    + '</div></details>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kucoin"', 'primary')
-    + btn('Importar historial API', 'data-act="sync-hist" data-id="kucoin"', 'small')
-    + (kcCanClear ? btn('Desconectar', 'data-vault-clear="kucoin"', 'small') : '')
-    + '</div>';
+  const kcForm = '<div class="form">' + chField('vc-kc-key', 'API Key (Spot / General)', 'KUCOIN_KEY…') + chField('vc-kc-sec', 'API Secret', 'KUCOIN_SECRET…') + chField('vc-kc-pass', 'API Passphrase', 'Contraseña de la API (Passphrase)…') + '</div>'
+    + '<details class="ch-details"><summary>Claves dedicadas de KuCoin Futures (opcional si difieren de Spot)</summary><div class="form">' + chField('vc-kcf-key', 'Futures API Key', 'KUCOIN_FUTURES_KEY…') + chField('vc-kcf-sec', 'Futures API Secret', 'KUCOIN_FUTURES_SECRET…') + chField('vc-kcf-pass', 'Futures Passphrase', 'KUCOIN_FUTURES_PASSPHRASE…') + '</div></details>'
+    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kucoin"', 'primary') + btn('Importar historial API', 'data-act="sync-hist" data-id="kucoin"', 'small') + (kcCanClear ? btn('Desconectar', 'data-vault-clear="kucoin"', 'small') : '') + '</div>';
 
-  const paneKucoin = '<div data-hub-pane="kucoin"' + (curTab === 'kucoin' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>KuCoin · Spot, Earn y Futuros Perpetuos</b><div class="ch-note">API v2 oficial · Saldos, earn, margen, futuros e historial</div></div><div class="row">' + envTag('kucoin') + badge(ex.kucoin) + '</div></div>'
+  const paneKucoin = pane('kucoin', chHead('KuCoin · Spot, Earn y Futuros Perpetuos', 'API v2 oficial · Saldos, earn, margen, futuros e historial', envTag('kucoin') + badge(ex.kucoin))
     + '<div class="callout"><b>Solo lectura:</b> En KuCoin → <i>API Management</i>, activa únicamente <b>General (Read-Only)</b>. <b>Nunca</b> marques <i>Spot/Futures Trading</i> ni <i>Withdraw</i>.</div>'
     + (ex.kucoin ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + btn('Importar historial API', 'data-act="sync-hist" data-id="kucoin"', 'small') + (kcCanClear ? btn('Desconectar', 'data-vault-clear="kucoin"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.kucoin, 'Cambiar credenciales de KuCoin', kcForm)
-    + '</div>';
+    + wrapCreds(!!ex.kucoin, 'Cambiar credenciales de KuCoin', kcForm));
 
   const krOn = !!(ex.kraken || ex.kraken_futures);
   const krCanClear = ('credentialSources' in (state.workerInfo || {})) ? (src.kraken === 'vault' || src.kraken_futures === 'vault') : krOn;
   const krEnvHtml = (src.kraken === 'env' || src.kraken_futures === 'env') ? '<span class="tag">Configurado en Cloudflare (secretos del Worker)</span>' : '';
-  const krForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">Kraken Spot API Key</span><input type="password" class="ch-input" id="vc-kr-key" ' + secAttrs + ' placeholder="KRAKEN_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Kraken Spot Private Key (Secret)</span><input type="password" class="ch-input" id="vc-kr-sec" ' + secAttrs + ' placeholder="KRAKEN_SECRET…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Kraken Futures API Key (opcional)</span><input type="password" class="ch-input" id="vc-krf-key" ' + secAttrs + ' placeholder="KRAKEN_FUTURES_KEY (futures.kraken.com)…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Kraken Futures Secret (opcional)</span><input type="password" class="ch-input" id="vc-krf-sec" ' + secAttrs + ' placeholder="KRAKEN_FUTURES_SECRET…"></label>'
-    + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kraken"', 'primary')
-    + btn('Importar historial API', 'data-act="sync-hist" data-id="kraken"', 'small')
-    + (krCanClear ? btn('Desconectar', 'data-vault-clear="kraken"', 'small') : '')
-    + '</div>';
+  const krForm = '<div class="form">' + chField('vc-kr-key', 'Kraken Spot API Key', 'KRAKEN_KEY…') + chField('vc-kr-sec', 'Kraken Spot Private Key (Secret)', 'KRAKEN_SECRET…') + chField('vc-krf-key', 'Kraken Futures API Key (opcional)', 'KRAKEN_FUTURES_KEY (futures.kraken.com)…') + chField('vc-krf-sec', 'Kraken Futures Secret (opcional)', 'KRAKEN_FUTURES_SECRET…') + '</div>'
+    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="kraken"', 'primary') + btn('Importar historial API', 'data-act="sync-hist" data-id="kraken"', 'small') + (krCanClear ? btn('Desconectar', 'data-vault-clear="kraken"', 'small') : '') + '</div>';
 
-  const paneKraken = '<div data-hub-pane="kraken"' + (curTab === 'kraken' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>Kraken · Spot, Margen y Kraken Futures</b><div class="ch-note">API oficial Kraken Pro &amp; Kraken Futures</div></div><div class="row">' + krEnvHtml + badge(ex.kraken, 'Spot') + badge(ex.kraken_futures, 'Futures') + '</div></div>'
+  const paneKraken = pane('kraken', chHead('Kraken · Spot, Margen y Kraken Futures', 'API oficial Kraken Pro &amp; Kraken Futures', krEnvHtml + badge(ex.kraken, 'Spot') + badge(ex.kraken_futures, 'Futures'))
     + '<div class="callout"><b>Solo lectura:</b> En Kraken Pro → <i>Settings → API</i>, marca únicamente <b>Query Funds</b>, <b>Query Open Orders &amp; Trades</b> y <b>Query Ledger Entries</b>. <b>Nunca</b> actives retirar fondos ni crear órdenes.</div>'
     + (krOn ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + btn('Importar historial API', 'data-act="sync-hist" data-id="kraken"', 'small') + (krCanClear ? btn('Desconectar', 'data-vault-clear="kraken"', 'small') : '') + '</div>' : '')
-    + wrapCreds(krOn, 'Cambiar credenciales de Kraken', krForm)
-    + '</div>';
+    + wrapCreds(krOn, 'Cambiar credenciales de Kraken', krForm));
 
-  const okxCanClear = isVault('okx', ex.okx);
-  const okxEthCanClear = isVault('okx_eth', ex.okx_eth);
-  const okxForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">OKX API Key (BTC_CORE / Principal)</span><input type="password" class="ch-input" id="vc-okx-key" ' + secAttrs + ' placeholder="OKX_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">OKX Secret Key</span><input type="password" class="ch-input" id="vc-okx-sec" ' + secAttrs + ' placeholder="OKX_SECRET…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">OKX Passphrase</span><input type="password" class="ch-input" id="vc-okx-pass" ' + secAttrs + ' placeholder="OKX_PASSPHRASE…"></label>'
-    + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar BTC_CORE y sincronizar', 'data-vault-save="okx"', 'primary')
-    + (ex.okx ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx"', 'small') : '')
-    + (okxCanClear ? btn('Desconectar BTC_CORE', 'data-vault-clear="okx"', 'small') : '')
-    + '</div>';
-  const okxEthForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA API Key (opcional)</span><input type="password" class="ch-input" id="vc-okx-eth-key" ' + secAttrs + ' placeholder="OKX_ETH_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA Secret Key</span><input type="password" class="ch-input" id="vc-okx-eth-sec" ' + secAttrs + ' placeholder="OKX_ETH_SECRET…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">OKX ETH_ALPHA Passphrase</span><input type="password" class="ch-input" id="vc-okx-eth-pass" ' + secAttrs + ' placeholder="OKX_ETH_PASSPHRASE…"></label>'
-    + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar ETH_ALPHA y sincronizar', 'data-vault-save="okx_eth"', 'primary')
-    + (ex.okx_eth ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '')
-    + (okxEthCanClear ? btn('Desconectar ETH_ALPHA', 'data-vault-clear="okx_eth"', 'small') : '')
-    + '</div>';
+  const okxCanClear = isVault('okx', ex.okx), okxEthCanClear = isVault('okx_eth', ex.okx_eth);
+  const okxForm = '<div class="form">' + chField('vc-okx-key', 'OKX API Key (BTC_CORE / Principal)', 'OKX_KEY…') + chField('vc-okx-sec', 'OKX Secret Key', 'OKX_SECRET…') + chField('vc-okx-pass', 'OKX Passphrase', 'OKX_PASSPHRASE…') + '</div>'
+    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar BTC_CORE y sincronizar', 'data-vault-save="okx"', 'primary') + (ex.okx ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx"', 'small') : '') + (okxCanClear ? btn('Desconectar BTC_CORE', 'data-vault-clear="okx"', 'small') : '') + '</div>';
+  const okxEthForm = '<div class="form">' + chField('vc-okx-eth-key', 'OKX ETH_ALPHA API Key (opcional)', 'OKX_ETH_KEY…') + chField('vc-okx-eth-sec', 'OKX ETH_ALPHA Secret Key', 'OKX_ETH_SECRET…') + chField('vc-okx-eth-pass', 'OKX ETH_ALPHA Passphrase', 'OKX_ETH_PASSPHRASE…') + '</div>'
+    + '<div class="row ch-actions">' + btn(ico('sync') + 'Guardar ETH_ALPHA y sincronizar', 'data-vault-save="okx_eth"', 'primary') + (ex.okx_eth ? btn('Importar historial API', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '') + (okxEthCanClear ? btn('Desconectar ETH_ALPHA', 'data-vault-clear="okx_eth"', 'small') : '') + '</div>';
   const okxGuide = '<details class="ch-details mt-12"><summary>Guía paso a paso: crear subcuentas y claves Read en OKX Europe</summary><div class="ch-details-body"><ol class="m-0" style="padding-left:18px;line-height:1.55">'
     + '<li><b>Ingreso barato:</b> Transferencia SEPA desde Santander (0,00 €) y compra <code>USDC/EUR</code> con orden Límite <b>Post-Only</b> (0,00 % comisión).</li>'
     + '<li><b>Bajar comisiones a 0,08 % Maker:</b> Completa el test de idoneidad de derivados <code>X-Perps</code> en OKX Europe para desbloquear comisiones reducidas en Spot/Margin.</li>'
@@ -778,53 +657,27 @@ function openConnectHub(initialTab = 'bancos') {
     + '<li><b>Crear clave API v5 Read en cada subcuenta:</b> Entra en cada subcuenta → <i>API → Create V5 API Key</i> → selecciona <b>solo permiso Read</b> (nunca Trade ni Withdraw) y pégala arriba.</li>'
     + '</ol></div></details>';
 
-  const paneOkx = '<div data-hub-pane="okx"' + (curTab === 'okx' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>OKX Europe · Subcuentas Spot Margin &amp; X-Perps</b><div class="ch-note">API V5 oficial (eea.okx.com) · Balances, deuda USDC, mgnRatio, tasa e historial</div></div><div class="row">' + envTag('okx') + badge(ex.okx, 'BTC_CORE') + badge(ex.okx_eth, 'ETH_ALPHA') + '</div></div>'
+  const paneOkx = pane('okx', chHead('OKX Europe · Subcuentas Spot Margin &amp; X-Perps', 'API V5 oficial (eea.okx.com) · Balances, deuda USDC, mgnRatio, tasa e historial', envTag('okx') + badge(ex.okx, 'BTC_CORE') + badge(ex.okx_eth, 'ETH_ALPHA'))
     + '<div class="callout"><b>Solo lectura:</b> En OKX → <i>API → Create V5 API Key</i>, selecciona exclusivamente el permiso <b>Read</b>. <b>Nunca</b> marques <i>Trade</i> ni <i>Withdraw</i>.</div>'
     + ((ex.okx || ex.okx_eth) ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar ahora', 'data-act="refresh"', 'primary small') + (ex.okx ? btn('Historial BTC_CORE', 'data-act="sync-hist" data-id="okx"', 'small') : '') + (ex.okx_eth ? btn('Historial ETH_ALPHA', 'data-act="sync-hist" data-id="okx_eth"', 'small') : '') + '</div>' : '')
     + wrapCreds(!!ex.okx, 'Subcuenta 1 · BTC_CORE (OKX_KEY)', okxForm)
-    + '<div class="mt-10">' + wrapCreds(!!ex.okx_eth, 'Subcuenta 2 · ETH_ALPHA (opcional, OKX_ETH_KEY)', okxEthForm) + '</div>'
-    + okxGuide
-    + '</div>';
+    + '<div class="mt-10">' + wrapCreds(!!ex.okx_eth, 'Subcuenta 2 · ETH_ALPHA (opcional, OKX_ETH_KEY)', okxEthForm) + '</div>' + okxGuide);
 
-  const bnCanClear = isVault('binance', ex.binance);
-  const bnForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">Binance API Key</span><input type="password" class="ch-input" id="vc-bn-key" ' + secAttrs + ' placeholder="BINANCE_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Binance Secret Key</span><input type="password" class="ch-input" id="vc-bn-sec" ' + secAttrs + ' placeholder="BINANCE_SECRET…"></label>'
-    + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="binance"', 'primary small')
-    + (bnCanClear ? btn('Desconectar', 'data-vault-clear="binance"', 'small') : '')
-    + '</div>';
+  const bnCanClear = isVault('binance', ex.binance), bbCanClear = isVault('bybit', ex.bybit);
+  const bnForm = '<div class="form">' + chField('vc-bn-key', 'Binance API Key', 'BINANCE_KEY…') + chField('vc-bn-sec', 'Binance Secret Key', 'BINANCE_SECRET…') + '</div><div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="binance"', 'primary small') + (bnCanClear ? btn('Desconectar', 'data-vault-clear="binance"', 'small') : '') + '</div>';
+  const bbForm = '<div class="form">' + chField('vc-bb-key', 'Bybit API Key', 'BYBIT_KEY…') + chField('vc-bb-sec', 'Bybit Secret Key', 'BYBIT_SECRET…') + '</div><div class="row ch-actions">' + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="bybit"', 'primary small') + (bbCanClear ? btn('Desconectar', 'data-vault-clear="bybit"', 'small') : '') + '</div>';
 
-  const bbCanClear = isVault('bybit', ex.bybit);
-  const bbForm = '<div class="form">'
-    + '<label class="f ch-field"><span class="ch-label">Bybit API Key</span><input type="password" class="ch-input" id="vc-bb-key" ' + secAttrs + ' placeholder="BYBIT_KEY…"></label>'
-    + '<label class="f ch-field"><span class="ch-label">Bybit Secret Key</span><input type="password" class="ch-input" id="vc-bb-sec" ' + secAttrs + ' placeholder="BYBIT_SECRET…"></label>'
-    + '</div>'
-    + '<div class="row ch-actions">'
-    + btn(ico('sync') + 'Guardar y sincronizar ahora', 'data-vault-save="bybit"', 'primary small')
-    + (bbCanClear ? btn('Desconectar', 'data-vault-clear="bybit"', 'small') : '')
-    + '</div>';
-
-  const paneBinanceBybit = '<div data-hub-pane="binance-bybit"' + (curTab === 'binance-bybit' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>Binance · Spot, Fondos, Simple Earn y Futuros USDⓈ-M</b><div class="ch-note">Permiso exclusivo: Enable Reading (sin trading ni retiradas)</div></div><div class="row">' + envTag('binance') + badge(ex.binance) + '</div></div>'
+  const paneBinanceBybit = pane('binance-bybit', chHead('Binance · Spot, Fondos, Simple Earn y Futuros USDⓈ-M', 'Permiso exclusivo: Enable Reading (sin trading ni retiradas)', envTag('binance') + badge(ex.binance))
     + (ex.binance ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar Binance', 'data-act="refresh"', 'primary small') + (bnCanClear ? btn('Desconectar', 'data-vault-clear="binance"', 'small') : '') + '</div>' : '')
     + wrapCreds(!!ex.binance, 'Cambiar credenciales de Binance', bnForm)
-    + '<div class="ch-head" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><div><b>Bybit · Cuenta Unificada V5 y Perpetuos USDT</b><div class="ch-note">Permiso exclusivo: Read-Only (Contract &amp; Spot, sin órdenes ni retiradas)</div></div><div class="row">' + envTag('bybit') + badge(ex.bybit) + '</div></div>'
+    + chHead('Bybit · Cuenta Unificada V5 y Perpetuos USDT', 'Permiso exclusivo: Read-Only (Contract &amp; Spot, sin órdenes ni retiradas)', envTag('bybit') + badge(ex.bybit), ' style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"')
     + (ex.bybit ? '<div class="row ch-actions">' + btn(ico('sync') + 'Sincronizar Bybit', 'data-act="refresh"', 'primary small') + (bbCanClear ? btn('Desconectar', 'data-vault-clear="bybit"', 'small') : '') + '</div>' : '')
-    + wrapCreds(!!ex.bybit, 'Cambiar credenciales de Bybit', bbForm)
-    + '</div>';
+    + wrapCreds(!!ex.bybit, 'Cambiar credenciales de Bybit', bbForm));
 
-  const paneWallets = '<div data-hub-pane="wallets"' + (curTab === 'wallets' ? '' : ' style="display:none"') + '>'
-    + '<div class="ch-head"><div><b>Wallets On-Chain y Brókeres</b><div class="ch-note">Bitcoin, Ethereum, Arbitrum, Base, Polygon, Solana y brókeres tradicionales</div></div><span class="tag ch-status-pill ok">Sin API key</span></div>'
+  const paneWallets = pane('wallets', chHead('Wallets On-Chain y Brókeres', 'Bitcoin, Ethereum, Arbitrum, Base, Polygon, Solana y brókeres tradicionales', '<span class="tag ch-status-pill ok">Sin API key</span>')
     + '<p class="ch-note">Sigue direcciones públicas en modo de <b>solo lectura</b> (nunca se pide semilla ni clave privada) o añade cuentas de brókeres como Trade Republic, MyInvestor, Indexa o Interactive Brokers.</p>'
     + (wallets.length ? '<div class="list">' + wallets.map(w => '<div class="account-line"><span class="account-mark">' + ico('shield') + '</span><span><b>' + esc(w.name) + '</b><small>' + esc(String(w.chain || '').toUpperCase()) + ' · ' + esc(String(w.address || '').slice(0, 10) + '…' + String(w.address || '').slice(-6)) + '</small></span><span class="tag ok">Activa</span></div>').join('') + '</div>' : '')
-    + '<div class="row ch-actions">'
-    + btn(ico('shield') + 'Añadir wallet on-chain', 'data-act="add-wallet"', 'primary small')
-    + btn(ico('plus') + 'Añadir cuenta / bróker', 'data-act="add-acc"', 'small')
-    + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small')
-    + '</div></div>';
+    + '<div class="row ch-actions">' + btn(ico('shield') + 'Añadir wallet on-chain', 'data-act="add-wallet"', 'primary small') + btn(ico('plus') + 'Añadir cuenta / bróker', 'data-act="add-acc"', 'small') + btn(ico('upload') + 'Subir Excel / CSV', 'data-act="import"', 'small') + '</div>');
 
   modal('Conectar bancos, exchanges y wallets', workerBanner + lockedBanner + tabBar + paneBancos + paneKucoin + paneKraken + paneOkx + paneBinanceBybit + paneWallets);
 

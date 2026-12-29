@@ -159,16 +159,19 @@ function reapplyRules() {
 
 // Beneficiarios de transferencias que aún cuentan como gasto u otros ingresos (para preguntar «¿eres tú?»)
 function selfTransferCandidates(m) {
-  const by = {}, own = ownNames(), skip = new Set(String(state.settings.notOwnNames || '').split('|').filter(Boolean));
-  for (const t of state.tx) {
-    if (m && monthKey(t.date) !== m) continue;
-    if (isInternal(t) || t.amount >= 0 || t.cat !== 'otros') continue;
-    const party = transferParty(t.desc); if (!party) continue;
-    const k = normName(party); if (!k || skip.has(k) || own.some(n => sameOwner(k, n))) continue;
-    const x = by[k] = by[k] || { name: party, key: k, total: 0, n: 0 };
-    x.total -= t.amount; x.n++;
-  }
-  return Object.values(by).sort((a, b) => b.total - a.total);
+  return txMemo('selfXfer:' + (m || ''), () => {
+    const by = {}, own = ownNames(), skip = new Set(String(state.settings.notOwnNames || '').split('|').filter(Boolean));
+    const list = m ? (txIndex().month.get(m) || []) : state.tx;
+    for (let i = 0, len = list.length; i < len; i++) {
+      const t = list[i];
+      if (t.amount >= 0 || t.cat !== 'otros' || isInternal(t)) continue;
+      const party = transferParty(t.desc); if (!party) continue;
+      const k = normName(party); if (!k || skip.has(k) || own.some(n => sameOwner(k, n))) continue;
+      const x = by[k] = by[k] || { name: party, key: k, total: 0, n: 0 };
+      x.total -= t.amount; x.n++;
+    }
+    return Object.values(by).sort((a, b) => b.total - a.total);
+  });
 }
 // ===== Activos, divisas y normalización =====
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
@@ -176,10 +179,10 @@ const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD',
 const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', index: 'Índices', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };
 const KIND_NAMES = { bank: 'Banco', exchange: 'Exchange', broker: 'Bróker / fondos', wallet: 'Monedero / On-chain', cash: 'Efectivo' };
 
+const ASSET_ALIAS = { XXBT: 'BTC', XBT: 'BTC', XETH: 'ETH', XXRP: 'XRP', XLTC: 'LTC', XXLM: 'XLM', XXDG: 'DOGE', XDG: 'DOGE', XETC: 'ETC', XXMR: 'XMR', XZEC: 'ZEC', ZEUR: 'EUR', ZUSD: 'USD', ZGBP: 'GBP', ZJPY: 'JPY', ZCAD: 'CAD', ETH2: 'ETH' };
 function normAsset(a) {
   let s = String(a || '').toUpperCase().trim().replace(/\.(S|M|F|B|P)$/, '').replace(/^LD(?=[A-Z]{2,})/, '');
-  const K = { XXBT: 'BTC', XBT: 'BTC', XETH: 'ETH', XXRP: 'XRP', XLTC: 'LTC', XXLM: 'XLM', XXDG: 'DOGE', XDG: 'DOGE', XETC: 'ETC', XXMR: 'XMR', XZEC: 'ZEC', ZEUR: 'EUR', ZUSD: 'USD', ZGBP: 'GBP', ZJPY: 'JPY', ZCAD: 'CAD', ETH2: 'ETH' };
-  return K[s] || s;
+  return ASSET_ALIAS[s] || s;
 }
 function baseSym(instr) {
   let s = String(instr || '').toUpperCase().replace(/^(PF_|PI_|FI_)/, '').replace(/[-/_]/g, '');
@@ -235,18 +238,33 @@ function bankBalance(a) {
 function positionRows() {
   return calcMemo('posRows', () => {
     const rows = [];
+    let ledgerByAcc = null;
     for (const a of state.accounts) {
       if (a.kind === 'bank' || a.kind === 'cash') { rows.push({ acc: a.id, asset: a.currency || 'EUR', qty: bankBalance(a), bank: true }); continue; }
-      const api = state.apiBal[a.id]; let q = {};
-      if (api && api.assets && a.useApi !== false) q = { ...api.assets };
-      else for (const l of state.ledger) if (l.acc === a.id) q[l.asset] = (q[l.asset] || 0) + l.change;
+      const api = state.apiBal[a.id]; let q;
+      if (api && api.assets && a.useApi !== false) q = api.assets;
+      else {
+        if (!ledgerByAcc) {
+          ledgerByAcc = new Map();
+          for (let i = 0, list = state.ledger, len = list.length; i < len; i++) {
+            const l = list[i]; let m = ledgerByAcc.get(l.acc);
+            if (!m) ledgerByAcc.set(l.acc, m = Object.create(null));
+            m[l.asset] = (m[l.asset] || 0) + l.change;
+          }
+        }
+        q = ledgerByAcc.get(a.id) || {};
+      }
       for (const [asset, qty] of Object.entries(q)) if (Math.abs(qty) > 1e-9) rows.push({ acc: a.id, asset, qty });
     }
     for (const r of rows) { const p = priceEUR(r.asset); r.eur = r.qty * p; r.isDebt = r.qty < 0; r.priced = !!p || r.asset === 'EUR'; const c = assetCls(r.asset); r.cls = c === 'fiat' ? 'cash' : c; }
     return rows;
   });
 }
-function accValue(a, rows) { return sum(rows.filter(r => r.acc === a.id).map(r => r.eur)); }
+function accValue(a, rows) {
+  let s = 0;
+  for (let i = 0, len = rows.length; i < len; i++) if (rows[i].acc === a.id) s += rows[i].eur;
+  return s;
+}
 
 function derivRows() {
   return calcMemo('derivRows', () => {
@@ -361,15 +379,22 @@ function derivRows() {
   });
 }
 function derivSummary() {
-  const rows = derivRows();
-  const totalPnlEUR = sum(rows.map(d => d.pnlEUR));
-  const totalMarginEUR = sum(rows.map(d => d.marginEUR));
-  const equityEUR = sum(rows.map(d => d.marginEUR + (d.isSpotMargin ? 0 : d.pnlEUR)));
-  const manualEquityEUR = sum(rows.filter(d => !d.inBalance).map(d => (+d.marginEUR || 0) + d.pnlEUR));
-  const grossNotionalEUR = sum(rows.map(d => d.notionalEUR));
-  const netExposureEUR = sum(rows.map(d => d.notionalEUR * (d.side === 'short' ? -1 : 1)));
-  const dists = rows.map(d => d.liqDistPct).filter(x => x != null && isFinite(x));
-  return { count: rows.length, totalPnlEUR, totalMarginEUR, equityEUR, manualEquityEUR, grossNotionalEUR, netExposureEUR, minLiqDist: dists.length ? Math.min(...dists) : null, atRiskCount: rows.filter(d => d.riskLevel === 'danger' || d.riskLevel === 'warn').length };
+  return calcMemo('derivSum', () => {
+    const rows = derivRows();
+    let totalPnlEUR = 0, totalMarginEUR = 0, equityEUR = 0, manualEquityEUR = 0, grossNotionalEUR = 0, netExposureEUR = 0, minLiqDist = null, atRiskCount = 0;
+    for (let i = 0, len = rows.length; i < len; i++) {
+      const d = rows[i];
+      totalPnlEUR += d.pnlEUR;
+      totalMarginEUR += d.marginEUR;
+      equityEUR += d.marginEUR + (d.isSpotMargin ? 0 : d.pnlEUR);
+      if (!d.inBalance) manualEquityEUR += (+d.marginEUR || 0) + d.pnlEUR;
+      grossNotionalEUR += d.notionalEUR;
+      netExposureEUR += d.notionalEUR * (d.side === 'short' ? -1 : 1);
+      if (d.liqDistPct != null && isFinite(d.liqDistPct) && (minLiqDist === null || d.liqDistPct < minLiqDist)) minLiqDist = d.liqDistPct;
+      if (d.riskLevel === 'danger' || d.riskLevel === 'warn') atRiskCount++;
+    }
+    return { count: rows.length, totalPnlEUR, totalMarginEUR, equityEUR, manualEquityEUR, grossNotionalEUR, netExposureEUR, minLiqDist, atRiskCount };
+  });
 }
 
 function netWorth() {
@@ -382,17 +407,19 @@ function netWorth() {
   });
 }
 function investmentSummary() {
-  const rows = positionRows().filter(r => !r.bank), value = sum(rows.map(r => r.eur)), by = {};
-  for (const r of rows) { const x = by[r.asset] = by[r.asset] || { qty: 0, eur: 0 }; x.qty += r.qty; x.eur += r.eur; }
-  const cb = costBasis(), parts = []; let covered = 0, cost = 0, day = 0;
-  for (const [asset, x] of Object.entries(by)) {
-    const p = state.prices[asset]; if (p && p.chg != null) day += x.eur - x.eur / (1 + p.chg / 100);
-    const c = cb[asset]; if (!c || c.missing || !c.qty || Math.abs(c.qty - x.qty) > Math.max(Math.abs(x.qty) * 0.05, 1e-8)) continue;
-    const proportional = c.cost * (x.qty / c.qty); covered += x.eur; cost += proportional;
-    parts.push({ asset, value: x.eur, cost: proportional, gain: x.eur - proportional });
-  }
-  const gain = covered - cost, pctGain = cost > 0 ? gain / cost * 100 : null;
-  return { value, day, covered, cost, gain, pct: pctGain, coverage: value > 0 ? covered / value * 100 : 0, parts };
+  return calcMemo('invSum', () => {
+    const rows = positionRows().filter(r => !r.bank), value = sum(rows.map(r => r.eur)), by = {};
+    for (const r of rows) { const x = by[r.asset] = by[r.asset] || { qty: 0, eur: 0 }; x.qty += r.qty; x.eur += r.eur; }
+    const cb = costBasis(), parts = []; let covered = 0, cost = 0, day = 0;
+    for (const [asset, x] of Object.entries(by)) {
+      const p = state.prices[asset]; if (p && p.chg != null) day += x.eur - x.eur / (1 + p.chg / 100);
+      const c = cb[asset]; if (!c || c.missing || !c.qty || Math.abs(c.qty - x.qty) > Math.max(Math.abs(x.qty) * 0.05, 1e-8)) continue;
+      const proportional = c.cost * (x.qty / c.qty); covered += x.eur; cost += proportional;
+      parts.push({ asset, value: x.eur, cost: proportional, gain: x.eur - proportional });
+    }
+    const gain = covered - cost, pctGain = cost > 0 ? gain / cost * 100 : null;
+    return { value, day, covered, cost, gain, pct: pctGain, coverage: value > 0 ? covered / value * 100 : 0, parts };
+  });
 }
 function snapshot() {
   if (!state.accounts.length) return;
@@ -407,13 +434,23 @@ function bankHistory(days = 365) {
     const end = today(), old = txIndex().first, first = old && old < end ? old : end;
     const since = addDays(end, -days), afterFirst = addDays(first, -1);
     const start = since > afterFirst ? since : afterFirst;
+    const allDays = [];
+    for (const curD = new Date(start + 'T12:00:00'); ; curD.setDate(curD.getDate() + 1)) {
+      const ds = localDate(curD);
+      allDays.push(ds);
+      if (ds >= end) break;
+    }
     for (const a of state.accounts) {
       if (a.kind !== 'bank') continue;
       const txs = accTxAsc(a.id);
-      let bal = bankBalance(a); const ends = {};
+      let bal = bankBalance(a); const ends = Object.create(null);
       for (let i = txs.length - 1; i >= 0; i--) { if (!(txs[i].date in ends)) ends[txs[i].date] = bal; bal -= txs[i].amount; }
       let cur = bal; for (const d of Object.keys(ends).sort()) if (d < start) cur = ends[d];
-      for (let d = start; d <= end; d = addDays(d, 1)) { if (d in ends) cur = ends[d]; out[d] = (out[d] || 0) + cur; }
+      for (let i = 0, len = allDays.length; i < len; i++) {
+        const d = allDays[i];
+        if (d in ends) cur = ends[d];
+        out[d] = (out[d] || 0) + cur;
+      }
     }
     return out;
   });
@@ -429,9 +466,10 @@ function reliableHistory(points) {
   }
   return pts.slice(cut);
 }
+const sortedSnapDates = () => calcMemo('snapDates', () => Object.keys(state.snaps).sort());
 function netSeries(days) {
   return calcMemo('ns:' + days, () => {
-    const since = addDays(today(), -days), snapDates = Object.keys(state.snaps).sort(), nw = netWorth();
+    const since = addDays(today(), -days), snapDates = sortedSnapDates(), nw = netWorth();
     if (snapDates.length >= 2) {
       const inWin = snapDates.filter(d => d >= since);
       const anchor = snapDates.filter(d => d < since).at(-1);
@@ -446,12 +484,16 @@ function netSeries(days) {
 }
 function changeWindow(days) {
   return calcMemo('cw:' + days, () => {
-    const pts = netSeries(3650).pts; if (pts.length < 2) return null;
-    const endPt = pts.at(-1), end = endPt[1], endMs = Date.parse(endPt[0]), targetMs = endMs - days * 864e5;
+    const ns = calcMemo('ns3650ms', () => {
+      const pts = netSeries(3650).pts;
+      return { pts, ms: pts.map(p => Date.parse(p[0])) };
+    });
+    const { pts, ms } = ns; if (pts.length < 2) return null;
+    const lastIdx = pts.length - 1, end = pts[lastIdx][1], targetMs = ms[lastIdx] - days * 864e5;
     let best = null, bestDiff = Infinity;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p = pts[i], diff = Math.abs(Date.parse(p[0]) - targetMs);
-      if (diff < bestDiff) { bestDiff = diff; best = p; }
+    for (let i = 0; i < lastIdx; i++) {
+      const diff = Math.abs(ms[i] - targetMs);
+      if (diff < bestDiff) { bestDiff = diff; best = pts[i]; }
     }
     const maxGapDays = days <= 1 ? 2 : Math.max(4, Math.round(days * 0.5));
     if (!best || bestDiff / 864e5 > maxGapDays) {
@@ -469,7 +511,7 @@ function changeWindow(days) {
 function invSeries(days) {
   return calcMemo('is:' + days, () => {
     const from = addDays(today(), -days);
-    const snaps = Object.keys(state.snaps).sort().filter(d => d >= from).map(d => { const s = state.snaps[d]; return [d, (s.total || 0) - (s.cash || 0)]; });
+    const snaps = sortedSnapDates().filter(d => d >= from).map(d => { const s = state.snaps[d]; return [d, (s.total || 0) - (s.cash || 0)]; });
     if (snaps.length >= 2) return snaps;
     const rows = positionRows().filter(r => !r.bank), usdFx = fx('USD') || 1.08;
     const byDate = {}; let anySeries = false;
@@ -535,7 +577,7 @@ function recurring() {
       const med = amts[amts.length >> 1], tol = Math.max(2, med * 0.15);
       let ok = true;
       for (let i = 0; i < amts.length; i++) if (Math.abs(amts[i] - med) > tol) { ok = false; break; }
-      if (ok) out.push({ name: k, amount: med, months: months.size, last, cat: ts[0].cat });
+      if (ok) out.push({ name: k, amount: med, months: months.size, last, cat: ts[0].cat, _dates: ts.map(x => x.date).sort() });
     }
     return out.sort((a, b) => b.amount - a.amount);
   });
@@ -557,16 +599,19 @@ function pace() {
 }
 function upcoming(days = 31) {
   return txMemo('up:' + Math.round(days), () => {
-    const t = today(), out = [], recs = recurring(), dates = new Map(recs.map(r => [r.name, []]));
-    if (recs.length) for (const x of state.tx) if (x.amount < 0) dates.get(merchantOf(x.desc))?.push(x.date);
+    const t = today(), lim = addDays(t, days), out = [], recs = recurring();
     for (const r of recs) {
-      const ts = dates.get(r.name).sort();
+      const ts = r._dates || [];
       if (ts.length < 2) continue;
-      const gaps = ts.slice(1).map((d, i) => (Date.parse(d) - Date.parse(ts[i])) / 864e5).filter(g => g > 20);
-      const every = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 30;
+      let gapSum = 0, gapN = 0;
+      for (let i = 1; i < ts.length; i++) {
+        const g = (Date.parse(ts[i]) - Date.parse(ts[i - 1])) / 864e5;
+        if (g > 20) { gapSum += g; gapN++; }
+      }
+      const every = gapN ? Math.round(gapSum / gapN) : 30;
       let next = addDays(ts.at(-1), every);
       while (next < t) next = addDays(next, every);
-      if (next <= addDays(t, days)) out.push({ ...r, next, every });
+      if (next <= lim) out.push({ ...r, next, every });
     }
     return out.sort((a, b) => a.next.localeCompare(b.next));
   });
@@ -700,11 +745,25 @@ function alerts() {
 const TRAMOS_AHORRO = [[6000, .19], [50000, .21], [200000, .23], [300000, .27], [Infinity, .30]];
 function cuotaAhorro(base) { let rest = Math.max(0, base), prev = 0, t = 0; for (const [lim, r] of TRAMOS_AHORRO) { const x = Math.min(rest, lim - prev); if (x <= 0) break; t += x * r; rest -= x; prev = lim; } return t; }
 function matchTransfers(L) {
-  const w = L.filter(l => l.kind === 'withdraw' && isCryptoish(l.asset)), d = L.filter(l => l.kind === 'deposit' && isCryptoish(l.asset)), used = new Set(), pairs = new Set();
-  for (const x of w) for (const y of d) {
-    if (used.has(y.id) || x.asset !== y.asset || x.acc === y.acc) continue;
-    const dt = (Date.parse(y.t.replace(' ', 'T')) - Date.parse(x.t.replace(' ', 'T'))) / 864e5;
-    if (dt >= -.1 && dt <= 5 && Math.abs(Math.abs(x.change) - y.change) <= Math.abs(x.change) * 0.02) { used.add(y.id); pairs.add(x.id); pairs.add(y.id); break; }
+  const w = [], dByAsset = new Map(), used = new Set(), pairs = new Set();
+  for (let i = 0, len = L.length; i < len; i++) {
+    const l = L[i];
+    if (!isCryptoish(l.asset)) continue;
+    if (l.kind === 'withdraw') w.push({ l, ms: Date.parse(l.t.replace(' ', 'T')) });
+    else if (l.kind === 'deposit') {
+      let arr = dByAsset.get(l.asset);
+      const item = { l, ms: Date.parse(l.t.replace(' ', 'T')) };
+      if (arr) arr.push(item); else dByAsset.set(l.asset, [item]);
+    }
+  }
+  for (const x of w) {
+    const ds = dByAsset.get(x.l.asset); if (!ds) continue;
+    const xAbs = Math.abs(x.l.change), tol = xAbs * 0.02;
+    for (const y of ds) {
+      if (used.has(y.l.id) || x.l.acc === y.l.acc) continue;
+      const dt = (y.ms - x.ms) / 864e5;
+      if (dt >= -.1 && dt <= 5 && Math.abs(xAbs - y.l.change) <= tol) { used.add(y.l.id); pairs.add(x.l.id); pairs.add(y.l.id); break; }
+    }
   }
   return pairs;
 }
@@ -725,6 +784,7 @@ async function taxPrefetch(onStep) {
 }
 const histEUR = (s, t) => s === 'EUR' ? 1 : state.hist[s + '|' + t.slice(0, 13).replace(' ', 'T')] || null;
 function taxCompute() {
+  return calcMemo('taxComp', () => {
   const { groups } = taxGroups(), lots = {}, years = {}, missingPrice = new Set(), gaps = [];
   const Y = y => years[y] = years[y] || { disp: [], rewards: [], derivs: [], gain: 0, loss: 0, rew: 0, der: 0, marginInt: 0 };
   const consume = (asset, qty, t, refId) => {
@@ -770,6 +830,7 @@ function taxCompute() {
     Y(y).derivs.push({ t: d.closeDate, asset: d.instr, qty: d.size, eur: v, note: 'Cerrado a mano' }); Y(y).der += v;
   }
   return { years, lots, gaps, missingPrice: [...missingPrice] };
+  });
 }
 function costBasis() {
   return txMemo('costBasis', () => {

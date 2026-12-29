@@ -34,8 +34,6 @@ function strategyDefaults() {
       applyMonthlyShield: false,
       targetExitUsd: 100000,
       mmrBufferPct: 5.0,
-      capitalEur: 1000,
-      targetLev: 3.0,
       simOverride: false,
       simBtcQty: 0.03806,
       simDebtUsd: 818,
@@ -44,7 +42,6 @@ function strategyDefaults() {
       mgnRatioWarn: 2.5,
       mgnRatioDanger: 1.8,
       ethBtcMax: 0.0265,
-      euphoria200wMult: 2.2,
       euphoriaRsiW: 80,
       m721LimitEur: 50000,
       m721WarnEur: 40000,
@@ -132,52 +129,63 @@ function closedWeeklyCloses(candles) {
 }
 
 function calcStrategyIndicators() {
-  const btcW = state.ohlcv?.['BTC|1w']?.candles || [];
-  const btcD = state.ohlcv?.['BTC|1d']?.candles || [];
-  const ethBtcW = state.ohlcv?.['ETHBTC|1w']?.candles || [];
+  return calcMemo('stratInd', () => {
+    const btcW = state.ohlcv?.['BTC|1w']?.candles || [];
+    const btcD = state.ohlcv?.['BTC|1d']?.candles || [];
+    const ethBtcW = state.ohlcv?.['ETHBTC|1w']?.candles || [];
 
-  const wCloses = closedWeeklyCloses(btcW);
-  const dCloses = btcD.map(c => +c[4]).filter(Number.isFinite);
-  const liveBtcUsd = state.prices?.BTC?.usd || (btcW.length ? +btcW.at(-1)[4] : 0) || (dCloses.at(-1) || 0);
-  const liveEthUsd = state.prices?.ETH?.usd || 0;
+    const wCloses = closedWeeklyCloses(btcW);
+    const dCloses = btcD.map(c => +c[4]).filter(Number.isFinite);
+    const liveBtcUsd = state.prices?.BTC?.usd || (btcW.length ? +btcW.at(-1)[4] : 0) || (dCloses.at(-1) || 0);
+    const liveEthUsd = state.prices?.ETH?.usd || 0;
 
-  const sma = (arr, n) => arr.length >= n ? sum(arr.slice(-n)) / n : null;
-  const sma200w = sma(wCloses, 200), sma50w = sma(wCloses, 50), sma20w = sma(wCloses, 20), ema21w = calcEMA(wCloses, 21);
-  const rsi14w = calcRSI(wCloses, 14);
-  const recentHigh = dCloses.length ? Math.max(...dCloses.slice(-90), liveBtcUsd || 0) : liveBtcUsd;
-  const drawdownPct = recentHigh > 0 && liveBtcUsd > 0 ? ((liveBtcUsd - recentHigh) / recentHigh) * 100 : 0;
-  const mult200w = sma200w && liveBtcUsd ? liveBtcUsd / sma200w : null;
+    const sma = (arr, n) => arr.length >= n ? sum(arr.slice(-n)) / n : null;
+    const sma200w = sma(wCloses, 200), sma50w = sma(wCloses, 50), sma20w = sma(wCloses, 20), ema21w = calcEMA(wCloses, 21);
+    const rsi14w = calcRSI(wCloses, 14);
+    const recentHigh = dCloses.length ? Math.max(...dCloses.slice(-90), liveBtcUsd || 0) : liveBtcUsd;
+    const drawdownPct = recentHigh > 0 && liveBtcUsd > 0 ? ((liveBtcUsd - recentHigh) / recentHigh) * 100 : 0;
+    const mult200w = sma200w && liveBtcUsd ? liveBtcUsd / sma200w : null;
 
-  let closedBelow50w = 0;
-  if (wCloses.length >= 52) {
-    for (let i = wCloses.length - 1; i >= 50; i--) {
-      const s50 = sum(wCloses.slice(i - 50, i)) / 50;
-      if (wCloses[i] < s50) closedBelow50w++;
-      else break;
+    let closedBelow50w = 0;
+    if (wCloses.length >= 52) {
+      let win50 = sum(wCloses.slice(wCloses.length - 51, wCloses.length - 1));
+      for (let i = wCloses.length - 1; i >= 50; i--) {
+        if (wCloses[i] < win50 / 50) closedBelow50w++;
+        else break;
+        if (i > 50) win50 = win50 - wCloses[i - 1] + wCloses[i - 51];
+      }
     }
-  }
-  const bmsbTop = Math.max(sma20w || 0, ema21w || 0);
-  const aboveBmsb = bmsbTop > 0 && liveBtcUsd >= bmsbTop;
-  const ebCloses = closedWeeklyCloses(ethBtcW);
-  const ethBtc = (liveEthUsd && liveBtcUsd) ? (liveEthUsd / liveBtcUsd) : (ebCloses.at(-1) || 0);
+    const bmsbTop = Math.max(sma20w || 0, ema21w || 0);
+    const aboveBmsb = bmsbTop > 0 && liveBtcUsd >= bmsbTop;
+    const ebCloses = closedWeeklyCloses(ethBtcW);
+    const ethBtc = (liveEthUsd && liveBtcUsd) ? (liveEthUsd / liveBtcUsd) : (ebCloses.at(-1) || 0);
 
-  return {
-    hasWeekly: wCloses.length >= 50,
-    btcPrice: liveBtcUsd,
-    ethPrice: liveEthUsd,
-    sma200w, sma50w, ema21w, rsi14w, drawdownPct, mult200w, closedBelow50w, aboveBmsb, ethBtc
-  };
+    return {
+      hasWeekly: wCloses.length >= 50,
+      btcPrice: liveBtcUsd,
+      ethPrice: liveEthUsd,
+      sma200w, sma50w, ema21w, rsi14w, drawdownPct, mult200w, closedBelow50w, aboveBmsb, ethBtc
+    };
+  });
 }
 
 // ===== Detección automática de aportes bancarios =====
 function detectSantanderTransfers(cfg) {
-  const rx = new RegExp(cfg.santanderPattern || 'okx|aux cayes|okcoin|kraken|plan btc|cripto', 'i');
-  const bankAccs = state.accounts.filter(a => a.kind === 'bank');
-  const sanAccs = bankAccs.filter(a => /santander/i.test(a.inst || a.name || ''));
-  const targetIds = new Set((sanAccs.length ? sanAccs : bankAccs).map(a => a.id));
-  const curMonth = monthKey(today());
-  const matches = state.tx.filter(t => targetIds.has(t.acc) && t.amount < 0 && monthKey(t.date) === curMonth && (rx.test(t.desc || '') || /#plan\b/i.test(t.note || '')));
-  return { monthEur: sum(matches.map(t => -t.amount)) };
+  const pat = cfg.santanderPattern || 'okx|aux cayes|okcoin|kraken|plan btc|cripto';
+  return txMemo('sanXfer:' + pat, () => {
+    const rx = new RegExp(pat, 'i');
+    const bankAccs = state.accounts.filter(a => a.kind === 'bank');
+    const sanAccs = bankAccs.filter(a => /santander/i.test(a.inst || a.name || ''));
+    const targetIds = new Set((sanAccs.length ? sanAccs : bankAccs).map(a => a.id));
+    const curMonth = monthKey(today());
+    const monthList = txIndex().month.get(curMonth) || [];
+    let monthEur = 0;
+    for (let i = 0, len = monthList.length; i < len; i++) {
+      const t = monthList[i];
+      if (t.amount < 0 && targetIds.has(t.acc) && (rx.test(t.desc || '') || /#plan\b/i.test(t.note || ''))) monthEur -= t.amount;
+    }
+    return { monthEur };
+  });
 }
 
 // ===== Telemetría viva multi-exchange (OKX + Kraken + Derivados manuales + Órdenes) =====
@@ -205,6 +213,7 @@ function readOkxSubaccount(apiKey, sym, fallbackPrice) {
 }
 
 function detectExchangePositions(cfg, usdFx, ind) {
+  return calcMemo('stratPos:' + (cfg.activeAsset || 'BTC') + ':' + (+cfg.entryPriceUsd || 0) + ':' + (+cfg.mmrBufferPct || 5), () => {
   const byAsset = {};
   const cb = costBasis();
   const ensure = sym => {
@@ -350,6 +359,7 @@ function detectExchangePositions(cfg, usdFx, ind) {
   }).filter(r => r.live);
 
   return { byAsset, list };
+  });
 }
 
 function computeStrategyState() {
@@ -976,40 +986,45 @@ function renderStrategyView(isMobile = false) {
 }
 
 function updatePlanLiveUI(changedKey = '') {
-  const s = computeStrategyState(), sim = computePlanSimulation(s);
-  const stage = $('strat-live-stage');
-  for (const r of sim.ladder.rungs) {
-    const el = $('rung-meta-' + r.id);
-    if (el) el.innerHTML = rungMetaHTML(r, sim.scenarios.targetExitUsd);
-  }
-  if (changedKey === 'targetExitUsd') {
-    if (planChartTab === 'whatif') {
-      const out = $('plan-whatif-out');
-      const tmp = document.createElement('div');
-      tmp.innerHTML = renderPlanScenarioHTML(sim);
-      if (out) out.innerHTML = tmp.querySelector('#plan-whatif-out').innerHTML;
-      const lbl = $('pv-targetExitUsd');
-      if (lbl) lbl.textContent = nf(sim.scenarios.targetExitUsd, 0) + ' $';
-      document.querySelectorAll('[data-plan-set="targetExitUsd"]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.val === sim.scenarios.targetExitUsd)));
+  beginCalcBatch();
+  try {
+    const s = computeStrategyState(), sim = computePlanSimulation(s);
+    const stage = $('strat-live-stage');
+    for (const r of sim.ladder.rungs) {
+      const el = $('rung-meta-' + r.id);
+      if (el) el.innerHTML = rungMetaHTML(r, sim.scenarios.targetExitUsd);
     }
-    return;
+    if (changedKey === 'targetExitUsd') {
+      if (planChartTab === 'whatif') {
+        const out = $('plan-whatif-out');
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderPlanScenarioHTML(sim);
+        if (out) out.innerHTML = tmp.querySelector('#plan-whatif-out').innerHTML;
+        const lbl = $('pv-targetExitUsd');
+        if (lbl) lbl.textContent = nf(sim.scenarios.targetExitUsd, 0) + ' $';
+        document.querySelectorAll('[data-plan-set="targetExitUsd"]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.val === sim.scenarios.targetExitUsd)));
+      }
+      return;
+    }
+    if (stage) stage.innerHTML = renderPlanLiveStageHTML(s, sim);
+    for (const r of sim.ladder.rungs) {
+      const numEl = document.querySelector('.plan-rung[data-rung-id="' + r.id + '"] .plan-rung-num');
+      if (numEl) numEl.textContent = 'E' + r.rungNum;
+    }
+    const sumWrap = $('plan-ladder-summary-wrap');
+    if (sumWrap) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderPlanLadderPanelHTML(s, sim);
+      sumWrap.innerHTML = tmp.querySelector('#plan-ladder-summary-wrap').innerHTML;
+    }
+    const pvM = $('pv-monthlyEur');
+    if (pvM) pvM.innerHTML = money(s.cfg.monthlyEur, { d: 0 }) + '/mes';
+    if (changedKey === 'entryPriceUsd' || changedKey === 'mmrBufferPct') return;
+    const det = $('strat-details-body');
+    if (det && !det.contains(document.activeElement)) det.innerHTML = renderPlanDetailsHTML(s, sim);
+  } finally {
+    endCalcBatch();
   }
-  if (stage) stage.innerHTML = renderPlanLiveStageHTML(s, sim);
-  for (const r of sim.ladder.rungs) {
-    const numEl = document.querySelector('.plan-rung[data-rung-id="' + r.id + '"] .plan-rung-num');
-    if (numEl) numEl.textContent = 'E' + r.rungNum;
-  }
-  const sumWrap = $('plan-ladder-summary-wrap');
-  if (sumWrap) {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = renderPlanLadderPanelHTML(s, sim);
-    sumWrap.innerHTML = tmp.querySelector('#plan-ladder-summary-wrap').innerHTML;
-  }
-  const pvM = $('pv-monthlyEur');
-  if (pvM) pvM.innerHTML = money(s.cfg.monthlyEur, { d: 0 }) + '/mes';
-  if (changedKey === 'entryPriceUsd' || changedKey === 'mmrBufferPct') return;
-  const det = $('strat-details-body');
-  if (det && !det.contains(document.activeElement)) det.innerHTML = renderPlanDetailsHTML(s, sim);
 }
 
 function schedulePlanSave() {
