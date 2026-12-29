@@ -1,0 +1,11 @@
+{
+  "name": "finanzas",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-02",
+  "kv_namespaces": [
+    {
+      "binding": "CAUDAL",
+      "id": "7cd388f2c8944676b6b95d57e76c3bd0"
+    }
+  ]
+}

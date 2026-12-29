@@ -50,13 +50,27 @@ r = await call('/ping', { token: unknownLongToken }); assert.equal(r.status, 401
 r = await call('/sync/' + id, { token: unknownLongToken }); assert.equal(r.status, 401);
 assert.equal(await CAUDAL.get('auth:tokens'), null);
 
-// Single-owner TOFU binding on first /sync/<id> when auth:owner_sha256 is unset
+// FIN-2: Arbitrary >= 20-char token MUST NOT hijack auth:owner_sha256 on first /sync/<id> when env.TOKEN exists,
+// and rotating env.TOKEN MUST immediately invalidate any prior token or legacy auth:owner_sha256 entry in KV
 store.delete('auth:owner_sha256');
-const ownerBrowserToken = 'USER-BROWSER-TOKEN-2026-ABCDEF123';
-r = await call('/sync/' + id, { token: ownerBrowserToken }); assert.equal(r.status, 200);
-r = await call('/ping', { token: ownerBrowserToken }); assert.equal(r.status, 200);
-r = await call('/ping', { token: 'OTHER-UNKNOWN-TOKEN-2026-XYZ987' }); assert.equal(r.status, 401);
-r = await call('/sync/' + id, { token: 'OTHER-UNKNOWN-TOKEN-2026-XYZ987' }); assert.equal(r.status, 401);
+const attackerToken = 'ATTACKER-BROWSER-TOKEN-2026-ABCDEF123';
+r = await call('/sync/' + id, { token: attackerToken }); assert.equal(r.status, 401);
+r = await call('/ping', { token: attackerToken }); assert.equal(r.status, 401);
+assert.equal(await CAUDAL.get('auth:owner_sha256'), null);
+
+// Even if a legacy auth:owner_sha256 hash exists in KV from a previous token, it must be rejected once env.TOKEN differs
+const legacyHash = crypto.createHash('sha256').update(attackerToken).digest('hex');
+await CAUDAL.put('auth:owner_sha256', legacyHash);
+r = await call('/ping', { token: attackerToken }); assert.equal(r.status, 401);
+r = await call('/sync/' + id, { token: attackerToken }); assert.equal(r.status, 401);
+const envRotCheck = { ...env, TOKEN: 'TOKEN-ROTADO-INMEDIATO-2026-XYZ987654' };
+r = await worker.fetch(new Request('https://worker.test/ping', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), envRotCheck);
+assert.equal(r.status, 401);
+r = await worker.fetch(new Request('https://worker.test/sync/' + id, { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), envRotCheck);
+assert.equal(r.status, 401);
+r = await worker.fetch(new Request('https://worker.test/ping', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': envRotCheck.TOKEN } }), envRotCheck);
+assert.equal(r.status, 200);
+store.delete('auth:owner_sha256');
 
 // KV Credentials Vault (AES-GCM encrypted at rest in CAUDAL + env > KV precedence + zero secret leak)
 const testSecrets = {
@@ -429,6 +443,21 @@ try {
     body: JSON.stringify({ aspspName: 'Santander', country: 'ES', redirectUrl: 'https://usuario.github.io/Finanzas/' })
   }), envEbSync);
   assert.equal(r.status, 200);
+  // FIN-4: /bank/auth must validate exact redirectUrl origin (not startsWith prefix)
+  for (const badRedir of [
+    'https://usuario.github.io.evil.com/Finanzas/',
+    'https://usuario.github.io@evil.com/Finanzas/',
+    'http://usuario.github.io/Finanzas/',
+    'https://usuario.github.io:8443/Finanzas/',
+    'not-a-url'
+  ]) {
+    r = await worker.fetch(new Request('https://worker.test/bank/auth', {
+      method: 'POST',
+      headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aspspName: 'Santander', country: 'ES', redirectUrl: badRedir })
+    }), envEbSync);
+    assert.equal(r.status, 400, 'Expected 400 for bad redirectUrl: ' + badRedir);
+  }
   // Enable Banking /bank/sync: DBIT negative balance, 422 WRONG_TRANSACTIONS_PERIOD fallback, and /bank/session accounts_data fallback
   const ebTxUrls = [];
   globalThis.fetch = async (url, init) => {
@@ -586,6 +615,70 @@ try {
   });
   assert.equal(proxyHeadersSeen.some(x => x.url.startsWith('https://relay.example') && x.tok === 'px_123'), true);
   assert.equal(proxyHeadersSeen.some(x => x.url.startsWith('https://api.kraken.com') && x.tok !== null), false);
+
+  // Batch crypto prices via Binance ?symbols=[...] + fallback only for missing symbols, and parallel OKX /history
+  const priceUrls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    priceUrls.push(u);
+    if (u.includes('ticker/price?symbol=EURUSDT')) return new Response(JSON.stringify({ price: '1.1' }), { status: 200 });
+    if (u.includes('ticker/24hr?symbols=')) {
+      return new Response(JSON.stringify([
+        { symbol: 'BTCUSDT', lastPrice: '70000', priceChangePercent: '2.5' },
+        { symbol: 'ETHUSDT', lastPrice: '3500', priceChangePercent: '-1.2' }
+      ]), { status: 200 });
+    }
+    if (u.includes('api.kucoin.com/api/v1/market/stats?symbol=MYCOIN-USDT')) {
+      return new Response(JSON.stringify({ data: { last: '4.2', changeRate: '0.05' } }), { status: 200 });
+    }
+    throw new Error('Unexpected fetch URL in batch prices test: ' + u);
+  };
+  r = await call('/prices?crypto=BTC,ETH,USDT,MYCOIN');
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.eurusd, 1.1);
+  assert.equal(j.crypto.BTC.usd, 70000);
+  assert.equal(j.crypto.ETH.usd, 3500);
+  assert.equal(j.crypto.USDT.usd, 1);
+  assert.equal(j.crypto.MYCOIN.usd, 4.2);
+  assert.equal(priceUrls.filter(u => u.includes('ticker/24hr')).length, 1);
+  assert.equal(priceUrls.some(u => u.includes('MYCOIN-USDT')), true);
+
+  let okxHistInFlight = 0, okxHistMaxParallel = 0;
+  const okxHistUrls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    okxHistUrls.push(u);
+    if (u.startsWith('https://www.okx.com')) {
+      return new Response(JSON.stringify({ code: '50119', msg: "API key doesn't exist" }), { status: 200 });
+    }
+    okxHistInFlight++;
+    okxHistMaxParallel = Math.max(okxHistMaxParallel, okxHistInFlight);
+    await new Promise(res => setTimeout(res, 20));
+    okxHistInFlight--;
+    if (u.includes('instType=SPOT')) {
+      return new Response(JSON.stringify({ code: '0', data: [{ instId: 'BTC-USDC', ts: '1700000000000', fillSz: '0.1', fillPx: '50000', side: 'buy', tradeId: 't1', fee: '-1', feeCcy: 'USDC' }] }), { status: 200 });
+    }
+    if (u.includes('instType=MARGIN')) {
+      return new Response(JSON.stringify({ code: '0', data: [{ instId: 'ETH-USDC', ts: '1700000001000', fillSz: '1', fillPx: '3000', side: 'sell', tradeId: 't2', fee: '0', feeCcy: 'USDC' }] }), { status: 200 });
+    }
+    if (u.includes('/account/bills')) {
+      return new Response(JSON.stringify({ code: '0', data: [{ type: '1', ccy: 'USDC', balChg: '500', ts: '1700000002000', billId: 'b1' }] }), { status: 200 });
+    }
+    throw new Error('Unexpected fetch URL in OKX history test: ' + u);
+  };
+  r = await worker.fetch(new Request('https://worker.test/history?exchange=okx', { headers: { Origin: env.ALLOWED_ORIGIN, 'X-Caudal-Token': env.TOKEN } }), {
+    ...env, OKX_KEY: 'okx_k', OKX_SECRET: 'okx_s', OKX_PASSPHRASE: 'okx_p'
+  });
+  j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.warnings.length, 0);
+  assert.equal(j.rows.some(x => x.ref === 'okx|t1' && x.asset === 'BTC'), true);
+  assert.equal(j.rows.some(x => x.ref === 'okx|t2' && x.asset === 'ETH'), true);
+  assert.equal(j.rows.some(x => x.ref === 'okx|b|b1' && x.kind === 'deposit'), true);
+  assert.equal(okxHistMaxParallel >= 2, true);
+  assert.equal(okxHistUrls.filter(u => u.startsWith('https://www.okx.com')).length, 1);
+  assert.equal(okxHistUrls.filter(u => u.startsWith('https://eea.okx.com')).length, 3);
 } finally {
   globalThis.fetch = origFetch;
 }

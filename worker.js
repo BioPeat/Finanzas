@@ -564,26 +564,30 @@ async function exchangeHistory(env, ex) {
         throw e;
       }
     };
-    for (const instType of ['SPOT', 'MARGIN']) {
-      try {
-        const fl = await reqOkx('/api/v5/trade/fills-history?instType=' + instType + '&limit=100');
-        for (const f of fl.data || []) {
-          const [base, quote] = String(f.instId || '').split('-');
-          if (!base || !quote) continue;
-          const t = fmtISO(+f.ts || Date.now()), sz = Math.abs(+f.fillSz || 0), px = +f.fillPx || 0;
-          if (!sz || !px) continue;
-          const dir = f.side === 'buy' ? 1 : -1;
-          const ref = ex + '|' + (f.tradeId || f.billId || f.ordId);
-          rows.push({ t, asset: base, change: dir * sz, kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
-          rows.push({ t, asset: quote, change: -dir * (sz * px), kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
-          const fee = Math.abs(+f.fee || 0);
-          if (fee && f.feeCcy) rows.push({ t, asset: f.feeCcy, change: -fee, kind: 'fee', ref, note: 'Comisión OKX' });
-        }
-      } catch (e) { warnings.push('fills ' + instType + ': ' + e.message); }
+    const pSpot = reqOkx('/api/v5/trade/fills-history?instType=SPOT&limit=100');
+    const ready = env.OKX_BASE ? Promise.resolve() : pSpot.catch(() => { });
+    const [spotRes, mgnRes, billsRes] = await Promise.allSettled([
+      pSpot,
+      ready.then(() => reqOkx('/api/v5/trade/fills-history?instType=MARGIN&limit=100')),
+      ready.then(() => reqOkx('/api/v5/account/bills?limit=100'))
+    ]);
+    for (const [instType, res] of [['SPOT', spotRes], ['MARGIN', mgnRes]]) {
+      if (res.status !== 'fulfilled') { warnings.push('fills ' + instType + ': ' + (res.reason?.message || res.reason)); continue; }
+      for (const f of res.value.data || []) {
+        const [base, quote] = String(f.instId || '').split('-');
+        if (!base || !quote) continue;
+        const t = fmtISO(+f.ts || Date.now()), sz = Math.abs(+f.fillSz || 0), px = +f.fillPx || 0;
+        if (!sz || !px) continue;
+        const dir = f.side === 'buy' ? 1 : -1;
+        const ref = ex + '|' + (f.tradeId || f.billId || f.ordId);
+        rows.push({ t, asset: base, change: dir * sz, kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
+        rows.push({ t, asset: quote, change: -dir * (sz * px), kind: 'trade', ref, note: f.side + ' ' + f.instId + ' (' + instType + ')' });
+        const fee = Math.abs(+f.fee || 0);
+        if (fee && f.feeCcy) rows.push({ t, asset: f.feeCcy, change: -fee, kind: 'fee', ref, note: 'Comisión OKX' });
+      }
     }
-    try {
-      const bl = await reqOkx('/api/v5/account/bills?limit=100');
-      for (const b of bl.data || []) {
+    if (billsRes.status === 'fulfilled') {
+      for (const b of billsRes.value.data || []) {
         const tp = String(b.type || ''), ch = +b.balChg || 0;
         if (!ch) continue;
         const t = fmtISO(+b.ts || Date.now()), ref = ex + '|b|' + (b.billId || b.ts);
@@ -593,7 +597,9 @@ async function exchangeHistory(env, ex) {
         else if (tp === '8') rows.push({ t, asset: b.ccy, change: ch, kind: 'deriv', ref, note: 'Funding X-Perps OKX' });
         else if (tp === '22' || tp === '24') rows.push({ t, asset: b.ccy, change: ch, kind: 'move', ref, note: tp === '22' ? 'Préstamo margen' : 'Amortización margen' });
       }
-    } catch (e) { warnings.push('bills: ' + e.message); }
+    } else {
+      warnings.push('bills: ' + (billsRes.reason?.message || billsRes.reason));
+    }
   } else {
     throw new Error('Historial automático disponible para Kraken, KuCoin y OKX; usa CSV para el resto.');
   }
@@ -601,12 +607,59 @@ async function exchangeHistory(env, ex) {
 }
 
 // ---------- Precios gratuitos, OHLCV, radar, búsqueda y noticias ----------
-async function cryptoPrice(sym) {
-  if (['USDT', 'USDC', 'FDUSD', 'DAI', 'BUSD', 'TUSD', 'USDP', 'PYUSD', 'EURC', 'EURI'].includes(sym)) return { usd: 1, chg: 0 };
-  try { const t = await getJSON('https://data-api.binance.vision/api/v3/ticker/24hr?symbol=' + sym + 'USDT'); return { usd: +t.lastPrice, chg: +t.priceChangePercent }; } catch (e) { }
-  try { const t = await getJSON('https://api.kucoin.com/api/v1/market/stats?symbol=' + sym + '-USDT'); if (t.data && +t.data.last) return { usd: +t.data.last, chg: +t.data.changeRate * 100 }; } catch (e) { }
-  try { const t = await getJSON('https://api.kraken.com/0/public/Ticker?pair=' + sym + 'USD'); const v = Object.values(t.result || {})[0]; if (v) return { usd: +v.c[0], chg: (+v.c[0] / +v.o - 1) * 100 }; } catch (e) { }
+const CRYPTO_STABLES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'BUSD', 'TUSD', 'USDP', 'PYUSD', 'EURC', 'EURI']);
+async function cryptoPriceFallback(sym) {
+  const s = encodeURIComponent(sym);
+  try { const t = await getJSON('https://api.kucoin.com/api/v1/market/stats?symbol=' + s + '-USDT'); if (t.data && +t.data.last) return { usd: +t.data.last, chg: +t.data.changeRate * 100 }; } catch (e) { }
+  try { const t = await getJSON('https://api.kraken.com/0/public/Ticker?pair=' + s + 'USD'); const v = Object.values(t.result || {})[0]; if (v) return { usd: +v.c[0], chg: (+v.c[0] / +v.o - 1) * 100 }; } catch (e) { }
   return null;
+}
+async function cryptoPrice(sym, skipBinance = false) {
+  const up = String(sym || '').toUpperCase();
+  if (CRYPTO_STABLES.has(up)) return { usd: 1, chg: 0 };
+  if (!/^[A-Z0-9]{2,15}$/.test(up)) return null;
+  if (!skipBinance) {
+    try { const t = await getJSON('https://data-api.binance.vision/api/v3/ticker/24hr?symbol=' + encodeURIComponent(up + 'USDT')); if (t && t.lastPrice != null) return { usd: +t.lastPrice, chg: +t.priceChangePercent }; } catch (e) { }
+  }
+  return cryptoPriceFallback(up);
+}
+async function cryptoPrices(names) {
+  const out = {}, need = [];
+  for (const raw of names) {
+    const up = String(raw || '').toUpperCase();
+    if (!up) continue;
+    if (CRYPTO_STABLES.has(up)) { out[raw] = { usd: 1, chg: 0 }; continue; }
+    if (!/^[A-Z0-9]{2,15}$/.test(up)) { out[raw] = null; continue; }
+    need.push([raw, up]);
+  }
+  if (!need.length) return out;
+  if (need.length === 1) {
+    const [[raw, up]] = need;
+    out[raw] = await cryptoPrice(up);
+    return out;
+  }
+  let batchOk = false;
+  try {
+    const pairs = [...new Set(need.map(([, up]) => up + 'USDT'))];
+    const arr = await getJSON('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(pairs)));
+    if (Array.isArray(arr)) {
+      batchOk = true;
+      const byPair = new Map();
+      for (const t of arr) {
+        if (t && t.symbol && t.lastPrice != null) byPair.set(t.symbol, { usd: +t.lastPrice, chg: +t.priceChangePercent });
+      }
+      for (const [raw, up] of need) {
+        const hit = byPair.get(up + 'USDT');
+        if (hit) out[raw] = hit;
+      }
+    }
+  } catch (e) { }
+  const missing = need.filter(([raw]) => !(raw in out));
+  if (missing.length) {
+    const vals = await Promise.all(missing.map(([, up]) => cryptoPrice(up, batchOk)));
+    missing.forEach(([raw], i) => { out[raw] = vals[i]; });
+  }
+  return out;
 }
 async function yahoo(sym) {
   const j = await getJSON('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=5d&interval=1d');
@@ -620,7 +673,7 @@ async function eurusd() {
 async function prices(url) {
   const list = k => (url.searchParams.get(k) || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
   const all = async (names, fn) => { const v = await Promise.all(names.map(fn)); return Object.fromEntries(names.map((s, i) => [s, v[i]])); };
-  const [fx, crypto, yh] = await Promise.all([eurusd(), all(list('crypto'), cryptoPrice), all(list('yahoo'), s => yahoo(s).catch(() => null))]);
+  const [fx, crypto, yh] = await Promise.all([eurusd(), cryptoPrices(list('crypto')), all(list('yahoo'), s => yahoo(s).catch(() => null))]);
   return { eurusd: fx, crypto, yahoo: yh };
 }
 async function hist(url) {
@@ -1146,34 +1199,10 @@ async function safeEq(a, b) {
   return diff === 0;
 }
 
-async function sha256Hex(s) {
-  return hex(await crypto.subtle.digest('SHA-256', enc.encode(String(s || ''))));
-}
-
-async function rememberOwner(env, t) {
-  const th = await sha256Hex(t);
-  const cur = await env.CAUDAL.get('auth:owner_sha256');
-  if (!cur || cur !== th) await env.CAUDAL.put('auth:owner_sha256', th);
-}
-async function checkToken(tok, env, origin, allowedOk, isSyncPath, ctx) {
+async function checkToken(tok, env) {
   const t = String(tok || '');
   if (t.length < 20) return false;
-  if (await safeEq(t, env.TOKEN)) {
-    if (isSyncPath && env.CAUDAL) {
-      // El TOKEN ya es correcto: apuntar su huella no tiene que retrasar la respuesta.
-      const job = rememberOwner(env, t);
-      if (ctx?.waitUntil) ctx.waitUntil(job.catch(e => console.error('rememberOwner', String(e?.message || e)))); else await job;
-    }
-    return true;
-  }
-  if (!env.CAUDAL || !allowedOk) return false;
-  const tokHash = await sha256Hex(t);
-  let ownerHash = await env.CAUDAL.get('auth:owner_sha256');
-  if (!ownerHash && isSyncPath) {
-    await env.CAUDAL.put('auth:owner_sha256', tokHash);
-    ownerHash = tokHash;
-  }
-  return !!ownerHash && (await safeEq(tokHash, ownerHash));
+  return await safeEq(t, env.TOKEN);
 }
 
 async function vaultKey(env) {
@@ -1351,9 +1380,7 @@ export default {
       return new Response(JSON.stringify({ error: 'Demasiados intentos fallidos. Espera 1 minuto.' }), { status: 429, headers: { ...H, 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' } });
     }
     const tok = req.headers.get('X-Caudal-Token') || '';
-    const isSyncPath = /^\/sync\/[a-f0-9]{20,64}$/.test(url.pathname);
-    const allowedOk = allowedList.length > 0 && !!origin && originAllowed;
-    if (!(await checkToken(tok, env, origin, allowedOk, isSyncPath, ctx))) {
+    if (!(await checkToken(tok, env))) {
       recordAuthFail(ip);
       return respond({ error: 'TOKEN no coincide. En Ajustes → Vincular otro dispositivo abre el enlace desde tu sesión principal o introduce el TOKEN configurado en Cloudflare.' }, 401);
     }
@@ -1437,7 +1464,13 @@ export default {
         const psuHeaders = ebPsuHeaders(req);
         const b = await readBoundedJSON(req, 64 * 1024);
         const redir = String(b.redirectUrl || '').trim();
-        if (!/^https:\/\//i.test(redir) || (allowedList.length && !allowedList.some(a => redir.toLowerCase().startsWith(a.toLowerCase())))) {
+        let redirUrl = null;
+        try { redirUrl = new URL(redir); } catch (e) { }
+        const redirOrigin = redirUrl ? redirUrl.origin.toLowerCase() : '';
+        const redirOk = !!redirUrl && redirUrl.protocol === 'https:' && (!allowedList.length || allowedList.some(a => {
+          try { return new URL(a).origin.toLowerCase() === redirOrigin; } catch (e) { return a.toLowerCase() === redirOrigin; }
+        }));
+        if (!redirOk) {
           return respond({ error: 'redirectUrl no permitida' }, 400);
         }
         const country = (b.country || 'ES').toUpperCase();
