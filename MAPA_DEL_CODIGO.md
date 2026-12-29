@@ -39,27 +39,27 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `markStamp(grp, key)` · js/state.js:345
 - `touchSetting(key)` · js/state.js:347
 - `stampChanges(before, snap)` · js/state.js:348
-- `change(fn, msg)` · js/state.js:379
-- `undo()` · js/state.js:388
-- `toast(text, canUndo = false)` · js/state.js:397
-### Sincronización cifrada entre dispositivos · línea 402
-- `b64u(b)` · js/state.js:403
-- `syncKey()` · js/state.js:405
-- `syncId()` · js/state.js:406
-- `syncPayload()` · js/state.js:408
-- `encrypt(obj)` · js/state.js:409
-- `decrypt(s)` · js/state.js:415
-- `snapWins(a, b)` · js/state.js:421
-- `mergeStates(local, remote)` · js/state.js:425
-- `scheduleSync(ms = 1500)` · js/state.js:456
-- `syncNow(manual = false)` · js/state.js:457
-- `ago(t)` · js/state.js:517
-- `paintSync()` · js/state.js:518
-- `pairLink()` · js/state.js:525
-- `isSafeWorkerUrl(u)` · js/state.js:531
-- `readPair()` · js/state.js:540
-- `instKey(a)` · js/state.js:575
-- `assetColor(sym)` · js/state.js:585
+- `change(fn, msg)` · js/state.js:376
+- `undo()` · js/state.js:385
+- `toast(text, canUndo = false)` · js/state.js:394
+### Sincronización cifrada entre dispositivos · línea 399
+- `b64u(b)` · js/state.js:400
+- `syncKey()` · js/state.js:402
+- `syncId()` · js/state.js:403
+- `syncPayload()` · js/state.js:405
+- `encrypt(obj)` · js/state.js:406
+- `decrypt(s)` · js/state.js:412
+- `snapWins(a, b)` · js/state.js:418
+- `mergeStates(local, remote)` · js/state.js:422
+- `scheduleSync(ms = 1500)` · js/state.js:453
+- `syncNow(manual = false)` · js/state.js:454
+- `ago(t)` · js/state.js:514
+- `paintSync()` · js/state.js:515
+- `pairLink()` · js/state.js:522
+- `isSafeWorkerUrl(u)` · js/state.js:528
+- `readPair()` · js/state.js:537
+- `instKey(a)` · js/state.js:572
+- `assetColor(sym)` · js/state.js:582
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1

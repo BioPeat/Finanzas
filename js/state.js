@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 35, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 36, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -350,23 +350,20 @@ function stampChanges(before, snap) {
   for (const k of LISTS) {
     const prev = snap ? snap.prevMaps[k] : new Map((before[k] || []).map(x => [x.id, x]));
     const arr = state[k], len = arr.length;
-    let matchedPrev = 0, nowIds = null;
+    const seen = prev.size ? new Set() : null;
     for (let i = 0; i < len; i++) {
       const x = arr[i];
       if (!x.id) continue;
       let p = prev.get(x.id);
       if (p !== undefined) {
-        matchedPrev++;
+        seen.add(x.id);
         if (snap && p === JSON.stringify(x)) continue;
       }
-      if (nowIds) nowIds.add(x.id);
       p = obj(p);
       if (!p || strip(p) !== strip(x)) x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
     }
-    if (matchedPrev < prev.size) {
-      nowIds = new Set();
-      for (let i = 0; i < len; i++) if (arr[i].id) nowIds.add(arr[i].id);
-      for (const [id, p] of prev) if (id && !nowIds.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
+    if (seen && seen.size < prev.size) {
+      for (const [id, p] of prev) if (id && !seen.has(id)) state.deleted[id] = Math.max(now, (obj(p)._m || 0) + 1);
     }
   }
   for (const k of MAPS) {
