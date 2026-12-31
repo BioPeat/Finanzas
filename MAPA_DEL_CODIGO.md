@@ -124,21 +124,21 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `dailyFlow(m)` · js/finance.js:678
 - `goalSaved(g)` · js/finance.js:689
 - `describeApiAlert(raw)` · js/finance.js:691
-- `oddSpends()` · js/finance.js:706
-- `alerts()` · js/finance.js:726
-### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 758
-- `cuotaAhorro(base)` · js/finance.js:760
-- `matchTransfers(L)` · js/finance.js:761
-- `taxGroups()` · js/finance.js:784
-- `taxPrefetch(onStep)` · js/finance.js:789
-- `taxCompute()` · js/finance.js:800
-- `costBasis()` · js/finance.js:849
-- `balancesAt(date)` · js/finance.js:856
-- `modelo721(year)` · js/finance.js:857
-- `taxSummary(year, extra = 0)` · js/finance.js:863
-- `byCoin(disp)` · js/finance.js:868
-- `taxCSV(year)` · js/finance.js:869
-- `taxAIText(year)` · js/finance.js:878
+- `oddSpends()` · js/finance.js:707
+- `alerts()` · js/finance.js:727
+### Fiscalidad España (FIFO, base del ahorro, Modelo 721) · línea 759
+- `cuotaAhorro(base)` · js/finance.js:761
+- `matchTransfers(L)` · js/finance.js:762
+- `taxGroups()` · js/finance.js:785
+- `taxPrefetch(onStep)` · js/finance.js:790
+- `taxCompute()` · js/finance.js:801
+- `costBasis()` · js/finance.js:850
+- `balancesAt(date)` · js/finance.js:857
+- `modelo721(year)` · js/finance.js:858
+- `taxSummary(year, extra = 0)` · js/finance.js:864
+- `byCoin(disp)` · js/finance.js:869
+- `taxCSV(year)` · js/finance.js:870
+- `taxAIText(year)` · js/finance.js:879
 
 ## js/charts.js
 ### Estado de interfaz y gráficos interactivos SVG (propios, sin librerías) · línea 1
@@ -213,34 +213,34 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `resetWorkerRoute()` · js/connectors.js:6
 - `workerEndpoints()` · js/connectors.js:7
 - `rememberWorkerMirrors(info)` · js/connectors.js:16
-- `api(path, opts = {})` · js/connectors.js:27
-- `syncBalances(manual = false)` · js/connectors.js:66
-- `syncExchangeHistory(ex)` · js/connectors.js:105
-- `syncOnChainWallets(manual = false)` · js/connectors.js:126
-### Open Banking PSD2 gratuito (Enable Banking) · línea 149
-- `isFileImportSrc(src)` · js/connectors.js:150
-- `hasUploadedBankExcel(accId)` · js/connectors.js:154
-- `purgeBankExcelForAccount(acc, opts = { removeSiblingExcelAccounts: tru)` · js/connectors.js:157
-- `purgeBankExcelByAccId(accId)` · js/connectors.js:185
-- `reconcileEnableBankingAccounts()` · js/connectors.js:196
-- `openBankConnectModal(initialFilter = '')` · js/connectors.js:231
-- `startBankAuth(aspspName, country, maxValidSec = 0)` · js/connectors.js:263
-- `quickAuthorizeSantander()` · js/connectors.js:284
-- `handleBankCallback()` · js/connectors.js:300
-- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:364
-- `saveVaultCredentials(group, opts = {})` · js/connectors.js:504
-- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:567
-- `openCloudBackups()` · js/connectors.js:683
-- `restoreCloudBackup(ts)` · js/connectors.js:698
-### Vincular otro dispositivo (enlace, compartir o QR) · línea 719
-- `qrMatrix(text)` · js/connectors.js:720
-- `qrSVG(text)` · js/connectors.js:767
-- `pairDevice(how)` · js/connectors.js:771
-### Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) · línea 786
-- `pushPlan()` · js/connectors.js:788
-- `uploadPushPlan(sub = null)` · js/connectors.js:798
-- `schedulePushPlan()` · js/connectors.js:807
-- `setPush(on)` · js/connectors.js:811
+- `api(path, opts = {})` · js/connectors.js:28
+- `syncBalances(manual = false)` · js/connectors.js:67
+- `syncExchangeHistory(ex)` · js/connectors.js:106
+- `syncOnChainWallets(manual = false)` · js/connectors.js:127
+### Open Banking PSD2 gratuito (Enable Banking) · línea 150
+- `isFileImportSrc(src)` · js/connectors.js:151
+- `hasUploadedBankExcel(accId)` · js/connectors.js:155
+- `purgeBankExcelForAccount(acc, opts = { removeSiblingExcelAccounts: tru)` · js/connectors.js:158
+- `purgeBankExcelByAccId(accId)` · js/connectors.js:186
+- `reconcileEnableBankingAccounts()` · js/connectors.js:197
+- `openBankConnectModal(initialFilter = '')` · js/connectors.js:232
+- `startBankAuth(aspspName, country, maxValidSec = 0)` · js/connectors.js:264
+- `quickAuthorizeSantander()` · js/connectors.js:285
+- `handleBankCallback()` · js/connectors.js:301
+- `syncConnectedBanks(manual = false, opts = {})` · js/connectors.js:365
+- `saveVaultCredentials(group, opts = {})` · js/connectors.js:505
+- `openConnectHub(initialTab = 'bancos')` · js/connectors.js:568
+- `openCloudBackups()` · js/connectors.js:684
+- `restoreCloudBackup(ts)` · js/connectors.js:699
+### Vincular otro dispositivo (enlace, compartir o QR) · línea 720
+- `qrMatrix(text)` · js/connectors.js:721
+- `qrSVG(text)` · js/connectors.js:768
+- `pairDevice(how)` · js/connectors.js:772
+### Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) · línea 787
+- `pushPlan()` · js/connectors.js:789
+- `uploadPushPlan(sub = null)` · js/connectors.js:799
+- `schedulePushPlan()` · js/connectors.js:808
+- `setPush(on)` · js/connectors.js:812
 
 ## js/strategy.js
 ### Plan Interactivo Multi-Exchange (OKX Spot Margin + Kraken + Derivados) · línea 1
@@ -433,8 +433,8 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 ### Acciones centralizadas · línea 710
 - `confirmTwice(el)` · js/app.js:711
 - `act(a, el)` · js/app.js:735
-- `openShared()` · js/app.js:1073
-- `afterRender()` · js/app.js:1082
-- `refreshAll(force)` · js/app.js:1111
-- `readWorkerInputs(allowEmpty)` · js/app.js:1122
-- `init()` · js/app.js:1138
+- `openShared()` · js/app.js:1077
+- `afterRender()` · js/app.js:1086
+- `refreshAll(force)` · js/app.js:1115
+- `readWorkerInputs(allowEmpty)` · js/app.js:1126
+- `init()` · js/app.js:1143

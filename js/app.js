@@ -889,8 +889,12 @@ async function act(a, el) {
     }
     case 'acc-del': if (!confirmTwice(el)) return; closeChg(() => { state.accounts = state.accounts.filter(a => a.id !== id); state.tx = state.tx.filter(t => t.acc !== id); state.ledger = state.ledger.filter(l => l.acc !== id); delete state.apiBal[id]; state.deleted[id] = Date.now(); if (activeAccId === id) activeAccId = ''; }, 'Cuenta eliminada'); break;
     case 'wipe': if (!confirmTwice(el)) return; localStorage.removeItem(BOOT); { const keep = clone(state.settings); change(() => { state = defaults(); state.settings = keep; }, 'Datos borrados'); } break;
-    case 'gen-token': $('set-token').value = randKey(24); $('set-token').dataset.fresh = '1'; toast('TOKEN nuevo generado y enmascarado. Cópialo y cámbialo también en Cloudflare.'); break;
-    case 'copy-token': { const t = val('set-token'); if (!t) return toast('Primero genera o pega un TOKEN nuevo.'); await copyText(t, 'TOKEN nuevo copiado. Pégalo como secreto TOKEN en Cloudflare.'); break; }
+    case 'gen-token': $('set-token').value = randKey(24); $('set-token').dataset.fresh = '1'; toast('TOKEN nuevo generado. Cópialo, ponlo en Cloudflare y pulsa «Guardar y probar» para empezar a usarlo.'); break;
+    case 'copy-token': {
+      const nuevo = val('set-token').trim(), t = nuevo || state.settings.token; if (!t) return toast('Aún no hay TOKEN: genera o pega uno.');
+      try { await navigator.clipboard.writeText(t); toast(nuevo ? 'TOKEN nuevo copiado. Ponlo en Cloudflare y pulsa «Guardar y probar».' : 'TOKEN guardado copiado.'); } catch (e) { toast('El navegador no ha dejado copiar el TOKEN.'); } // nunca se pinta en pantalla
+      break;
+    }
     case 'copy-worker': try { const r = await fetch('worker.js', { cache: 'no-store' }); if (!r.ok) throw 0; await copyText(await r.text(), 'Código del Worker copiado.'); } catch (e) { toast('No encuentro worker.js junto a la app.'); } break;
     case 'worker-test': {
       if (!readWorkerInputs(true)) break;
@@ -1131,7 +1135,8 @@ function readWorkerInputs(allowEmpty) {
     if (fb && !isSafeWorkerUrl(fb)) { toast('La URL de respaldo debe usar https://'); return false; }
     state.settings.workerFallback = fb;
   }
-  if (tEl && tEl.value.trim()) state.settings.token = tEl.value.trim();
+  // Un TOKEN recién generado solo sustituye al guardado con «Guardar y probar»
+  if (tEl && tEl.value.trim() && (allowEmpty || tEl.dataset.fresh !== '1')) state.settings.token = tEl.value.trim();
   return true;
 }
 

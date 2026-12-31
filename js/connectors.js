@@ -24,6 +24,7 @@ function rememberWorkerMirrors(info) {
   }
 }
 
+const TOKEN_ERR = 'Tu servidor no reconoce el TOKEN de este dispositivo. Si Finanzas funciona en otro dispositivo, abre allí Ajustes y pulsa «Vincular con QR». Si no funciona en ninguno, pulsa «Copiar TOKEN» en Ajustes y ponlo en Cloudflare como secreto TOKEN.';
 async function api(path, opts = {}) {
   flushPending(); // local primero: lo pendiente se guarda antes de usar la red
   const bases = workerEndpoints();
@@ -38,7 +39,7 @@ async function api(path, opts = {}) {
       const r = await fetch(base + path, { method: opts.method || 'GET', body: opts.body, headers: { 'X-Caudal-Token': state.settings.token || '', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, signal: ctl.signal });
       if (((r.status >= 520 && r.status <= 530) || (r.status === 504 && (!opts.method || opts.method === 'GET'))) && hasMore) continue;
       const j = await r.json().catch(() => null);
-      if (r.status === 401) throw httpErr((j && j.error) || 'El código TOKEN no coincide. Revísalo en Ajustes.', r.status, j);
+      if (r.status === 401) throw httpErr(TOKEN_ERR, r.status, j);
       if (r.status === 403) throw httpErr('Origen bloqueado. En Cloudflare, ALLOWED_ORIGIN debe ser exactamente ' + location.origin + ' (sin barra final). Guarda y vuelve a desplegar el Worker.', r.status, j);
       if (r.status === 404 && !j?.error) throw httpErr('Ruta no disponible en el Worker (actualiza worker.js a w6 en Cloudflare).', r.status, j);
       if (!r.ok) throw httpErr((j && j.error) || ('Error del Worker (' + r.status + ')'), r.status, j);
@@ -780,7 +781,7 @@ function pairDevice(how) {
     const wipe = () => { clearTimeout(tm); if ($('qr-box')) $('qr-box').innerHTML = '<p class="muted">Código caducado. Vuelve a pulsar «Vincular con QR».</p>'; }, tm = setTimeout(wipe, 60e3);
     $('modal').addEventListener('close', wipe, { once: true });
   }
-  syncNow(how !== 'qr');
+  syncNow(how === 'share'); // al copiar, un fallo de sincronización no debe tapar «Enlace copiado»
 }
 
 // ===== Avisos con la app cerrada (Web Push; los comprueba el Worker cada 10 minutos) =====

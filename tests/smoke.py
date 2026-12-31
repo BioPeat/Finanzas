@@ -398,6 +398,26 @@ async def browser_checks():
           return hasObj&&domOk;
         })()""")
         ok('Avisos muestran título claro y botones de acción') if alert_ui_ok else fail('Avisos accionables fallaron')
+        tok_ok = await ev("""(async()=>{
+          const s=state.settings,keep={...s},prevE=state.apiErrors,prevS=state.syncError,prevSt=syncState,o={};let copied='';
+          const cb=Object.getOwnPropertyDescriptor(navigator,'clipboard');Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{copied=t}}});
+          const w=ms=>new Promise(r=>setTimeout(r,ms));
+          s.worker='https://worker.test';s.token='TOKEN-GUARDADO-MALO';s.sync=randKey(32);go('ajustes');render();
+          document.querySelector('[data-act="copy-token"]').click();await w(50);o.copiaGuardado=copied==='TOKEN-GUARDADO-MALO';
+          document.querySelector('[data-act="gen-token"]').click();const nuevo=$('set-token').value;
+          document.querySelector('[data-act="copy-token"]').click();await w(50);o.copiaNuevo=copied===nuevo&&nuevo.length===32;
+          document.querySelector('[data-act="pair"][data-id="copy"]').click();await w(500);
+          const p=JSON.parse(new TextDecoder().decode(ub64(copied.split('#pair=')[1])));
+          o.enlaceConGuardado=p.t==='TOKEN-GUARDADO-MALO'&&s.token==='TOKEN-GUARDADO-MALO';
+          o.avisoCopiado=/Enlace copiado/.test($('toast')?.textContent||document.body.textContent);
+          o.error=state.syncError===TOKEN_ERR;
+          state.apiErrors=[TOKEN_ERR];syncState='err';
+          o.unSoloAviso=alerts().filter(a=>/no reconoce|sincronizar dispositivos/.test(a.title)).length===1;
+          o.sinPintar=!document.body.innerHTML.includes('TOKEN-GUARDADO-MALO');
+          if(cb)Object.defineProperty(navigator,'clipboard',cb);else delete navigator.clipboard;
+          clearTimeout(syncRetryTimer);clearTimeout(syncTimer);for(const k of Object.keys(s))if(!(k in keep))delete s[k];Object.assign(s,keep);
+          state.apiErrors=prevE;state.syncError=prevS;syncState=prevSt;save(false);go('resumen');return o})()""")
+        ok('TOKEN: copiar, enlace y aviso claros') if all(tok_ok.values()) else fail(f'TOKEN: {tok_ok}')
         al_ok = await ev("alertGroups([{id:'a',lvl:'err',txt:'Conexión: Kraken: bloqueo SSL (HTTP 526). Detalle.'},{id:'b',lvl:'err',txt:'Conexión: Kraken Futures: bloqueo SSL (HTTP 526). Detalle.'}]).length===1")
         ok('Avisos repetidos de varias cuentas se agrupan en uno') if al_ok else fail('Agrupación de avisos falló')
         deriv_dedup_ok = await ev("""(()=>{

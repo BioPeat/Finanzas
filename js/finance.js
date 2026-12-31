@@ -694,6 +694,7 @@ function describeApiAlert(raw) {
   const exName = s.split(':')[0].trim() || 'Conexión';
   const retry = { actionLabel: 'Reintentar', actionAttr: 'data-act="refresh"' };
   const conn = { secondaryLabel: 'Conexiones', secondaryAttr: 'data-act="connect-hub" data-id="' + hubTab + '"' };
+  if (s === TOKEN_ERR) return { title: 'Tu servidor no reconoce este dispositivo', desc: s, actionLabel: 'Ir a Ajustes', actionAttr: 'data-go="ajustes"', secondaryLabel: 'Reintentar', secondaryAttr: 'data-act="refresh"' };
   if (/526|ssl/i.test(s)) {
     const isKr = /kraken/i.test(low);
     return { title: isKr ? exName + ': bloqueo SSL desde Cloudflare (HTTP 526)' : exName + ' no respondió (error SSL 526)', desc: isKr ? 'Cloudflare Workers rechaza el certificado interno de Kraken aunque funcione en tu navegador. Tus datos previos siguen guardados; configura un relé gratuito (KRAKEN_BASE) o importa CSV.' : 'Fallo del servidor al validar SSL. Tus datos previos siguen guardados; pulsa Reintentar o revisa tus claves.', ...retry, ...conn };
@@ -749,7 +750,7 @@ function alerts() {
   for (const r of nw.rows) { const p = state.prices[r.asset]; if (p && p.chg != null && Math.abs(p.chg) >= 8 && r.eur > nw.total * 0.05) add('mv|' + r.asset + '|' + td, p.chg < 0 ? 'err' : 'ok', r.asset + ' ' + pct(p.chg) + ' en 24 h (' + nf(r.eur, 0) + ' € en ' + accName(r.acc) + ').', r.asset + ' ' + pct(p.chg) + ' en 24 h', nf(r.eur, 0) + ' € en ' + accName(r.acc) + '.', 'Ver activo', 'data-asset="' + esc(r.asset) + '"'); }
   if (nw.unpriced.length) { const syms = [...new Set(nw.unpriced.map(r => r.asset))].join(', '); add('np|' + nw.unpriced.map(r => r.asset).join(), 'info', 'Sin precio: ' + syms + '. Revisa su ticker en Mercados.', 'Activos sin cotización', syms + ' no tienen precio en vivo.', 'Ir a Mercados', 'data-go="inversiones"'); }
   for (const e of state.apiErrors || []) { const d = describeApiAlert(e); add('api|' + e, 'err', 'Conexión: ' + e, d.title, d.desc, d.actionLabel, d.actionAttr, d); }
-  if (state.settings.sync && syncState === 'err') add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), 'Error al sincronizar dispositivos', state.syncError || 'No se pudo subir o descargar la copia cifrada.', 'Reintentar', 'data-act="sync-now"');
+  if (state.settings.sync && syncState === 'err' && !(state.apiErrors || []).includes(state.syncError)) add('sync|err', 'err', 'La sincronización falló: ' + (state.syncError || ''), 'Error al sincronizar dispositivos', state.syncError || 'No se pudo subir o descargar la copia cifrada.', 'Reintentar', 'data-act="sync-now"');
   const lastTx = txIndex().last; if (state.accounts.some(a => a.kind === 'bank') && lastTx && lastTx < addDays(td, -20)) add('old|' + m, 'info', 'El último movimiento bancario es del ' + fmtDate(lastTx) + '. Actualiza o importa el extracto.', 'Extracto bancario desactualizado', 'Último movimiento del ' + fmtDate(lastTx) + '.', 'Actualizar', 'data-act="refresh"');
   if (typeof strategyAlerts === 'function') for (const a of strategyAlerts()) add(a.id, a.lvl, a.txt, a.title, a.desc, a.actionLabel, a.actionAttr, a);
   return out;
