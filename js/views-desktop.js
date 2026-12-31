@@ -172,7 +172,7 @@ function accMeta(a, rows) {
   const tagHTML = (a.ebUid && a.ebLastError) || apiErr ? tag('revisar', 'err')
     : ebExp ? tag('renovar', 'warn')
     : (a.ebPending && !a.ebUid) ? tag('conectar PSD2', 'warn')
-    : auto ? '<span class="live-tag" title="Se actualiza solo">' + (syncTs ? ago(syncTs) : 'en vivo') + '</span>'
+    : auto ? '<span class="live-tag' + (syncTs && Date.now() - syncTs > 2 * 36e5 ? ' stale" title="Saldo sin actualizar">' : '" title="Se actualiza solo">') + (syncTs ? ago(syncTs) : 'en vivo') + '</span>'
     : tag(esc(KIND_NAMES[a.kind] || ''));
   const sub = (a.ebPending && !a.ebUid) ? 'Autorizar en Enable Banking' : (a.ebUid && a.ebLastError) ? 'Error PSD2 · toca para ver' : apiErr ? 'Sin conexión · último dato guardado' : (iban4 && !hasIbanInName) ? '•••• ' + iban4 : a.address ? a.address.slice(0, 6) + '…' + a.address.slice(-4) : n ? n + ' ' + (n === 1 ? 'activo' : 'activos') : lastTx ? 'Últ. mov. ' + fmtDate(lastTx, { day: 'numeric', month: 'short' }) : auto ? 'Sin activos' : 'Saldo manual';
   return { v, ik, tagHTML, sub };

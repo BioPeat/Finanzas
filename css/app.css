@@ -525,6 +525,7 @@ html[data-theme=dark] .av{background:color-mix(in srgb,var(--av) 22%,transparent
 .acc-title .av{margin-right:2px}
 .live-tag{gap:5px;font-size:12px;font-weight:580;color:var(--ink3);white-space:nowrap}
 .live-tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--up)}
+.live-tag.stale::before{background:var(--warn)}
 /* Dónde está tu dinero */
 .split-card{gap:2px}
 .split-bar{display:flex;gap:3px;height:10px;border-radius:99px;overflow:hidden;margin:2px 0 8px}
