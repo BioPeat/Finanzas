@@ -174,6 +174,7 @@ function txIsLikelySettlementDup(a, b) {
   if (na !== nb) return false;
   if (a.extId && b.extId && a.extId === b.extId) return true;
   if (na.length < 4) return false;
+  if (a.extId && b.extId && a.date === b.date && !/\b\d{2}:\d{2}\b/.test(a.desc)) return false;
   if (a.extId && b.extId && a.extId !== b.extId && a.bal != null && b.bal != null && Math.abs(a.bal - b.bal) >= 0.01) return false;
   const diff = txDaysDiff(a.date, b.date);
   if (diff === 0) {
@@ -246,8 +247,8 @@ function _findBankDuplicatePairsRaw(txList, onlyAccId = '', distinct = null) {
 // sameExt: solo el mismo movimiento del banco guardado dos veces
 function dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = '', onlyEb = false, distinct = null, sameExt = false } = {}) {
   let pool = onlyEb || sameExt ? (stateObj.tx || []).filter(t => t.src === 'enablebanking') : (stateObj.tx || []);
-  if (sameExt) pool = [...groupBy(pool, t => t.extId ? t.acc + '|' + t.extId : txKey(t)).values()].filter(g => g.length > 1).flat();
-  const { pairs } = findBankDuplicatePairs(pool, onlyAccId, distinct);
+  const groups = !sameExt ? null : [...groupBy(pool, t => t.extId ? t.acc + '|' + t.extId : txKey(t)).values()].filter(g => g.length > 1);
+  const lim = distinct ? addDays(today(), -55) : '', pairs = groups ? groups.flatMap(g => findBankDuplicatePairs(g, onlyAccId).pairs) : findBankDuplicatePairs(distinct ? pool.filter(t => t.date >= lim) : pool, onlyAccId, distinct).pairs;
   if (!pairs.length) return 0;
   const dropSet = new Set();
   const now = Date.now();
