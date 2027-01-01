@@ -255,7 +255,8 @@ function dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = '', 
   for (const { keep, drop } of pairs) {
     dropSet.add(drop.id);
     if (drop.note && !keep.note) keep.note = drop.note;
-    if ((keep.cat === 'otros' || keep.cat === 'otros_in') && drop.cat && drop.cat !== 'otros' && drop.cat !== 'otros_in') keep.cat = drop.cat;
+    if ((drop._m || 0) > (keep._m || 0) && drop.cat) keep.cat = drop.cat;
+    else if ((keep.cat === 'otros' || keep.cat === 'otros_in') && drop.cat && drop.cat !== 'otros' && drop.cat !== 'otros_in') keep.cat = drop.cat;
     if (!keep.extId && drop.extId) keep.extId = drop.extId;
     if (keep.bal == null && drop.bal != null) keep.bal = drop.bal;
     keep._m = now;

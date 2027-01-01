@@ -220,6 +220,12 @@ function priceEUR(sym) {
   if (FIAT.includes(sym)) { const r = fx(sym); return r ? 1 / r : 0; }
   return state.prices[sym]?.eur || 0;
 }
+function txEur(t) {
+  const cur = (accById(t.acc)?.currency || 'EUR').toUpperCase();
+  if (cur === 'EUR') return +t.amount || 0;
+  const r = cur === 'USD' ? (state.prices.EURUSD?.rate || state.prices.EURUSD?.eur || 0) : (state.prices['EUR' + cur]?.rate || 0);
+  return r > 0 ? (+t.amount || 0) / r : null;
+}
 const isCryptoish = s => { const c = assetCls(s); return c === 'crypto' || c === 'stable'; };
 const isIndexSym = s => state.assets[s]?.cls === 'index' || /^\^/.test(String(s || '')) || /=F$|=X$/i.test(String(s || ''));
 function fmtAssetPrice(sym, eur) {
@@ -569,13 +575,17 @@ function invSeries(days) {
 }
 
 // ===== Flujo mensual, previsiones y alertas =====
-function monthTotals(m = monthKey(today())) {
-  return txMemo('mt:' + m, () => {
-    const t = flowOf(m);
-    const inc = sum(t.filter(x => x.amount > 0 && catById(x.cat).kind === 'income').map(x => x.amount));
-    const exp = -sum(t.filter(x => x.amount < 0).map(x => x.amount));
-    const byCat = {}; for (const x of t) if (x.amount < 0) byCat[x.cat] = (byCat[x.cat] || 0) - x.amount;
-    return { inc, exp, save: inc - exp, rate: inc ? (inc - exp) / inc * 100 : null, byCat, n: t.length };
+function monthTotals(m = monthKey(today()), until = '') {
+  return calcMemo('mt:' + m + (until ? ':' + until : ''), () => {
+    const t = until ? flowOf(m).filter(x => x.date <= until) : flowOf(m);
+    let inc = 0, exp = 0, noFx = 0; const byCat = {};
+    for (const x of t) {
+      const a = txEur(x);
+      if (a == null) { noFx++; continue; }
+      if (a > 0 && catById(x.cat).kind === 'income') inc += a;
+      else if (a < 0) { exp -= a; byCat[x.cat] = (byCat[x.cat] || 0) - a; }
+    }
+    return { inc, exp, save: inc - exp, rate: inc ? (inc - exp) / inc * 100 : null, byCat, n: t.length, noFx };
   });
 }
 function lastMonths(n) { const m = monthKey(today()), out = []; for (let i = n - 1; i >= 0; i--) out.push(monthAdd(m, -i)); return out; }
@@ -613,18 +623,17 @@ function recurring() {
   });
 }
 function avgMonthlyExpense() {
-  return txMemo('avgExp', () => {
-    const closed = lastMonths(4).slice(0, 3).map(monthTotals).filter(t => t.n >= 3 && t.exp > 0);
-    const ms = closed.length ? closed : lastMonths(3).map(monthTotals).filter(t => t.exp > 0);
+  return calcMemo('avgExp', () => {
+    const closed = lastMonths(4).slice(0, 3).map(m => monthTotals(m)).filter(t => t.n >= 3 && t.exp > 0);
+    const ms = closed.length ? closed : lastMonths(3).map(m => monthTotals(m)).filter(t => t.exp > 0);
     return ms.length ? sum(ms.map(t => t.exp)) / ms.length : monthTotals(monthKey(today())).exp;
   });
 }
 function cushion() { const e = avgMonthlyExpense(), bankCash = sum(netWorth().rows.filter(r => r.bank).map(r => r.eur)); return e > 0 ? bankCash / e : null; }
 function pace() {
-  return txMemo('pace', () => {
+  return calcMemo('pace', () => {
     const t = today(), d = +t.slice(8), m = monthKey(t), pm = monthAdd(m, -1), lim = pm + '-' + String(d).padStart(2, '0');
-    const spent = (mm, until) => -sum(flowOf(mm).filter(x => x.amount < 0 && x.date <= until).map(x => x.amount));
-    const now = spent(m, t), prev = spent(pm, lim); return { now, prev, diff: prev ? (now - prev) / prev * 100 : null };
+    const now = monthTotals(m, t).exp, prev = monthTotals(pm, lim).exp; return { now, prev, diff: prev ? (now - prev) / prev * 100 : null };
   });
 }
 function upcoming(days = 31) {
@@ -676,19 +685,20 @@ function safeToSpend() {
   return { per: Math.min(monthRoom, capByBal) / left, left, floor, f };
 }
 function dailySpend(m) {
-  return txMemo('ds:' + m, () => {
+  return calcMemo('ds:' + m, () => {
     const out = {};
-    for (const x of flowOf(m)) if (x.amount < 0) out[x.date] = (out[x.date] || 0) - x.amount;
+    for (const x of flowOf(m)) { const a = txEur(x); if (a != null && a < 0) out[x.date] = (out[x.date] || 0) - a; }
     return out;
   });
 }
 function dailyFlow(m) {
-  return txMemo('df:' + m, () => {
+  return calcMemo('df:' + m, () => {
     const out = {};
     for (const x of flowOf(m)) {
+      const a = txEur(x); if (a == null) continue;
       const d = out[x.date] || (out[x.date] = { inc: 0, exp: 0 });
-      if (x.amount < 0) d.exp -= x.amount;
-      else if (x.amount > 0 && catById(x.cat).kind === 'income') d.inc += x.amount;
+      if (a < 0) d.exp -= a;
+      else if (a > 0 && catById(x.cat).kind === 'income') d.inc += a;
     }
     return out;
   });
@@ -805,19 +815,24 @@ async function taxPrefetch(onStep) {
   save(false); return todo.length;
 }
 const histEUR = (s, t) => s === 'EUR' || EUR_STABLE.includes(s) ? 1 : state.hist[s + '|' + t.slice(0, 13).replace(' ', 'T')] || null;
+function taxLocalDate(t) {
+  const s = String(t || ''); if (s.length <= 10) return s;
+  const d = new Date(s.includes('T') ? (/[Z+-]\d*$/.test(s) ? s : s + 'Z') : s.replace(' ', 'T') + 'Z');
+  return isFinite(d) ? localDate(d) : s.slice(0, 10);
+}
 function taxCompute() {
   return calcMemo('taxComp', () => {
   const { groups } = taxGroups(), lots = {}, years = {}, missingPrice = new Set(), gaps = [];
   const Y = y => years[y] = years[y] || { disp: [], rewards: [], derivs: [], gain: 0, loss: 0, rew: 0, der: 0, marginInt: 0 };
-  const consume = (asset, qty, t, refId) => {
+  const consume = (asset, qty, t, refId, d) => {
     let need = qty, cost = 0, missing = 0; const q = lots[asset] = lots[asset] || [];
     while (need > 1e-12 && q.length) { const lot = q[0], take = Math.min(need, lot.qty); cost += lot.cpu * take; if (lot.missing) missing += take; lot.qty -= take; need -= take; if (lot.qty <= 1e-12) q.shift(); }
-    if (need > 1e-9) { missing += need; gaps.push({ type: 'sin_compra', asset, qty: need, t, id: refId }); }
+    if (need > 1e-9) { missing += need; gaps.push({ type: 'sin_compra', asset, qty: need, t, d, id: refId }); }
     return { cost, missing };
   };
   const addLot = (asset, qty, cost, t, missing = false) => { (lots[asset] = lots[asset] || []).push({ qty, cpu: qty ? cost / qty : 0, t, missing }); };
   for (const g of groups) {
-    const t = g[0].t, y = t.slice(0, 4), kind = g.some(l => l.kind === 'trade') ? 'trade' : g[0].kind;
+    const t = g[0].t, d = taxLocalDate(t), y = d.slice(0, 4), kind = g.some(l => l.kind === 'trade') ? 'trade' : g[0].kind;
     if (kind === 'trade') {
       const main = g.filter(l => l.kind !== 'fee'), fees = g.filter(l => l.kind === 'fee');
       const eurLegs = main.filter(l => l.asset === 'EUR'), neg = main.filter(l => l.change < 0 && l.asset !== 'EUR'), pos = main.filter(l => l.change > 0 && l.asset !== 'EUR');
@@ -828,28 +843,28 @@ function taxCompute() {
       const isFiat = l => FIAT.includes(l.asset), toFiat = eurLegs.length || pos.some(isFiat), fiatOut = sum(eurLegs.map(l => l.change)) < 0 || neg.some(isFiat);
       const negV = neg.map(l => Math.abs(l.change) * (histEUR(l.asset, t) || 1)), nv = sum(negV) || 1;
       neg.forEach((l, i) => {
-        if (FIAT.includes(l.asset)) return; const share = negV[i] / nv, proceeds = V * share - (pos.every(isFiat) ? feeEUR * share : 0), c = consume(l.asset, Math.abs(l.change), t, l.id);
-        const row = { t, asset: l.asset, qty: Math.abs(l.change), proceeds, cost: c.cost, gain: proceeds - c.cost, missing: c.missing, contra: toFiat ? 'fiat' : 'cripto', acc: l.acc };
+        if (FIAT.includes(l.asset)) return; const share = negV[i] / nv, proceeds = V * share - (pos.every(isFiat) ? feeEUR * share : 0), c = consume(l.asset, Math.abs(l.change), t, l.id, d);
+        const row = { t, d, asset: l.asset, qty: Math.abs(l.change), proceeds, cost: c.cost, gain: proceeds - c.cost, missing: c.missing, contra: toFiat ? 'fiat' : 'cripto', acc: l.acc };
         Y(y).disp.push(row); row.gain >= 0 ? Y(y).gain += row.gain : Y(y).loss += row.gain;
       });
       const posV = pos.map(l => Math.abs(l.change) * (histEUR(l.asset, t) || 1)), pv = sum(posV) || 1;
       pos.forEach((l, i) => { if (FIAT.includes(l.asset)) return; addLot(l.asset, l.change, V * posV[i] / pv + (fiatOut ? feeEUR * posV[i] / pv : 0), t, !V); });
-      for (const f of fees) if (f.asset !== 'EUR' && !FIAT.includes(f.asset)) consume(f.asset, Math.abs(f.change), t, f.id);
+      for (const f of fees) if (f.asset !== 'EUR' && !FIAT.includes(f.asset)) consume(f.asset, Math.abs(f.change), t, f.id, d);
     } else if (kind === 'reward') {
-      for (const l of g) { if (l.change <= 0 || FIAT.includes(l.asset)) continue; const p = histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; addLot(l.asset, l.change, v, t); Y(y).rewards.push({ t, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).rew += v; }
+      for (const l of g) { if (l.change <= 0 || FIAT.includes(l.asset)) continue; const p = histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; addLot(l.asset, l.change, v, t); Y(y).rewards.push({ t, d, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).rew += v; }
     } else if (kind === 'deposit') {
-      for (const l of g) { if (FIAT.includes(l.asset) || l.change <= 0) continue; const c = state.costs[l.id]; if (c == null) gaps.push({ type: 'deposito', asset: l.asset, qty: l.change, t, id: l.id }); addLot(l.asset, l.change, +c || 0, t, c == null); }
+      for (const l of g) { if (FIAT.includes(l.asset) || l.change <= 0) continue; const c = state.costs[l.id]; if (c == null) gaps.push({ type: 'deposito', asset: l.asset, qty: l.change, t, d, id: l.id }); addLot(l.asset, l.change, +c || 0, t, c == null); }
     } else if (kind === 'fee') {
-      for (const l of g) if (!FIAT.includes(l.asset) && l.change < 0) consume(l.asset, -l.change, t, l.id);
+      for (const l of g) if (!FIAT.includes(l.asset) && l.change < 0) consume(l.asset, -l.change, t, l.id, d);
     } else if (kind === 'deriv') {
-      for (const l of g) { const p = l.asset === 'EUR' ? 1 : histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; Y(y).derivs.push({ t, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).der += v; }
+      for (const l of g) { const p = l.asset === 'EUR' ? 1 : histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; Y(y).derivs.push({ t, d, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).der += v; }
     } else if (kind === 'margin_interest') {
       for (const l of g) { const p = l.asset === 'EUR' ? 1 : histEUR(l.asset, t); if (p) Y(y).marginInt += Math.abs(l.change) * p; }
     }
   }
   for (const d of state.derivs.filter(d => d.closeDate && d.exit)) {
-    const y = d.closeDate.slice(0, 4), dir = d.side === 'short' ? -1 : 1, pnl = (d.exit - d.entry) * d.size * dir - (+d.fees || 0), v = pnl / (d.quote === 'EUR' ? 1 : fx('USD'));
-    Y(y).derivs.push({ t: d.closeDate, asset: d.instr, qty: d.size, eur: v, note: 'Cerrado a mano' }); Y(y).der += v;
+    const ld = taxLocalDate(d.closeDate), y = ld.slice(0, 4), dir = d.side === 'short' ? -1 : 1, pnl = (d.exit - d.entry) * d.size * dir - (+d.fees || 0), v = pnl / (d.quote === 'EUR' ? 1 : fx('USD'));
+    Y(y).derivs.push({ t: d.closeDate, d: ld, asset: d.instr, qty: d.size, eur: v, note: 'Cerrado a mano' }); Y(y).der += v;
   }
   return { years, lots, gaps, missingPrice: [...missingPrice] };
   });
@@ -861,7 +876,7 @@ function costBasis() {
     return out;
   });
 }
-function balancesAt(date) { const out = {}; for (const l of state.ledger) if (l.t.slice(0, 10) <= date) { const k = l.acc + '|' + l.asset; out[k] = (out[k] || 0) + l.change; } return out; }
+function balancesAt(date) { const out = {}; for (const l of state.ledger) if (taxLocalDate(l.t) <= date) { const k = l.acc + '|' + l.asset; out[k] = (out[k] || 0) + l.change; } return out; }
 async function modelo721(year) {
   const d = year + '-12-31', b = balancesAt(d), rows = [];
   for (const [k, q] of Object.entries(b)) { const [acc, asset] = k.split('|'), a = accById(acc); if (!a || a.kind !== 'exchange' || a.reportsSpain || q <= 1e-9 || FIAT.includes(asset)) continue; const p = await priceAt(asset, d + ' 23:00:00'); rows.push({ acc: a.name, asset, qty: q, eur: p ? q * p : null }); }
@@ -878,18 +893,18 @@ function taxCSV(year) {
   const s = taxSummary(year, taxExtra), q = v => '"' + String(v).replace(/"/g, '""') + '"', n = v => nf(v, 2, 2).replace(/\./g, '');
   const L = [['Bloque', 'Fecha', 'Moneda', 'Contraprestación', 'Cantidad', 'Valor de transmisión (€)', 'Valor de adquisición (€)', 'Resultado (€)'].map(q).join(';')];
   for (const c of byCoin(s.disp)) L.push(['Resumen por moneda', '', c.asset, c.contra === 'fiat' ? 'Fiat' : 'Moneda virtual', '', n(c.proceeds), n(c.cost), n(c.gain)].map(q).join(';'));
-  for (const d of s.disp) L.push(['Operación', d.t.slice(0, 10), d.asset, d.contra === 'fiat' ? 'Fiat' : 'Moneda virtual', nf(d.qty, 8, 0), n(d.proceeds), n(d.cost), n(d.gain)].map(q).join(';'));
-  for (const r of s.rewards) L.push(['Recompensa', r.t.slice(0, 10), r.asset, '', nf(r.qty, 8, 0), '', '', n(r.eur)].map(q).join(';'));
-  for (const r of s.derivs) L.push(['Derivados', r.t.slice(0, 10), r.asset, '', nf(r.qty, 8, 0), '', '', n(r.eur)].map(q).join(';'));
+  for (const d of s.disp) L.push(['Operación', d.d || taxLocalDate(d.t), d.asset, d.contra === 'fiat' ? 'Fiat' : 'Moneda virtual', nf(d.qty, 8, 0), n(d.proceeds), n(d.cost), n(d.gain)].map(q).join(';'));
+  for (const r of s.rewards) L.push(['Recompensa', r.d || taxLocalDate(r.t), r.asset, '', nf(r.qty, 8, 0), '', '', n(r.eur)].map(q).join(';'));
+  for (const r of s.derivs) L.push(['Derivados', r.d || taxLocalDate(r.t), r.asset, '', nf(r.qty, 8, 0), '', '', n(r.eur)].map(q).join(';'));
   download('Finanzas_renta_' + year + '.csv', '\ufeff' + L.join('\n'), 'text/csv');
 }
 function taxAIText(year) {
-  const s = taxSummary(year, taxExtra), coins = byCoin(s.disp), gaps = s.r.gaps.filter(g => g.t.slice(0, 4) <= year);
+  const s = taxSummary(year, taxExtra), coins = byCoin(s.disp), gaps = s.r.gaps.filter(g => (g.d || taxLocalDate(g.t)).slice(0, 4) <= year);
   return ['Eres asesor fiscal en España. Prepara un borrador de la declaración de la renta (IRPF) del ejercicio ' + year + ' con estos datos de inversiones, calculados por mi app con el método FIFO. Dime en qué apartado de Renta Web va cada importe (monedas virtuales, derivados, rendimientos del capital mobiliario), qué datos me faltan, si debo presentar el modelo 721 y la cuota aproximada. Responde en español y avisa de cualquier supuesto dudoso.', '',
     'RESUMEN ' + year + ': ganancias ' + nf(s.gain) + ' €, pérdidas ' + nf(s.loss) + ' €, derivados ' + nf(s.der) + ' €, recompensas (staking/intereses) ' + nf(s.rew) + ' €, otras rentas del ahorro declaradas por mí ' + nf(taxExtra || 0) + ' €.', '',
     'POR MONEDA Y CONTRAPRESTACIÓN (valor de transmisión / valor de adquisición / resultado):', ...coins.map(c => '- ' + c.asset + ' · ' + (c.contra === 'fiat' ? 'fiat' : 'otra moneda virtual') + ': ' + nf(c.proceeds) + ' / ' + nf(c.cost) + ' / ' + nf(c.gain) + ' € (' + c.n + ' operaciones)'), '',
-    'RECOMPENSAS:', ...s.rewards.slice(0, 60).map(r => '- ' + r.t.slice(0, 10) + ' ' + r.asset + ' ' + nf(r.qty, 8, 0) + ' = ' + nf(r.eur) + ' € (' + (r.note || '') + ')'), '',
-    'DERIVADOS:', ...s.derivs.slice(0, 60).map(r => '- ' + r.t.slice(0, 10) + ' ' + r.asset + ' ' + nf(r.eur) + ' €'), '',
-    'DATOS QUE FALTAN (' + gaps.length + '):', ...gaps.slice(0, 40).map(g => '- ' + g.t.slice(0, 10) + ' ' + g.asset + ' ' + nf(g.qty, 8, 0) + ' · ' + (g.type === 'deposito' ? 'depósito sin coste de adquisición' : 'venta sin compra previa registrada')), '',
+    'RECOMPENSAS:', ...s.rewards.slice(0, 60).map(r => '- ' + (r.d || taxLocalDate(r.t)) + ' ' + r.asset + ' ' + nf(r.qty, 8, 0) + ' = ' + nf(r.eur) + ' € (' + (r.note || '') + ')'), '',
+    'DERIVADOS:', ...s.derivs.slice(0, 60).map(r => '- ' + (r.d || taxLocalDate(r.t)) + ' ' + r.asset + ' ' + nf(r.eur) + ' €'), '',
+    'DATOS QUE FALTAN (' + gaps.length + '):', ...gaps.slice(0, 40).map(g => '- ' + (g.d || taxLocalDate(g.t)) + ' ' + g.asset + ' ' + nf(g.qty, 8, 0) + ' · ' + (g.type === 'deposito' ? 'depósito sin coste de adquisición' : 'venta sin compra previa registrada')), '',
     'CUENTAS: ' + state.accounts.filter(a => a.kind !== 'bank').map(a => a.name + (a.reportsSpain ? ' (informa a Hacienda)' : ' (extranjero)')).join(', ') + (m721 && m721.year === year ? '. Saldo a 31/12 en exchanges extranjeros: ' + nf(m721.total) + ' €.' : '')].join('\n');
 }

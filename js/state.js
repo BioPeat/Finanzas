@@ -404,9 +404,13 @@ function stampChanges(before, snap) {
       }
       x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1); touched.add(k + x.id);
     }
-    if (prev.size) {
-      for (const [id, p] of prev) if (id) { state.deleted[id] = Math.max(now, (p._m || 0) + 1); touched.add(k + id); }
-    }
+      if (prev.size) {
+        const liveEb = k === 'tx' ? new Set(arr.map(ebDelKey).filter(Boolean)) : null;
+        for (const [id, p] of prev) if (id) {
+          const ts = Math.max(now, (p._m || 0) + 1); state.deleted[id] = ts; touched.add(k + id);
+          if (liveEb) { const dk = ebDelKey(p); if (dk && !liveEb.has(dk)) state.deleted[dk] = Math.max(ts, state.deleted[dk] || 0); }
+        }
+      }
   }
   for (const k of MAPS) {
     const a = before[k] || {}, b = state[k] || {};
@@ -448,7 +452,7 @@ function undo() {
   for (const k of LISTS) {
     const live = new Map(cur[k].map(x => [x.id, x])), old = new Set(state[k].map(x => x.id));
     rest[k] = state[k].filter(x => !x.id || hit(k, x) || live.has(x.id)).map(x => !x.id || hit(k, x) ? x : live.get(x.id)).concat(cur[k].filter(x => x.id && !old.has(x.id) && !hit(k, x)));
-    for (const x of rest[k]) if (x.id) delete cur.deleted[x.id];
+    for (const x of rest[k]) if (x.id) { delete cur.deleted[x.id]; if (k === 'tx') { const dk = ebDelKey(x); if (dk) delete cur.deleted[dk]; } }
   }
   Object.assign(state, rest, { deleted: cur.deleted, stamps: cur.stamps, dirty: cur.dirty });
   stampChanges(cur); save(); render(); toast('Cambio deshecho');
@@ -481,6 +485,10 @@ function snapWins(a, b) {
   const d = (a._m || 0) - (b._m || 0) || Object.keys(a).length - Object.keys(b).length;
   return d ? d > 0 : JSON.stringify(a) > JSON.stringify(b);
 }
+function ebDelKey(t) {
+  if (!t || t.src !== 'enablebanking') return '';
+  return t.extId ? 'eb:' + t.acc + '|' + t.extId : 'ebk:' + t.acc + '|' + (t.date || '') + '|' + Math.round((+t.amount || 0) * 100) + '|' + String(t.desc || '').trim().toLowerCase().slice(0, 60);
+}
 function mergeStates(local, remote) {
   remote = stripUnsafeKeys(remote && typeof remote === 'object' ? remote : {});
   const out = clone(local), st = (o, g, k) => (o.stamps && o.stamps[g] && o.stamps[g][k]) || 0;
@@ -488,7 +496,7 @@ function mergeStates(local, remote) {
   for (const k of LISTS) {
     const m = new Map(); for (const x of local[k] || []) m.set(x.id || JSON.stringify(x), x);
     for (const x of remote[k] || []) { const key = x.id || JSON.stringify(x), l = m.get(key); if (!l || (x._m || 0) > (l._m || 0)) m.set(key, x); }
-    out[k] = [...m.values()].filter(x => !x.id || !(out.deleted[x.id] >= (x._m || 0)));
+    out[k] = [...m.values()].filter(x => (!x.id || !(out.deleted[x.id] >= (x._m || 0))) && (k !== 'tx' || !(out.deleted[ebDelKey(x)] >= (x._m || 0))));
   }
   out.stamps = clone(local.stamps || {});
   for (const g of [...MAPS, 'settings']) {

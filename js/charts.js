@@ -118,7 +118,8 @@ function svgCompare(m) {
   const X = i => i / (N - 1) * w, Y = v => padT + plotH - (v / max) * plotH, P = arr => arr.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
   CHARTS.cmp = { type: 'cmp', a, b, X, w, N, m, pm };
   const baseY = (padT + plotH).toFixed(1), midY = (padT + plotH * 0.5).toFixed(1);
-  const cmpMeta = (hasB && b.at(-1) > 0) ? pct(((a.at(-1) || 0) - b.at(-1)) / b.at(-1) * 100, 0) + ' vs. ' + MONTHS[+pm.slice(5) - 1] : 'Día 1–' + Math.max(1, a.length);
+  const bCmp = b[Math.min(a.length, b.length) - 1] || 0;
+  const cmpMeta = (hasB && bCmp > 0) ? pct(((a.at(-1) || 0) - bCmp) / bCmp * 100, 0) + ' vs. ' + MONTHS[+pm.slice(5) - 1] : 'Día 1–' + Math.max(1, a.length);
   return '<div class="cmp-wrap"><div class="cmp-head"><span>Acumulado diario (' + MONTHS[+m.slice(5) - 1] + (hasB ? ' vs. ' + MONTHS[+pm.slice(5) - 1] : '') + ')</span><span class="faint num">' + cmpMeta + '</span></div>'
     + ichartBox('cmp', w, h, 'Gasto acumulado',
       '<defs><linearGradient id="gcmp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--ink)" stop-opacity=".08"/><stop offset="1" stop-color="var(--ink)" stop-opacity="0"/></linearGradient></defs>'

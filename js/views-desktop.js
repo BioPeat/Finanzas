@@ -134,11 +134,13 @@ function txItem(t) {
   const rawC = catById(t.cat), c = isInternal(t) && t.cat === 'otros' ? catById('interno') : (t.amount > 0 && rawC.kind === 'expense' ? catById('ingresos') : rawC);
   const incoming = t.amount > 0, mer = merchantOf(t.desc);
   const multiBank = txMemo('multiBank', () => state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').length > 1);
+  const cur = (accById(t.acc)?.currency || 'EUR').toUpperCase(), sym = cur === 'USD' ? '$' : cur;
+  const amtHTML = cur === 'EUR' ? money(t.amount, { sign: true }) : '<span class="money num">' + (t.amount > 0 ? '+' : t.amount < 0 ? '−' : '') + nf(Math.abs(t.amount)) + ' ' + esc(sym) + '</span>';
   return '<button class="item" type="button" data-tx="' + esc(t.id) + '">'
     + catAvatar(c)
     + '<span class="item-main"><b>' + esc(fmtMerchant(mer)) + '</b><small>' + esc(c.name) + (multiBank ? ' · ' + esc(accName(t.acc)) : '') + '</small></span>'
-    + '<span class="item-amt"><span class="amt ' + (incoming ? 'up' : '') + '">' + money(t.amount, { sign: true }) + '</span>'
-    + '<small class="faint num tx-bal">' + (t.bal != null ? '<span class="money">' + nf(t.bal) + ' €</span>' : '') + '</small></span></button>';
+    + '<span class="item-amt"><span class="amt ' + (incoming ? 'up' : '') + '">' + amtHTML + '</span>'
+    + '<small class="faint num tx-bal">' + (t.bal != null ? '<span class="money">' + nf(t.bal) + ' ' + (cur === 'EUR' ? '€' : esc(sym)) + '</span>' : '') + '</small></span></button>';
 }
 function catRow(k, v, max, total, attrs) {
   const c = catById(k), sh = total ? nf(v / total * 100, 0) + '\u00A0% · ' : '';
@@ -264,7 +266,7 @@ function renderFlowCard(m, monthCap, mt, up, isMobile = false, extraHTML = '') {
   const maxBar = Math.max(1, mt.inc, mt.exp);
   const incW = mt.inc > 0 ? Math.max(4, Math.min(100, (mt.inc / maxBar) * 100)) : 0;
   const expW = mt.exp > 0 ? Math.max(4, Math.min(100, (mt.exp / maxBar) * 100)) : 0;
-  const prevM = monthAdd(m, -1), prevMt = monthTotals(prevM);
+  const prevM = monthAdd(m, -1), prevMt = monthTotals(prevM, m === monthKey(today()) ? prevM + '-' + today().slice(8) : '');
   const savePct = mt.inc > 0 ? Math.round((mt.save / mt.inc) * 100) : null;
   const statusPill = mt.inc > 0
     ? (mt.save >= 0
@@ -299,6 +301,7 @@ function renderFlowCard(m, monthCap, mt, up, isMobile = false, extraHTML = '') {
     + '<div class="flow-dual">' + dualRow('in', 'Ingresos', mt.inc, incW, 'up', 'var(--up)') + dualRow('out', 'Gastos', mt.exp, expW, 'flow-exp', 'var(--down)') + '</div>'
     + '<div class="flow-balance-line"><span>Balance del mes</span><b class="' + cls(mt.save) + '">' + money(mt.save, { sign: true, d: 0 }) + '</b>'
     + (prevMt.exp > 0 ? '<small class="faint"> · ' + MONTHS[+prevM.slice(5) - 1] + ': ' + money(prevMt.save, { sign: true, d: 0 }) + '</small>' : '') + '</div>'
+    + (mt.noFx ? '<div class="faint mt-4" style="font-size:12px">' + mt.noFx + ' mov. en otra divisa excluidos (sin tipo de cambio)</div>' : '')
     + catsHTML + extraHTML
     + (upSlice.length ? '<div class="label">Próximos cargos</div>' + upSlice.map(upcomingLineHTML).join('') : '')
     + '</' + wrapTag + '>';
@@ -627,15 +630,17 @@ function buildMovsContext() {
     const src = filt.m ? (txIndex().month.get(filt.m) || []) : state.tx;
     for (let i = 0, len = src.length; i < len; i++) {
       const t = src[i];
+      const a = txEur(t);
+      if (a == null) continue;
       if (isInternal(t)) {
-        if (t.amount < 0) {
-          intMoved -= t.amount;
-          if (filt.type === 'int') { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - t.amount; }
+        if (a < 0) {
+          intMoved -= a;
+          if (filt.type === 'int') { const c = catById(t.cat).kind === 'internal' ? t.cat : 'interno'; byCat[c] = (byCat[c] || 0) - a; }
         }
         continue;
       }
-      if (t.amount > 0 && catById(t.cat).kind === 'income') inc += t.amount;
-      else if (t.amount < 0) { exp -= t.amount; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - t.amount; }
+      if (a > 0 && catById(t.cat).kind === 'income') inc += a;
+      else if (a < 0) { exp -= a; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - a; }
     }
     const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
     return { inc, exp, intMoved, cats, maxCat: cats[0]?.[1] || 1 };
@@ -644,7 +649,7 @@ function buildMovsContext() {
   const heroLbl = filt.type === 'in' ? 'Ingresado' : filt.type === 'int' ? 'Traspasos internos' : 'Gastado';
   const heroVal = filt.type === 'in' ? inc : filt.type === 'int' ? intMoved : exp;
   const catTot = filt.type === 'int' ? intMoved : exp;
-  const prevExp = filt.m ? monthTotals(monthAdd(filt.m, -1)).exp : 0;
+  const prevM = filt.m ? monthAdd(filt.m, -1) : '', prevExp = prevM ? monthTotals(prevM, filt.m === monthKey(today()) ? prevM + '-' + today().slice(8) : '').exp : 0;
   const otrosCount = txMemo('otrosCount', () => state.tx.filter(t => t.cat === 'otros').length);
   const canReapply = otrosCount > 0 && txMemo('canReapply', () => state.tx.some(t => t.cat === 'otros' && categorize(t) !== 'otros'));
   const dupCount = txMemo('dupPairs', () => typeof findBankDuplicatePairs === 'function' ? findBankDuplicatePairs(state.tx).pairs.length : 0);
@@ -768,7 +773,8 @@ function vCuentasDesktop() {
 // ===== 5. Presupuestos y Alertas de precio =====
 function vGoalsDesktop() {
   const m = monthKey(today()), mt = monthTotals(m), avg = {};
-  for (const mm of lastMonths(4).slice(0, 3)) { const t = monthTotals(mm); for (const [k, v] of Object.entries(t.byCat)) avg[k] = (avg[k] || 0) + v / 3; }
+  const prevMs = lastMonths(4).slice(0, 3).map(mm => monthTotals(mm)).filter(t => t.exp > 0), div = prevMs.length || 1;
+  for (const t of prevMs) for (const [k, v] of Object.entries(t.byCat)) avg[k] = (avg[k] || 0) + v / div;
   const bRow = c => {
     const lim = state.budgets[c.id] || 0, g = mt.byCat[c.id] || 0, pp = lim ? g / lim * 100 : 0;
     return '<div class="budget-row"><div class="budget-info"><div class="budget-top">' + catAvatar(c, 'sm') + '<span class="budget-txt"><span class="budget-name">' + esc(c.name) + '</span><small class="faint num">' + nf(g, 0) + (lim ? ' de ' + nf(lim, 0) : '') + ' € · media ' + nf(avg[c.id] || 0, 0) + ' €</small></span></div>' + (lim ? '<div class="bar"><i style="width:' + Math.min(100, pp) + '%;background:' + (pp > 100 ? 'var(--down)' : pp > 85 ? 'var(--warn)' : 'var(--up)') + '"></i></div>' : '') + '</div><input type="number" min="0" step="5" data-budget="' + c.id + '" value="' + (lim || '') + '" placeholder="Sin límite" aria-label="Límite de ' + esc(c.name) + '"></div>';
@@ -784,13 +790,13 @@ function vGoalsDesktop() {
 
 // ===== 6. Impuestos España =====
 function vTax() {
-  const years = [...new Set([...state.ledger.map(l => l.t.slice(0, 4)), ...state.derivs.filter(d => d.closeDate).map(d => d.closeDate.slice(0, 4))])].sort().reverse();
+  const years = [...new Set([...state.ledger.map(l => taxLocalDate(l.t).slice(0, 4)), ...state.derivs.filter(d => d.closeDate).map(d => taxLocalDate(d.closeDate).slice(0, 4))])].sort().reverse();
   const yNow = String(new Date().getFullYear()), year = String(state.settings.taxYear || (years.includes(String(+yNow - 1)) ? +yNow - 1 : years[0] || yNow));
   if (!state.ledger.length && !state.derivs.length) {
     return head('Impuestos', 'Cálculo FIFO orientativo (España) y Modelo 721.')
       + '<div class="panel"><div class="empty"><b>Sin operaciones de inversión</b>Importa el historial de KuCoin, Kraken o Binance para calcular tus ganancias FIFO.<div class="row mt-12 center">' + bAct(ico('upload') + 'Importar historial', 'import', 'primary') + '</div></div></div>';
   }
-  const s = taxSummary(year, taxExtra), coins = byCoin(s.disp), gaps = s.r.gaps.filter(g => g.t.slice(0, 4) <= year);
+  const s = taxSummary(year, taxExtra), coins = byCoin(s.disp), gaps = s.r.gaps.filter(g => (g.d || taxLocalDate(g.t)).slice(0, 4) <= year);
   return head('Impuestos <span class="title-year">' + year + '</span>', 'Borrador orientativo de IRPF (España). No constituye asesoramiento fiscal.',
     '<label class="tax-year-label"><span>Ejercicio</span><select id="tax-year">' + [...new Set([...years, yNow])].sort().reverse().map(y => '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></label>'
     + btn(taxBusy ? 'Descargando…' : 'Recalcular precios', 'data-act="tax-prices"' + (taxBusy ? ' disabled' : ''), 'primary'))
@@ -804,8 +810,8 @@ function vTax() {
     + panel('Borrador y Modelo 721', '<div class="row">' + bAct('Descargar CSV', 'tax-csv', 'primary') + bAct('Copiar resumen', 'tax-ai', 'ghost') + '</div>'
       + '<div class="mt-16"><div class="label mt-0">Modelo 721 (cripto extranjero)</div>' + (m721 && m721.year === year ? ('<p class="m-0">Saldo a 31/12 en exchanges extranjeros: <b>' + money(m721.total, { d: 0 }) + '</b>. ' + (m721.total > 50000 ? tag('Supera 50.000 €', 'err') : tag('No supera 50.000 €', 'ok')) + '</p>') : bAct('Comprobar 721', 'tax-721', 'small')) + '</div>', 'span4')
     + panel('Por moneda', (coins.length ? tblHTML([['Moneda'], ['Contraprestación'], ['Ventas', 'r'], ['Transmisión', 'r'], ['Adquisición', 'r'], ['Resultado', 'r']], coins.map(c => '<tr><td><b>' + esc(c.asset) + '</b></td><td>' + (c.contra === 'fiat' ? 'Fiat' : 'Otra cripto') + '</td><td class="r">' + c.n + '</td><td class="r">' + money(c.proceeds) + '</td><td class="r">' + money(c.cost) + '</td><td class="r ' + cls(c.gain) + '"><b>' + money(c.gain, { sign: true }) + '</b></td></tr>').join('')) : '<p class="muted">Sin ventas ni permutas en ' + year + '.</p>')
-      + (s.disp.length ? '<details class="mt-12"><summary>Ver cada operación (' + s.disp.length + ')</summary>' + tblHTML([['Fecha'], ['Moneda'], ['Cantidad', 'r'], ['Transmisión', 'r'], ['Adquisición', 'r'], ['Resultado', 'r']], s.disp.map(d => '<tr><td class="num">' + d.t.slice(0, 10) + '</td><td>' + esc(d.asset) + (d.missing ? ' ' + tag('sin coste', 'warn') : '') + '</td><td class="r">' + nf(d.qty, 8, 0) + '</td><td class="r">' + nf(d.proceeds) + '</td><td class="r">' + nf(d.cost) + '</td><td class="r ' + cls(d.gain) + '">' + nf(d.gain) + '</td></tr>').join('')) + '</details>' : ''), 'span12')
-    + panel('Completar datos (' + gaps.length + ')', gaps.length ? tblHTML([['Fecha'], ['Detalle'], ['Moneda'], ['Cantidad', 'r'], ['Coste en €', 'r']], gaps.slice(0, 100).map(g => '<tr><td class="num">' + esc(g.t.slice(0, 10)) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + esc(g.id) + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('')) : '<p class="muted">No falta ningún dato de compra.</p>', 'span12') + '</div>';
+      + (s.disp.length ? '<details class="mt-12"><summary>Ver cada operación (' + s.disp.length + ')</summary>' + tblHTML([['Fecha'], ['Moneda'], ['Cantidad', 'r'], ['Transmisión', 'r'], ['Adquisición', 'r'], ['Resultado', 'r']], s.disp.map(d => '<tr><td class="num">' + (d.d || taxLocalDate(d.t)) + '</td><td>' + esc(d.asset) + (d.missing ? ' ' + tag('sin coste', 'warn') : '') + '</td><td class="r">' + nf(d.qty, 8, 0) + '</td><td class="r">' + nf(d.proceeds) + '</td><td class="r">' + nf(d.cost) + '</td><td class="r ' + cls(d.gain) + '">' + nf(d.gain) + '</td></tr>').join('')) + '</details>' : ''), 'span12')
+    + panel('Completar datos (' + gaps.length + ')', gaps.length ? tblHTML([['Fecha'], ['Detalle'], ['Moneda'], ['Cantidad', 'r'], ['Coste en €', 'r']], gaps.slice(0, 100).map(g => '<tr><td class="num">' + esc(g.d || taxLocalDate(g.t)) + '</td><td>' + (g.type === 'deposito' ? 'Depósito sin coste' : 'Venta sin compra previa') + '</td><td>' + esc(g.asset) + '</td><td class="r">' + nf(g.qty, 8, 0) + '</td><td class="r">' + (g.type === 'deposito' ? '<input type="number" step="any" data-cost="' + esc(g.id) + '" value="' + (state.costs[g.id] ?? '') + '" class="tax-cost-in" placeholder="€">' : '<span class="faint">importa compra</span>') + '</td></tr>').join('')) : '<p class="muted">No falta ningún dato de compra.</p>', 'span12') + '</div>';
 }
 
 // ===== 7. Copiloto Studio (Escritorio) =====

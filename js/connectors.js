@@ -427,6 +427,8 @@ async function syncConnectedBanks(manual = false, opts = {}) {
       }
       const matchedExisting = new Set(), respIds = new Set((res.tx || []).map(p => p.id).filter(Boolean));
       (res.tx || []).forEach((p, i) => {
+        const dk = ebDelKey({ acc: a.id, date: p.date, amount: round(p.amount), desc: p.desc, src: 'enablebanking', extId: p.id || '' });
+        if (dk && state.deleted?.[dk]) return;
         const balVal = p.bal != null && isFinite(p.bal) ? round(p.bal) : null;
         if (p.id && seenExt.has(p.id)) {
           const old = seenExt.get(p.id);

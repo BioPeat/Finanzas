@@ -75,6 +75,30 @@ CASES = [
  ('Mezcla: gana lo último, lo borrado no vuelve y el saldo más reciente se queda', """()=>{const a=clone(state),b=clone(state);a.tx=[T('1','2026-12-31','X',-1,'ocio',{_m:5})];a.deleted={2:9};a.apiBal={b1:{ts:5,assets:{EUR:10}}};b.tx=[T('1','2026-12-31','X',-1,'super',{_m:7}),T('2','2026-12-31','Y',-1,'otros',{_m:3})];b.apiBal={b1:{ts:3,assets:{EUR:99}}};
    return [mergeStates(a,b),mergeStates(b,a)].every(m=>m.tx.length===1&&m.tx[0].cat==='super'&&m.apiBal.b1.assets.EUR===10)}"""),
  ('Almacenamiento lleno: avisa y conserva los datos en pantalla', """()=>{state.tx=[T('a','2026-12-30','A',-1)];const set=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new DOMException('lleno','QuotaExceededError')};let r;try{r=persistState()}finally{Storage.prototype.setItem=set}return r===false&&/navegador está lleno/.test($('toast-text').textContent)&&state.tx.length===1}"""),
+ # --- Regresiones corregidas ---
+ ('Banco: un movimiento borrado no vuelve al sincronizar; Deshacer quita la marca y no bloquea gemelos', """async()=>{state.settings.worker='https://worker.test';state.accounts[0].ebUid='u1';const m=(id,d='2026-12-30')=>({id,date:d,desc:'METRO MADRID',amount:-1.5,bal:null});
+   EB([m('e1'),m('e2'),{id:'',date:'2026-12-29',desc:'SIN ID',amount:-3,bal:null}]);await syncConnectedBanks(true);const id1=state.tx.find(t=>t.extId==='e1').id,idNo=state.tx.find(t=>!t.extId).id;
+   change(()=>{state.tx=state.tx.filter(t=>t.id!==id1&&t.id!==idNo)});await syncConnectedBanks(true);
+   const trasBorrar=state.tx.length===1&&state.tx[0].extId==='e2';
+   const rem=clone(state);rem.tx=[T('otro','2026-12-30','METRO MADRID',-1.5,'transporte',{src:'enablebanking',extId:'e1',_m:1})];
+   const mez=mergeStates(state,rem).tx.length===1;
+   undo();const trasUndo=state.tx.length===3&&!Object.keys(state.deleted).some(k=>k.startsWith('eb'));
+   return trasBorrar&&mez&&trasUndo}"""),
+ ('Cuenta en USD convierte con EURUSD; sin cambio queda fuera con aviso y se muestra en $', """()=>{state.accounts.push({id:'u1',name:'Banco USD',kind:'bank',currency:'USD',manualBal:0,_m:1});
+   state.tx=[T('e','2027-01-01','PAN',-10,'super'),T('u','2027-01-01','CAFE',-11,'restaurantes',{acc:'u1'}),T('i','2027-01-01','PAGO',110,'nomina',{acc:'u1'})];
+   const conFx=monthTotals(),enMoneda=txItem(state.tx[1]).includes('$');
+   delete state.prices.EURUSD;invalidateCalcCache();const sinFx=monthTotals();
+   return near(conFx.exp,20)&&near(conFx.inc,100)&&near(conFx.byCat.restaurantes,10)&&enMoneda&&near(sinFx.exp,10)&&sinFx.inc===0&&sinFx.noFx>0}"""),
+ ('Media 3 meses divide entre los meses con datos, no siempre entre 3', """()=>{state.tx=[T('a','2026-12-10','MERCADONA',-300,'super')];const h=vGoalsDesktop();return h.includes('media 300 €')}"""),
+ ('Día 1 compara con los mismos días del mes anterior, no con todo el mes', """()=>{state.tx=[T('a','2026-12-01','MERCADONA',-100,'super'),T('b','2026-12-20','MERCADONA',-200,'super'),T('c','2027-01-01','MERCADONA',-50,'super')];
+   filt={q:'',cat:'',acc:'',type:'',m:'2027-01'};const c=buildMovsContext(),cmp=svgCompare('2027-01');
+   return near(c.prevExp,100)&&/[−-]50\\s*%/.test(cmp)}"""),
+ ('Impuestos usan fecha local y no UTC', """()=>{state.ledger=[L('1','2026-06-01 10:00:00','EUR',-4000,'trade','x'),L('2','2026-06-01 10:00:00','BTC',.1,'trade','x'),
+   L('3','2026-12-31 23:30:00','BTC',-.1,'trade','y'),L('4','2026-12-31 23:30:00','EUR',5000,'trade','y')];
+   const s26=taxSummary('2026'),s27=taxSummary('2027');return s26.disp.length===0&&s27.disp.length===1&&s27.disp[0].d==='2027-01-01'}"""),
+ ('Juntar duplicados conserva la categoría editada más reciente (_m mayor)', """()=>{const e={src:'enablebanking',extId:'x1'};
+   state.tx=[T('a','2026-12-30','COMPRA',-10,'super',{...e,bal:90,_m:10}),T('b','2026-12-30','COMPRA',-10,'ocio',{...e,_m:50})];
+   dedupeBankTransactions(state,{sameExt:true});return state.tx.length===1&&state.tx[0].cat==='ocio'}"""),
 ]
 
 async def correction_checks():
