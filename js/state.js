@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 42, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 43, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
