@@ -73,14 +73,16 @@ const pct = (n, d = 1) => (n > 0 ? '+' : '') + nf(n, d, d) + ' %';
 const cls = n => n > 0.0001 ? 'up' : n < -0.0001 ? 'down' : '';
 function toNum(v) {
   if (typeof v === 'number') return v;
-  let s = String(v ?? '').replace(/[€$\s\u00a0]|EUR|USD/gi, '').trim();
+  let s = String(v ?? '').replace(/[€$\s\u00a0]|EUR|USD/gi, '').replace(/^\+/, '').replace(/^−/, '-');
   if (!s) return NaN;
   const neg = /^\(.*\)$/.test(s); if (neg) s = s.slice(1, -1);
   if (/^-?[\d.]+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
   else if (/^-?[\d,]+\.\d+$/.test(s)) s = s.replace(/,/g, '');
-  else if (/^-?\d+,\d+$/.test(s)) s = s.replace(',', '.');
+  else if (/^-?\d{1,3}(?:\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
   const n = Number(s); return neg ? -n : n;
 }
+// Importes en euros: nunca llevan tres decimales, así que «1.500» son mil quinientos (en cantidades de cripto sí podrían serlo)
+const moneyNum = v => { const n = toNum(v), s = String(v ?? '').replace(/[€\s]|EUR/gi, ''); return typeof v === 'string' && /^[+−-]?[1-9]\d{0,2}[.,]\d{3}$/.test(s) ? Math.round(n * 1000) : n; };
 function toDate(v, dmy = true) {
   if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return d.toISOString().slice(0, 19).replace('T', ' '); }
   const s = String(v ?? '').trim(); let m;
@@ -357,22 +359,26 @@ function sameObj(a, b, skipM = false) {
   return na === nb;
 }
 // Foto previa a un cambio: copias rápidas sin JSON.stringify por fila
+function coreRest() {
+  const { ohlcv, hist, market, ...core } = state, metaObj = { settings: {} };
+  for (const k of LISTS) delete core[k];
+  for (const k of MAPS) { metaObj[k] = core[k]; delete core[k]; }
+  for (const key of SHARED) metaObj.settings[key] = core.settings?.[key];
+  return { meta: JSON.stringify(metaObj), rest: JSON.stringify(core) };
+}
 function coreSnapshot() {
-  const { ohlcv, hist, market, ...core } = state, lists = {}, prevMaps = {}, metaObj = { settings: {} };
+  const lists = {}, prevMaps = {};
   for (const k of LISTS) {
-    const arr = core[k], len = arr.length, copy = new Array(len), pm = new Map();
+    const arr = state[k], len = arr.length, copy = new Array(len), pm = new Map();
     const flat = k !== 'aiChats' && k !== 'aiNotes';
     for (let i = 0; i < len; i++) {
       const s = flat ? { ...arr[i] } : snapObj(arr[i]);
       copy[i] = s;
       if (s && s.id) pm.set(s.id, s);
     }
-    lists[k] = copy; prevMaps[k] = pm; delete core[k];
+    lists[k] = copy; prevMaps[k] = pm;
   }
-  for (const k of MAPS) { metaObj[k] = core[k]; delete core[k]; }
-  for (const key of SHARED) metaObj.settings[key] = core.settings?.[key];
-  const meta = JSON.stringify(metaObj);
-  return { lists, prevMaps, meta, rest: JSON.stringify(core) };
+  return { lists, prevMaps, ...coreRest() };
 }
 function restoreSnapshot(s, caches) {
   const o = JSON.parse(s.rest), meta = JSON.parse(s.meta);
@@ -384,7 +390,7 @@ function markStamp(grp, key) { const g = state.stamps[grp] = state.stamps[grp] |
 // Ajuste compartido cambiado sin pasar por change(): se sella para que llegue al otro dispositivo
 function touchSetting(key) { markStamp('settings', key); state.dirty = (state.dirty || 0) + 1; saveDeferred(true); }
 function stampChanges(before, snap) {
-  const now = Date.now();
+  const now = Date.now(), touched = new Set();
   for (const k of LISTS) {
     const prev = snap ? snap.prevMaps[k] : new Map((before[k] || []).map(x => [x.id, x]));
     const arr = state[k], len = arr.length;
@@ -396,10 +402,10 @@ function stampChanges(before, snap) {
         prev.delete(x.id);
         if (sameObj(p, x, true)) continue;
       }
-      x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1);
+      x._m = Math.max(now, ((p && p._m) || 0) + 1, (state.deleted[x.id] || 0) + 1); touched.add(k + x.id);
     }
     if (prev.size) {
-      for (const [id, p] of prev) if (id) state.deleted[id] = Math.max(now, (p._m || 0) + 1);
+      for (const [id, p] of prev) if (id) { state.deleted[id] = Math.max(now, (p._m || 0) + 1); touched.add(k + id); }
     }
   }
   for (const k of MAPS) {
@@ -412,24 +418,39 @@ function stampChanges(before, snap) {
     if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) markStamp('settings', key);
   }
   state.dirty = (state.dirty || 0) + 1;
+  return touched;
 }
 function change(fn, msg) {
   const before = coreSnapshot(), caches = { ohlcv: state.ohlcv, hist: state.hist, market: state.market };
   try { fn(); } catch (e) { state = restoreSnapshot(before, caches); toast(e.message); return false; }
-  stampChanges(JSON.parse(before.meta), before);
-  before.prevMaps = null;
+  before.touched = stampChanges(JSON.parse(before.meta), before);
+  before.prevMaps = null; before.after = coreRest();
   undoStack.push(before); if (undoStack.length > 15) undoStack.shift();
   saveDeferred(true, false, 60); render();
   if (_saveDefTimer) { clearPendingSave(); queueSave(60); } // se cuenta desde aquí para que primero se vea el cambio; si el pintado falla, vale el aviso anterior
   if (msg) toast(msg, true); return true;
 }
+// Solo se revierte lo que tocó aquel cambio: lo llegado después del banco o del otro dispositivo se queda
 function undo() {
   const b = undoStack.pop(); if (!b) return;
-  const cur = JSON.parse(stateCoreJson());
+  const cur = JSON.parse(stateCoreJson()), [was, then, mWas, mThen] = [b.rest, b.after.rest, b.meta, b.after.meta].map(s => JSON.parse(s)), hit = (k, x) => b.touched.has(k + x.id);
+  const keep = (p = {}, q = {}, c = {}) => {
+    const o = {};
+    for (const k of new Set([...Object.keys(p), ...Object.keys(c)])) { const v = JSON.stringify(p[k]) === JSON.stringify(q[k]) ? c[k] : p[k]; if (v !== undefined) o[k] = v; }
+    return o;
+  };
+  const rest = keep(was, then, cur);
+  for (const k of ['settings', 'prices', 'snaps', 'apiBal', 'apiMargin']) rest[k] = keep(was[k], then[k], cur[k]);
+  for (const k of MAPS) rest[k] = keep(mWas[k], mThen[k], cur[k]);
+  if (rest.strategy && rest.strategy !== cur.strategy) rest.strategy._m = Date.now();
+  for (const k of LOCAL_ONLY) rest.settings[k] = cur.settings[k];
   state = restoreSnapshot(b, { ohlcv: state.ohlcv, hist: state.hist, market: state.market });
-  for (const k of LOCAL_ONLY) state.settings[k] = cur.settings[k];
-  for (const k of LISTS) for (const x of state[k]) if (x.id && cur.deleted[x.id]) delete cur.deleted[x.id];
-  state.deleted = { ...cur.deleted, ...state.deleted };
+  for (const k of LISTS) {
+    const live = new Map(cur[k].map(x => [x.id, x])), old = new Set(state[k].map(x => x.id));
+    rest[k] = state[k].filter(x => !x.id || hit(k, x) || live.has(x.id)).map(x => !x.id || hit(k, x) ? x : live.get(x.id)).concat(cur[k].filter(x => x.id && !old.has(x.id) && !hit(k, x)));
+    for (const x of rest[k]) if (x.id) delete cur.deleted[x.id];
+  }
+  Object.assign(state, rest, { deleted: cur.deleted, stamps: cur.stamps, dirty: cur.dirty });
   stampChanges(cur); save(); render(); toast('Cambio deshecho');
 }
 function toast(text, canUndo = false) {
@@ -512,6 +533,8 @@ async function syncNow(manual = false) {
         const liveKeep = {}; for (const k of LOCAL_ONLY) liveKeep[k] = state.settings[k];
         state = migrate(mergeStates(state, remote)); Object.assign(state.settings, liveKeep);
         state.settings.lastRemote = r.updated; changed = true;
+        // Los dos dispositivos pueden haber bajado del banco el mismo movimiento, cada uno con su id
+        if (dedupeBankTransactions(state, { sameExt: true })) state.dirty = (state.dirty || 0) + 1;
         // Si aquí hay días pasados mejores que los del remoto, se suben para que ambos dispositivos muestren lo mismo
         if (Object.keys(state.snaps).some(d => d < today() && JSON.stringify(state.snaps[d]) !== JSON.stringify(remote.snaps[d]))) state.dirty = (state.dirty || 0) + 1;
         invalidateCalcCache();

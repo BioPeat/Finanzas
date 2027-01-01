@@ -82,8 +82,8 @@ function parseBank(rows, fmt, head) {
   }
   const iD = col(hs, 'fechaoperacion', 'fecha', 'date'), iC = col(hs, 'concepto', 'descripcion', 'movimiento', 'description'), iA = col(hs, 'importe', 'amount', 'cantidad'), iB = col(hs, 'saldo', 'balance');
   for (const r of rows.slice(head + 1)) {
-    const a = toNum(r[iA]), d = toDate(r[iD]); if (!d || !isFinite(a)) continue;
-    out.push({ date: d.slice(0, 10), desc: String(r[iC] || '').replace(/\s+/g, ' ').trim(), amount: round(a), bal: iB >= 0 ? toNum(r[iB]) : NaN });
+    const a = moneyNum(r[iA]), d = toDate(r[iD]); if (!d || !isFinite(a)) continue;
+    out.push({ date: d.slice(0, 10), desc: String(r[iC] || '').replace(/\s+/g, ' ').trim(), amount: round(a), bal: iB >= 0 ? moneyNum(r[iB]) : NaN });
   }
   for (let i = 0; i < head; i++) for (let j = 0; j < rows[i].length; j++) {
     const v = String(rows[i][j] || '');
@@ -149,6 +149,7 @@ function parseLedger(rows, fmt, head, map) {
 }
 
 const txKey = t => t.acc + '|' + t.date + '|' + t.amount + '|' + t.desc.slice(0, 60) + '|' + (isFinite(t.bal) ? t.bal : '');
+function groupBy(list, key) { const m = new Map(); for (const x of list) { const k = key(x), g = m.get(k); if (g) g.push(x); else m.set(k, [x]); } return m; }
 const lgKey = l => l.acc + '|' + l.t + '|' + l.asset + '|' + l.change + '|' + l.kind + '|' + (l.ref || '');
 
 function txNormDesc(s) {
@@ -170,8 +171,9 @@ function txIsLikelySettlementDup(a, b) {
   if (!a || !b || a.id === b.id || a.acc !== b.acc) return false;
   if (Math.abs((+a.amount || 0) - (+b.amount || 0)) >= 0.005) return false;
   const na = txNormDesc(a.desc), nb = txNormDesc(b.desc);
-  if (na.length < 4 || na !== nb) return false;
+  if (na !== nb) return false;
   if (a.extId && b.extId && a.extId === b.extId) return true;
+  if (na.length < 4) return false;
   if (a.extId && b.extId && a.extId !== b.extId && a.bal != null && b.bal != null && Math.abs(a.bal - b.bal) >= 0.01) return false;
   const diff = txDaysDiff(a.date, b.date);
   if (diff === 0) {
@@ -188,16 +190,18 @@ function pickKeeperTx(a, b) {
   const score = x => (x.bal != null ? 10 : 0) + (x.extId ? 4 : 0) + (x.src === 'enablebanking' ? 2 : 0) + (x.note ? 1 : 0);
   const sa = score(a), sb = score(b);
   if (sa !== sb) return sa > sb ? [a, b] : [b, a];
-  return String(b.date || '') >= String(a.date || '') ? [b, a] : [a, b];
+  // Empate: el mismo ganador en todos los dispositivos (si cada uno borrase el contrario, se perderían los dos)
+  const d = String(b.date || '').localeCompare(String(a.date || '')) || (b._m || 0) - (a._m || 0) || (b.id < a.id ? 1 : -1);
+  return d > 0 ? [b, a] : [a, b];
 }
-function findBankDuplicatePairs(txList, onlyAccId = '') {
-  const isDefaultState = !onlyAccId && typeof state !== 'undefined' && txList === state.tx;
+function findBankDuplicatePairs(txList, onlyAccId = '', distinct = null) {
+  const isDefaultState = !onlyAccId && !distinct && typeof state !== 'undefined' && txList === state.tx;
   if (isDefaultState) {
     return txMemo('bankDups', () => _findBankDuplicatePairsRaw(txList, ''));
   }
-  return _findBankDuplicatePairsRaw(txList, onlyAccId);
+  return _findBankDuplicatePairsRaw(txList, onlyAccId, distinct);
 }
-function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
+function _findBankDuplicatePairsRaw(txList, onlyAccId = '', distinct = null) {
   const byAccAmt = new Map();
   for (let i = 0, list = txList || [], len = list.length; i < len; i++) {
     const t = list[i];
@@ -226,7 +230,7 @@ function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
       for (let j = i + 1; j < group.length; j++) {
         if (days[j] - days[i] > 4.5 && !(exts.get(a.extId) > 1)) break;
         const b = group[j];
-        if (used.has(b.id)) continue;
+        if (used.has(b.id) || (distinct?.has(a.id) && distinct.has(b.id) && !/\b\d{2}:\d{2}\b/.test(a.desc))) continue;
         if (txIsLikelySettlementDup(a, b)) {
           const [keep, drop] = pickKeeperTx(a, b);
           used.add(drop.id);
@@ -238,9 +242,12 @@ function _findBankDuplicatePairsRaw(txList, onlyAccId = '') {
   }
   return { pairs, dropIds: pairs.map(p => p.drop.id) };
 }
-function dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = '', onlyEb = false } = {}) {
-  const pool = onlyEb ? (stateObj.tx || []).filter(t => t.src === 'enablebanking') : (stateObj.tx || []);
-  const { pairs } = findBankDuplicatePairs(pool, onlyAccId);
+// distinct: ids que el banco ha dado por separado en una misma respuesta (dos viajes de metro iguales no son un duplicado)
+// sameExt: solo el mismo movimiento del banco guardado dos veces
+function dedupeBankTransactions(stateObj, { markDeleted = true, onlyAccId = '', onlyEb = false, distinct = null, sameExt = false } = {}) {
+  let pool = onlyEb || sameExt ? (stateObj.tx || []).filter(t => t.src === 'enablebanking') : (stateObj.tx || []);
+  if (sameExt) pool = [...groupBy(pool, t => t.extId ? t.acc + '|' + t.extId : txKey(t)).values()].filter(g => g.length > 1).flat();
+  const { pairs } = findBankDuplicatePairs(pool, onlyAccId, distinct);
   if (!pairs.length) return 0;
   const dropSet = new Set();
   const now = Date.now();
@@ -337,11 +344,20 @@ function openImport(rows, det, fname, map) {
       if (meta.iban && !acc.iban) acc.iban = meta.iban;
       if (meta.holder && !acc.holder) acc.holder = String(meta.holder).trim();
       if (type === 'bank') {
-        const seen = new Set(state.tx.map(txKey));
-        parsed.forEach((p, i) => { const t = { id: 't_' + uid() + i, acc: acc.id, date: p.date, desc: p.desc, amount: p.amount, bal: isFinite(p.bal) ? p.bal : null, ord: i, src: fname }; t.cat = categorize(t); const k = txKey(t); if (seen.has(k)) { dup++; return; } seen.add(k); state.tx.push(t); added++; });
+        // «ord» va de más nuevo a más antiguo: si el archivo viene al revés se invierte, porque el saldo sale del último movimiento
+        let up = 0;
+        for (let i = 1; i < parsed.length; i++) {
+          const a = parsed[i - 1], b = parsed[i];
+          if (a.date !== b.date) up += a.date < b.date ? 1 : -1;
+          else up += (Math.abs(a.bal + b.amount - b.bal) < .005) - (Math.abs(b.bal + a.amount - a.bal) < .005);
+        }
+        // Cada movimiento guardado solo absorbe una fila: dos iguales dentro del mismo archivo son dos movimientos
+        const seen = groupBy(state.tx, txKey);
+        parsed.forEach((p, i) => { const t = { id: 't_' + uid() + i, acc: acc.id, date: p.date, desc: p.desc, amount: p.amount, bal: isFinite(p.bal) ? p.bal : null, ord: up > 0 ? parsed.length - 1 - i : i, src: fname }; t.cat = categorize(t); const old = seen.get(txKey(t))?.shift(); if (old) { old.ord = t.ord; dup++; return; } state.tx.push(t); added++; });
       } else {
-        const seen = new Set(state.ledger.map(lgKey));
-        parsed.forEach((p, i) => { const l = { id: 'l_' + uid() + i, acc: acc.id, ...p, src: fname }; const k = lgKey(l); if (seen.has(k)) { dup++; return; } seen.add(k); state.ledger.push(l); added++; });
+        // Kraken trae referencia única y a veces repite la fila provisional; en el resto, dos filas iguales son dos operaciones
+        const seen = groupBy(state.ledger, lgKey), uniq = det.fmt === 'kraken';
+        parsed.forEach((p, i) => { const l = { id: 'l_' + uid() + i, acc: acc.id, ...p, src: fname }; const k = lgKey(l), g = seen.get(k); if (g?.length) { if (!uniq) g.shift(); dup++; return; } if (uniq) seen.set(k, [l]); state.ledger.push(l); added++; });
         for (const a of new Set(parsed.map(p => p.asset))) ensureAsset(a);
       }
     }, '');
@@ -368,7 +384,7 @@ function openMapper(rows, fname, rawText = '') {
   $('mp-ok').onclick = () => {
     const v = id => +$(id).value;
     if ($('mp-type').value === 'bank') {
-      const nr = [['fecha', 'concepto', 'importe', 'saldo']].concat(rows.slice(head + 1).map(r => { const amount = v('mp-a') >= 0 ? r[v('mp-a')] : (toNum(v('mp-credit') >= 0 ? r[v('mp-credit')] : 0) || 0) - Math.abs(toNum(v('mp-debit') >= 0 ? r[v('mp-debit')] : 0) || 0); return [r[v('mp-t')], r[v('mp-d')], amount, v('mp-b') >= 0 ? r[v('mp-b')] : '']; }));
+      const nr = [['fecha', 'concepto', 'importe', 'saldo']].concat(rows.slice(head + 1).map(r => { const amount = v('mp-a') >= 0 ? r[v('mp-a')] : (moneyNum(v('mp-credit') >= 0 ? r[v('mp-credit')] : 0) || 0) - Math.abs(moneyNum(v('mp-debit') >= 0 ? r[v('mp-debit')] : 0) || 0); return [r[v('mp-t')], r[v('mp-d')], amount, v('mp-b') >= 0 ? r[v('mp-b')] : '']; }));
       openImport(nr, { fmt: 'bbva', head: 0 }, fname);
     } else if ($('mp-type').value === 'positions') openPositionsImport(rows, head, fname, { date: v('mp-t'), asset: v('mp-asset'), qty: v('mp-a') });
     else openImport(rows, { fmt: '', head }, fname, { type: 'ledger', cols: { t: v('mp-t'), asset: v('mp-asset'), amt: v('mp-a'), side: -1, op: v('mp-op'), fee: -1, ref: -1 } });

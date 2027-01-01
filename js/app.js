@@ -784,7 +784,7 @@ async function act(a, el) {
     case 'clear-filt': filt = { q: '', m: filt.m, cat: '', acc: '', type: '', day: '' }; movLimit = narrow() ? 60 : 120; render(); break;
     case 'mov-more': { movLimit += 80; const box = $('mov-list'); if (box) withBatch(() => { box.innerHTML = renderMovsListHTML(filterTx(), !narrow()); }); break; }
     case 'q-save': {
-      const amt = Math.abs(numv('q-amt') || 0); if (!amt) return toast('Escribe el importe.');
+      const amt = Math.abs(moneyNum(val('q-amt')) || 0); if (!amt) return toast('Escribe el importe.');
       if (qType === 'xfer') {
         const from = val('q-acc'), to = val('q-acc-to'), dt = val('q-date') || today();
         if (!from || !to || from === to) return toast('Elige dos cuentas distintas.');

@@ -233,7 +233,8 @@ function detectExchangePositions(cfg, usdFx, ind) {
   for (const d of allDerivs) {
     const sym = d.markSym || baseSym(d.symbol); if (!sym) continue;
     const row = ensure(sym), qMul = d.quote === 'EUR' ? usdFx : 1, sz = Math.abs(+d.amt || 0);
-    const markUsd = (+d.mark || row.priceUsd || 0) * qMul, entryUsd = (+d.entry || 0) * qMul, notionalUsd = sz * markUsd;
+    // row.priceUsd ya está en dólares; en los apuntados a mano manda el precio en vivo, como en Derivados
+    const markUsd = (!d._api && d.markSym && row.priceUsd) || (+d.mark || 0) * qMul || row.priceUsd || 0, entryUsd = (+d.entry || 0) * qMul, notionalUsd = sz * markUsd;
     const mgnUsd = (+d.margin || (d.lev ? notionalUsd / +d.lev : 0)) * qMul;
     const pnlUsd = d.pnl != null ? (+d.pnl * qMul) : (entryUsd && markUsd ? (markUsd - entryUsd) * sz * (d.side === 'short' ? -1 : 1) : 0);
     const liqUsd = d.liq ? (+d.liq * qMul) : null;

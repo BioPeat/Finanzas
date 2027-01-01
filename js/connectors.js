@@ -114,11 +114,13 @@ async function syncExchangeHistory(ex) {
     change(() => {
       let a = state.accounts.find(x => x.api === ex);
       if (!a) { a = { id: 'a_api_' + ex, name: EXCH[ex] || ex, kind: 'exchange', inst: EXCH[ex] || ex, currency: 'EUR', api: ex }; state.accounts.push(a); }
-      const seen = new Set(state.ledger.map(lgKey));
+      const seen = new Map(state.ledger.map(l => [lgKey(l), l]));
       rows.forEach((p, i) => {
         const asset = normAsset(p.asset); ensureAsset(asset);
         const l = { id: 'l_' + uid() + i, acc: a.id, t: p.t, asset, change: p.change, kind: safeOpKind(p.kind || 'trade'), ref: p.ref || '', note: p.note || '', src: 'api:' + ex };
-        const k = lgKey(l); if (seen.has(k)) { dup++; return; } seen.add(k); state.ledger.push(l); added++;
+        // El Worker marca todo «earn» de Kraken como recompensa; mover saldo a Earn no lo es (corrige también lo ya guardado)
+        if (ex === 'kraken' && /^earn · /.test(l.note)) { const old = seen.get(lgKey(l)); l.kind = krakenKind('earn', l.note.slice(7)); if (old && old.kind !== l.kind) { old.kind = l.kind; seen.set(lgKey(old), old); } }
+        const k = lgKey(l); if (seen.has(k)) { dup++; return; } seen.set(k, l); state.ledger.push(l); added++;
       });
     }, added + ' operaciones de ' + (EXCH[ex] || ex) + ' sincronizadas' + (dup ? ' · ' + dup + ' ya estaban' : ''));
   } catch (e) { toast('Historial ' + ex + ': ' + e.message); }
@@ -405,9 +407,11 @@ async function syncConnectedBanks(manual = false, opts = {}) {
       const warnMsg = (res.warnings || []).join(' · ');
       if ((a.ebLastError || '') !== warnMsg) { a.ebLastError = warnMsg; structural = true; }
       for (const w of res.warnings || []) bankErrs.push(a.name + ': ' + w);
-      if (res.bal != null && isFinite(res.bal)) {
+      // Si mientras esperábamos llegó un saldo pedido después (otra consulta u otro dispositivo), este ya es antiguo
+      const balTs = state.apiBal[a.id]?.ts || 0;
+      if (res.bal != null && isFinite(res.bal) && !(balTs > now && balTs <= Date.now())) {
         const cur = res.currency || a.currency || 'EUR', valBal = round(res.bal);
-        state.apiBal[a.id] = { ts: Date.now(), assets: { [cur]: valBal }, src: 'enablebanking', balanceType: res.balanceType || '' };
+        state.apiBal[a.id] = { ts: now, assets: { [cur]: valBal }, src: 'enablebanking', balanceType: res.balanceType || '' };
         if (a.ebBal !== valBal) { a.ebBal = valBal; structural = true; }
         a.ebBalTs = Date.now();
         updated++;
@@ -421,7 +425,7 @@ async function syncConnectedBanks(manual = false, opts = {}) {
         seenAccKey.set(txKey(t), t);
         if (t.src === 'enablebanking') ebExisting.push(t);
       }
-      const matchedExisting = new Set();
+      const matchedExisting = new Set(), respIds = new Set((res.tx || []).map(p => p.id).filter(Boolean));
       (res.tx || []).forEach((p, i) => {
         const balVal = p.bal != null && isFinite(p.bal) ? round(p.bal) : null;
         if (p.id && seenExt.has(p.id)) {
@@ -433,8 +437,11 @@ async function syncConnectedBanks(manual = false, opts = {}) {
         const t = { id: 't_' + uid() + i, acc: a.id, date: p.date, desc: p.desc, amount: round(p.amount), bal: balVal, ord: i, src: 'enablebanking', ...(p.id ? { extId: p.id } : {}) };
         t.cat = categorize(t);
         const k = txKey(t);
-        if (seenKey.has(k) || seenAccKey.has(k)) {
-          const old = seenAccKey.get(k);
+        const same = seenAccKey.get(k);
+        // Igual a otro que el banco también envía ahora con su propio id: son dos movimientos
+        const twin = !!(p.id && same?.extId && same.extId !== p.id && respIds.has(same.extId));
+        if (!twin && (seenKey.has(k) || same)) {
+          const old = same;
           if (old) {
             matchedExisting.add(old.id);
             if (!old.extId && p.id) { old.extId = p.id; seenExt.set(p.id, old); }
@@ -464,12 +471,13 @@ async function syncConnectedBanks(manual = false, opts = {}) {
         seenKey.add(k);
         seenAccKey.set(k, t);
         if (p.id) seenExt.set(p.id, t);
+        matchedExisting.add(t.id);
         state.tx.push(t);
         added++;
         structural = true;
       });
       if (!res.warnings?.length && (res.tx || []).length && typeof dedupeBankTransactions === 'function') {
-        const cleaned = dedupeBankTransactions(state, { markDeleted: true, onlyAccId: a.id, onlyEb: true });
+        const cleaned = dedupeBankTransactions(state, { markDeleted: true, onlyAccId: a.id, onlyEb: true, distinct: matchedExisting });
         if (cleaned > 0) structural = true;
       }
     }

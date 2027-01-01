@@ -138,10 +138,14 @@ async function refreshPrices(force = false) {
     if (!res) res = await directPrices(cryptos);
     const now = Date.now();
     if (res.eurusd) state.prices.EURUSD = { rate: res.eurusd, ts: now };
-    for (const [k, v] of Object.entries(res.crypto || {})) if (v && v.usd) state.prices[k] = { usd: v.usd, eur: v.usd / (res.eurusd || fx('USD')), chg: v.chg ?? null, ts: now };
+    // Cambio de otras divisas (GBP, CHF, JPY…): sin él, una acción suiza se valoraba como si cotizara en dólares
+    const curOf = c => c === 'GBp' ? 'GBP' : c, curs = [...new Set([...Object.values(res.yahoo || {}).map(y => curOf(y?.cur)), ...syms.filter(s => FIAT.includes(s))])].filter(c => c && c !== 'EUR' && c !== 'USD');
+    if (curs.length && state.settings.worker) { try { const r = await api('/prices?crypto=&yahoo=' + encodeURIComponent(curs.map(c => 'EUR' + c + '=X').join(','))); for (const c of curs) { const rate = +r.yahoo?.['EUR' + c + '=X']?.price; if (rate > 0) state.prices['EUR' + c] = { rate, ts: now }; } } catch (e) { console.warn(e); } }
+    for (const [k, v] of Object.entries(res.crypto || {})) if (v && v.usd) state.prices[k] = EUR_STABLE.includes(k) ? { usd: fx('USD'), eur: 1, chg: 0, ts: now } : { usd: v.usd, eur: v.usd / (res.eurusd || fx('USD')), chg: v.chg ?? null, ts: now };
     for (const s of syms.filter(s => !isCryptoish(s) && !FIAT.includes(s))) {
       const y = res.yahoo?.[state.assets[s]?.yahoo || s];
-      if (y && y.price) { const eur = y.cur === 'EUR' ? y.price : y.cur === 'GBp' ? y.price / 100 / fx('GBP') : y.price / (fx(y.cur) || fx('USD')); state.prices[s] = { eur, raw: y.price, isIndex: isIndexSym(s), chg: y.chg ?? null, ts: now, cur: y.cur }; }
+      const rate = y && fx(curOf(y.cur) || 'USD');
+      if (rate && y.price) { const eur = y.price / (y.cur === 'GBp' ? 100 : 1) / rate; state.prices[s] = { eur, raw: y.price, isIndex: isIndexSym(s), chg: y.chg ?? null, ts: now, cur: y.cur }; }
     }
     saveQuiet(); if (ready) render(true);
     if (Date.now() - lastWSRestart > 60000) { lastWSRestart = Date.now(); startLiveStream(); }
@@ -155,7 +159,7 @@ async function directPrices(cryptos) {
   return out;
 }
 async function priceAt(sym, t) {
-  if (sym === 'EUR') return 1;
+  if (sym === 'EUR' || EUR_STABLE.includes(sym)) return 1;
   const hour = t.slice(0, 13).replace(' ', 'T'), key = sym + '|' + hour;
   if (state.hist[key]) return state.hist[key];
   const ms = Date.parse(hour + ':00:00Z'); let v = null;

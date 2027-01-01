@@ -196,6 +196,7 @@ function selfTransferCandidates(m) {
 // ===== Activos, divisas y normalización =====
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
 const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD', 'USDE', 'EURC', 'EURI', 'EURT', 'USD1'];
+const EUR_STABLE = ['EURC', 'EURI', 'EURT'];
 const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', index: 'Índices', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };
 const KIND_NAMES = { bank: 'Banco', exchange: 'Exchange', broker: 'Bróker / fondos', wallet: 'Monedero / On-chain', cash: 'Efectivo' };
 
@@ -215,7 +216,7 @@ function ensureAsset(sym) { if (!sym || state.assets[sym]) return; state.assets[
 const assetCls = sym => FIAT.includes(sym) ? 'fiat' : state.assets[sym]?.cls || (STABLE.includes(sym) ? 'stable' : 'crypto');
 function fx(cur) { if (cur === 'EUR') return 1; if (cur === 'USD') return state.prices.EURUSD?.rate || state.prices.EURUSD?.eur || 1.08; return state.prices['EUR' + cur]?.rate || 0; }
 function priceEUR(sym) {
-  if (sym === 'EUR') return 1;
+  if (sym === 'EUR' || EUR_STABLE.includes(sym)) return 1;
   if (FIAT.includes(sym)) { const r = fx(sym); return r ? 1 / r : 0; }
   return state.prices[sym]?.eur || 0;
 }
@@ -433,7 +434,7 @@ function investmentSummary() {
     const cb = costBasis(), parts = []; let covered = 0, cost = 0, day = 0;
     for (const [asset, x] of Object.entries(by)) {
       const p = state.prices[asset]; if (p && p.chg != null) day += x.eur - x.eur / (1 + p.chg / 100);
-      const c = cb[asset]; if (!c || c.missing || !c.qty || Math.abs(c.qty - x.qty) > Math.max(Math.abs(x.qty) * 0.05, 1e-8)) continue;
+      const c = cb[asset]; if (!c || c.missing || !c.qty || !priceEUR(asset) || Math.abs(c.qty - x.qty) > Math.max(Math.abs(x.qty) * 0.05, 1e-8)) continue;
       const proportional = c.cost * (x.qty / c.qty); covered += x.eur; cost += proportional;
       parts.push({ asset, value: x.eur, cost: proportional, gain: x.eur - proportional });
     }
@@ -614,7 +615,7 @@ function recurring() {
 function avgMonthlyExpense() {
   return txMemo('avgExp', () => {
     const closed = lastMonths(4).slice(0, 3).map(monthTotals).filter(t => t.n >= 3 && t.exp > 0);
-    const ms = closed.length >= 2 ? closed : lastMonths(3).map(monthTotals).filter(t => t.exp > 0);
+    const ms = closed.length ? closed : lastMonths(3).map(monthTotals).filter(t => t.exp > 0);
     return ms.length ? sum(ms.map(t => t.exp)) / ms.length : monthTotals(monthKey(today())).exp;
   });
 }
@@ -628,7 +629,7 @@ function pace() {
 }
 function upcoming(days = 31) {
   return txMemo('up:' + Math.round(days), () => {
-    const t = today(), tMs = dayMs(t), lim = addDays(t, days), out = [], recs = recurring();
+    const t = today(), lastTx = txIndex().last, refMs = dayMs(lastTx < t ? lastTx || t : t), lim = addDays(t, days), out = [], recs = recurring();
     for (const r of recs) {
       const ts = r._dates || [];
       if (ts.length < 2) continue;
@@ -639,9 +640,15 @@ function upcoming(days = 31) {
         if (g > 20) { gapSum += g; gapN++; }
       }
       const every = gapN ? Math.round(gapSum / gapN) : 30;
-      const steps = prevMs < tMs ? Math.ceil((tMs - prevMs) / (every * 864e5)) : 1;
-      let next = addDays(ts.at(-1), Math.max(1, steps) * every);
-      while (next < t) next = addDays(next, every);
+      if ((refMs - prevMs) / 864e5 > every * 2 + 5) continue; // dos periodos sin cobrarse: ya no está activo
+      // Lo mensual conserva su día del mes; sumar 30 días lo adelantaba o lo saltaba
+      const last = ts.at(-1), at = k => {
+        if (every < 28 || every > 31) return addDays(last, k * every);
+        const m = monthAdd(monthKey(last), k), end = new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+        return m + '-' + String(Math.min(+last.slice(8, 10), end)).padStart(2, '0');
+      };
+      let k = 1, next = at(k);
+      while (next < t) next = at(++k);
       if (next <= lim) out.push({ ...r, next, every });
     }
     return out.sort((a, b) => a.next.localeCompare(b.next));
@@ -657,13 +664,13 @@ function forecast() {
     const days = ms.filter(x => txIndex().month.has(x)).length * 30 || 30;
     const daily = varSpend / days;
     const paid = (txIndex().month.get(m) || []).some(x => x.cat === 'nomina'), lastNom = txByDate().find(x => x.cat === 'nomina');
-    const salary = !paid && lastNom ? lastNom.amount : 0;
+    const salary = !paid && lastNom && lastNom.date >= addDays(t, -62) ? lastNom.amount : 0;
     return { bal, fixed, variable: daily * left, salary, end: bal - fixed - daily * left + salary, left };
   });
 }
 function safeToSpend() {
   const f = forecast(), floor = +state.settings.lowBal || 0, left = Math.max(1, Math.round(f.left) + 1);
-  const m = monthKey(today()), mt = monthTotals(m), refInc = mt.inc || f.salary || 0;
+  const m = monthKey(today()), mt = monthTotals(m), refInc = mt.inc + f.salary;
   const monthRoom = refInc > 0 ? Math.max(0, refInc - mt.exp - f.fixed) : Math.max(0, avgMonthlyExpense() - mt.exp - f.fixed);
   const capByBal = Math.max(0, f.bal + f.salary - f.fixed - floor);
   return { per: Math.min(monthRoom, capByBal) / left, left, floor, f };
@@ -797,7 +804,7 @@ async function taxPrefetch(onStep) {
   for (let i = 0; i < todo.length; i++) { await priceAt(...todo[i]); if (onStep && i % 5 === 0) onStep(i, todo.length); }
   save(false); return todo.length;
 }
-const histEUR = (s, t) => s === 'EUR' ? 1 : state.hist[s + '|' + t.slice(0, 13).replace(' ', 'T')] || null;
+const histEUR = (s, t) => s === 'EUR' || EUR_STABLE.includes(s) ? 1 : state.hist[s + '|' + t.slice(0, 13).replace(' ', 'T')] || null;
 function taxCompute() {
   return calcMemo('taxComp', () => {
   const { groups } = taxGroups(), lots = {}, years = {}, missingPrice = new Set(), gaps = [];
@@ -818,15 +825,15 @@ function taxCompute() {
       if (V == null) { for (const l of [...pos, ...neg]) { const p = histEUR(l.asset, t); if (p) { V = Math.abs(l.change) * p; break; } } }
       if (V == null) { [...pos, ...neg].forEach(l => missingPrice.add(l.asset)); continue; }
       let feeEUR = 0; for (const f of fees) { const p = f.asset === 'EUR' ? 1 : histEUR(f.asset, t) || 0; feeEUR += Math.abs(f.change) * p; }
-      const fiatOut = eurLegs.length && sum(eurLegs.map(l => l.change)) < 0;
+      const isFiat = l => FIAT.includes(l.asset), toFiat = eurLegs.length || pos.some(isFiat), fiatOut = sum(eurLegs.map(l => l.change)) < 0 || neg.some(isFiat);
       const negV = neg.map(l => Math.abs(l.change) * (histEUR(l.asset, t) || 1)), nv = sum(negV) || 1;
       neg.forEach((l, i) => {
-        if (FIAT.includes(l.asset)) return; const share = negV[i] / nv, proceeds = V * share - (pos.length ? 0 : feeEUR * share), c = consume(l.asset, Math.abs(l.change), t, l.id);
-        const row = { t, asset: l.asset, qty: Math.abs(l.change), proceeds, cost: c.cost, gain: proceeds - c.cost, missing: c.missing, contra: eurLegs.length ? 'fiat' : 'cripto', acc: l.acc };
+        if (FIAT.includes(l.asset)) return; const share = negV[i] / nv, proceeds = V * share - (pos.every(isFiat) ? feeEUR * share : 0), c = consume(l.asset, Math.abs(l.change), t, l.id);
+        const row = { t, asset: l.asset, qty: Math.abs(l.change), proceeds, cost: c.cost, gain: proceeds - c.cost, missing: c.missing, contra: toFiat ? 'fiat' : 'cripto', acc: l.acc };
         Y(y).disp.push(row); row.gain >= 0 ? Y(y).gain += row.gain : Y(y).loss += row.gain;
       });
       const posV = pos.map(l => Math.abs(l.change) * (histEUR(l.asset, t) || 1)), pv = sum(posV) || 1;
-      pos.forEach((l, i) => { if (FIAT.includes(l.asset)) return; addLot(l.asset, l.change, V * posV[i] / pv + (fiatOut ? feeEUR * posV[i] / pv : 0), t); });
+      pos.forEach((l, i) => { if (FIAT.includes(l.asset)) return; addLot(l.asset, l.change, V * posV[i] / pv + (fiatOut ? feeEUR * posV[i] / pv : 0), t, !V); });
       for (const f of fees) if (f.asset !== 'EUR' && !FIAT.includes(f.asset)) consume(f.asset, Math.abs(f.change), t, f.id);
     } else if (kind === 'reward') {
       for (const l of g) { if (l.change <= 0 || FIAT.includes(l.asset)) continue; const p = histEUR(l.asset, t); if (!p) { missingPrice.add(l.asset); continue; } const v = l.change * p; addLot(l.asset, l.change, v, t); Y(y).rewards.push({ t, asset: l.asset, qty: l.change, eur: v, note: l.note }); Y(y).rew += v; }

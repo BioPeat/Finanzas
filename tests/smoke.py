@@ -611,6 +611,11 @@ async def main():
     try:
         for good, msg in await extra: (ok if good else fail)(msg)
     except Exception as e: fail('Error: ' + str(e).split('\n')[0][:300])
+    print('10. Corrección de los números')
+    try:
+        from correccion import correction_checks
+        for good, msg in await correction_checks(): (ok if good else fail)(msg)
+    except Exception as e: fail('Error: ' + str(e).split('\n')[0][:300])
     print()
     if FAILS: print(f'FALLOS ({len(FAILS)}):'); [print(' -', f) for f in FAILS]; sys.exit(1)
     print('TODO OK')
