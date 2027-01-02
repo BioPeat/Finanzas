@@ -624,7 +624,7 @@ function buildMovsContext() {
   const months = txMemo('txMonths', () => [...txIndex().month.keys()].sort().reverse());
   if ((filt.m && !months.includes(filt.m)) || (!filt.m && !filt.all)) filt.m = months[0];
   const rows = filtered();
-  const agg = txMemo('movAgg:' + (filt.m || '') + ':' + (filt.type || ''), () => {
+  const agg = fxMemo('movAgg:' + (filt.m || '') + ':' + (filt.type || ''), () => {
     let inc = 0, exp = 0, intMoved = 0;
     const byCat = {};
     const src = filt.m ? (txIndex().month.get(filt.m) || []) : state.tx;
@@ -639,7 +639,7 @@ function buildMovsContext() {
         }
         continue;
       }
-      if (a > 0 && catById(t.cat).kind === 'income') inc += a;
+      if (a > 0) inc += a;
       else if (a < 0) { exp -= a; if (filt.type !== 'int') byCat[t.cat] = (byCat[t.cat] || 0) - a; }
     }
     const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
@@ -665,7 +665,7 @@ function renderMovsListHTML(rows, isDesktop) {
     const lbl = isDesktop
       ? fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: d.slice(0, 4) === curY ? undefined : 'numeric' })
       : fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' });
-    return '<div class="day"><span>' + lbl + '</span><span class="num">' + money(sum(ts.map(t => t.amount)), { sign: true }) + '</span></div>' + ts.map(txItem).join('');
+    return '<div class="day"><span>' + lbl + '</span><span class="num">' + money(sum(ts.map(t => txEur(t) ?? 0)), { sign: true }) + '</span></div>' + ts.map(txItem).join('');
   }).join('') + (rows.length > lim ? '<div class="row center mt-12">' + btn('Mostrar más (' + (rows.length - lim) + ' restantes)', 'data-act="mov-more"', 'ghost small') + '</div>' : '');
 }
 // Piezas comunes de Movimientos: las usan la vista móvil y la de escritorio

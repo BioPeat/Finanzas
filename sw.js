@@ -1,17 +1,20 @@
-const CACHE = 'finanzas-v12-43', SHARE_CACHE = 'compartido-finanzas';
+const CACHE = 'finanzas-v12-44', SHARE_CACHE = 'compartido-finanzas';
 // index.html pide sus archivos con ?v=revisión: así nunca se mezclan piezas de dos versiones (lo mantiene tools/sincronizar_version.py)
 const V = '?v=' + CACHE.split('-').pop();
+// Imprescindibles: si falta alguno, la versión nueva no se instala y la anterior sigue funcionando sin conexión
 const CORE = [
   './',
   'index.html',
-  ...['css/app.css', 'js/state.js', 'js/finance.js', 'js/charts.js', 'js/importers.js', 'js/live.js', 'js/connectors.js', 'js/strategy.js', 'js/ai.js', 'js/views-desktop.js', 'js/views-mobile.js', 'js/app.js'].map(f => f + V),
+  ...['css/app.css', 'js/state.js', 'js/finance.js', 'js/charts.js', 'js/importers.js', 'js/live.js', 'js/connectors.js', 'js/strategy.js', 'js/ai.js', 'js/views-desktop.js', 'js/views-mobile.js', 'js/app.js'].map(f => f + V)
+];
+const EXTRA = [
   'actualizar.html',
   'manifest.json',
   'icon-192.png',
   'icon-512.png',
   'icon-maskable-512.png'
 ];
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(CORE.map(u => c.add(new Request(u, { cache: 'reload' })))))); });
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => { const add = u => c.add(new Request(u, { cache: 'reload' })); return Promise.all([...CORE.map(add), Promise.allSettled(EXTRA.map(add))]); })); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('finanzas-') && k !== CACHE) await caches.delete(k); await self.clients.claim(); })()));
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
 

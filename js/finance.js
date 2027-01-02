@@ -35,6 +35,8 @@ function calcMemo(key, fn, cache = _calcCache) {
   return key in cache ? cache[key] : (cache[key] = fn());
 }
 const txMemo = (key, fn) => calcMemo(key, fn, _txCache);
+// Lo que convierte cuentas en otra divisa depende también del cambio; con todo en euros basta con los movimientos
+const fxMemo = (key, fn) => calcMemo(key, fn, state.accounts.some(a => (a.currency || 'EUR').toUpperCase() !== 'EUR') ? _calcCache : _txCache);
 const dayMs = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
 // Movimientos agrupados una sola vez por mes y por cuenta. «flow» deja fuera los traspasos internos.
 function txIndex() {
@@ -456,7 +458,7 @@ function snapshot() {
   if (!prev || JSON.stringify({ ...prev, _m: 0 }) !== JSON.stringify({ ...v, _m: 0 })) { state.snaps[d] = { ...v, _m: Date.now() }; saveQuiet(); }
 }
 function bankHistory(days = 365) {
-  const full = txMemo('bhFull', () => {
+  const full = fxMemo('bhFull', () => {
     const end = today(), old = txIndex().first, first = old && old < end ? old : end;
     const start = addDays(first, -1), allDays = [];
     for (const curD = new Date(start + 'T12:00:00'); ; curD.setDate(curD.getDate() + 1)) {
@@ -467,6 +469,7 @@ function bankHistory(days = 365) {
     const vals = new Array(allDays.length).fill(0);
     for (const a of state.accounts) {
       if (a.kind !== 'bank') continue;
+      const rate = priceEUR((a.currency || 'EUR').toUpperCase());
       const list = txIndex().acc.get(a.id) || [], daySum = Object.create(null);
       for (let i = 0, len = list.length; i < len; i++) {
         const d = list[i].date;
@@ -479,12 +482,12 @@ function bankHistory(days = 365) {
       for (let i = 0, len = allDays.length; i < len; i++) {
         const d = allDays[i];
         if (d in ends) cur = ends[d];
-        vals[i] += cur;
+        vals[i] += cur * rate;
       }
     }
     return { days: allDays, vals };
   });
-  return txMemo('bh:' + days, () => {
+  return fxMemo('bh:' + days, () => {
     const since = addDays(today(), -days), out = Object.create(null);
     const { days: ds, vals } = full;
     for (let i = 0, len = ds.length; i < len; i++) if (ds[i] >= since) out[ds[i]] = vals[i];
@@ -582,7 +585,7 @@ function monthTotals(m = monthKey(today()), until = '') {
     for (const x of t) {
       const a = txEur(x);
       if (a == null) { noFx++; continue; }
-      if (a > 0 && catById(x.cat).kind === 'income') inc += a;
+      if (a > 0) inc += a; // también la devolución de una compra, que conserva su categoría de gasto
       else if (a < 0) { exp -= a; byCat[x.cat] = (byCat[x.cat] || 0) - a; }
     }
     return { inc, exp, save: inc - exp, rate: inc ? (inc - exp) / inc * 100 : null, byCat, n: t.length, noFx };
@@ -591,7 +594,7 @@ function monthTotals(m = monthKey(today()), until = '') {
 function lastMonths(n) { const m = monthKey(today()), out = []; for (let i = n - 1; i >= 0; i--) out.push(monthAdd(m, -i)); return out; }
 const REC_EXCLUDE = new Set(['super', 'restaurantes', 'combustible', 'compras', 'movilidad', 'efectivo', 'otros']);
 function recurring() {
-  return txMemo('recurring', () => {
+  return fxMemo('recurring', () => {
     const by = new Map();
     for (let i = 0, list = state.tx, len = list.length; i < len; i++) {
       const t = list[i];
@@ -610,7 +613,7 @@ function recurring() {
         const d = ts[i].date || '';
         months.add(d.slice(0, 7));
         if (d > last) last = d;
-        amts[i] = -ts[i].amount;
+        amts[i] = -(txEur(ts[i]) ?? 0);
       }
       if (months.size < 2 || ts.length > months.size + 1) continue;
       amts.sort((a, b) => a - b);
@@ -637,7 +640,7 @@ function pace() {
   });
 }
 function upcoming(days = 31) {
-  return txMemo('up:' + Math.round(days), () => {
+  return fxMemo('up:' + Math.round(days), () => {
     const t = today(), lastTx = txIndex().last, refMs = dayMs(lastTx < t ? lastTx || t : t), lim = addDays(t, days), out = [], recs = recurring();
     for (const r of recs) {
       const ts = r._dates || [];
@@ -664,16 +667,16 @@ function upcoming(days = 31) {
   });
 }
 function forecast() {
-  return txMemo('forecast', () => {
+  return fxMemo('forecast', () => {
     const t = today(), m = monthKey(t), end = monthAdd(m, 1) + '-01', left = Math.max(0, (Date.parse(end) - Date.parse(t)) / 864e5 - 1);
-    const bal = sum(state.accounts.filter(a => a.kind === 'bank' || a.kind === 'cash').map(bankBalance));
+    const bal = sum(positionRows().filter(r => r.bank).map(r => r.eur));
     const fixed = sum(upcoming(left + 1).filter(u => u.next < end).map(u => u.amount));
     const rec = new Set(recurring().map(r => r.name)), ms = lastMonths(4).slice(0, 3);
-    const varSpend = sum(ms.flatMap(flowOf).filter(x => x.amount < 0 && !rec.has(merchantOf(x.desc))).map(x => -x.amount));
+    const varSpend = sum(ms.flatMap(flowOf).filter(x => x.amount < 0 && !rec.has(merchantOf(x.desc))).map(x => -(txEur(x) ?? 0)));
     const days = ms.filter(x => txIndex().month.has(x)).length * 30 || 30;
     const daily = varSpend / days;
     const paid = (txIndex().month.get(m) || []).some(x => x.cat === 'nomina'), lastNom = txByDate().find(x => x.cat === 'nomina');
-    const salary = !paid && lastNom && lastNom.date >= addDays(t, -62) ? lastNom.amount : 0;
+    const salary = !paid && lastNom && lastNom.date >= addDays(t, -62) ? txEur(lastNom) ?? 0 : 0;
     return { bal, fixed, variable: daily * left, salary, end: bal - fixed - daily * left + salary, left };
   });
 }
@@ -698,7 +701,7 @@ function dailyFlow(m) {
       const a = txEur(x); if (a == null) continue;
       const d = out[x.date] || (out[x.date] = { inc: 0, exp: 0 });
       if (a < 0) d.exp -= a;
-      else if (a > 0 && catById(x.cat).kind === 'income') d.inc += a;
+      else if (a > 0) d.inc += a;
     }
     return out;
   });
@@ -750,7 +753,7 @@ function alerts() {
   for (const a of state.accounts) {
     if (a.ebUid && a.ebLastError) add('eb|err|' + a.id + '|' + td, 'err', 'Banco ' + a.name + ': ' + a.ebLastError, 'Banco ' + a.name + ': sesión caducada o error', a.ebLastError, 'Reconectar', 'data-act="connect-hub" data-id="bancos"');
     else if (a.ebPending && !a.ebUid) add('eb|pend|' + a.id, 'warn', a.name + ': Excel eliminado · autoriza Enable Banking en Cuentas.', a.name + ' pendiente de autorizar', 'Conecta el banco por Open Banking PSD2 para recibir saldo y movimientos en vivo.', 'Conectar banco', 'data-act="connect-hub" data-id="bancos"');
-    if (a.kind === 'bank') { const b = bankBalance(a), low = +state.settings.lowBal || 0; if (b < low) add('low|' + a.id + '|' + td, 'err', a.name + ': saldo bajo (' + nf(b) + ' €).', a.name + ': saldo bajo (' + nf(b) + ' €)', 'Por debajo de tu suelo de seguridad de ' + nf(low, 0) + ' €.', 'Ver cuenta', 'data-acc="' + esc(a.id) + '"'); }
+    if (a.kind === 'bank') { const rate = priceEUR((a.currency || 'EUR').toUpperCase()), b = bankBalance(a) * rate, low = +state.settings.lowBal || 0; if (rate && b < low) add('low|' + a.id + '|' + td, 'err', a.name + ': saldo bajo (' + nf(b) + ' €).', a.name + ': saldo bajo (' + nf(b) + ' €)', 'Por debajo de tu suelo de seguridad de ' + nf(low, 0) + ' €.', 'Ver cuenta', 'data-acc="' + esc(a.id) + '"'); }
   }
   for (const [c, lim] of Object.entries(state.budgets)) { const g = mt.byCat[c] || 0; if (lim > 0 && g >= lim * 0.9) add('bud|' + c + '|' + m, g > lim ? 'err' : 'warn', 'Presupuesto de ' + catById(c).name + ': ' + nf(g, 0) + ' de ' + nf(lim, 0) + ' €.', 'Presupuesto ' + catById(c).name + ': ' + nf(g, 0) + ' / ' + nf(lim, 0) + ' €', g > lim ? 'Has superado el límite mensual fijado.' : 'Estás cerca del límite mensual.', 'Ver gastos', 'data-go="movimientos" data-gof=\'' + esc(JSON.stringify({ cat: c, m, type: 'out' })) + '\''); }
   for (const d of derivRows()) if (d.liqDistPct != null && d.liqDistPct < 15) add('liq|' + d.id + '|' + td, d.liqDistPct < 8 ? 'err' : 'warn', d.instr + ' (' + d.side + '): precio a ' + nf(d.liqDistPct, 1) + ' % de liquidación.', d.instr + ': liquidación a ' + nf(d.liqDistPct, 1) + ' %', 'Añade colateral o reduce apalancamiento para alejar la liquidación.', 'Ver Derivados', 'data-go="inversiones" data-inv-deriv="1"');

@@ -87,10 +87,10 @@ async function syncBalances(manual = false) {
       for (const [ex, e] of Object.entries(r.errors || {})) errs.push((EXCH[ex] || ex) + ': ' + e);
       state.apiDerivs = derivs;
       state.apiOrders = orders;
+      state.apiTs = Date.now(); // solo si ha respondido: un intento sin cobertura no debe retrasar el siguiente ni ganar a los datos buenos de otro dispositivo
     } catch (exErr) {
       errs.push(exErr.message);
     }
-    state.apiTs = Date.now();
     if (structural) { stampChanges(before); save(); } else save(false);
     await syncOnChainWallets(false);
     const bankRes = await syncConnectedBanks(false, { force: manual });
@@ -367,6 +367,8 @@ async function handleBankCallback() {
 async function syncConnectedBanks(manual = false, opts = {}) {
   const ebAccs = state.accounts.filter(a => a.ebUid);
   if (!ebAccs.length || !workerEndpoints().length) return { updated: 0, added: 0, errors: [] };
+  // Sin conexión no se gasta el turno: si no, al volver la cobertura habría que esperar media hora
+  if (navigator.onLine === false) { if (manual) toast('Bancos PSD2: sin conexión.'); return { updated: 0, added: 0, errors: [] }; }
   const force = !!(manual || opts.force);
   const now = Date.now();
   const dueAccs = force ? ebAccs : ebAccs.filter(a => {

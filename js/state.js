@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 43, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 44, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -330,6 +330,17 @@ function saveQuiet() { touchState(true); queueSave(600, true); }
 const flushPending = () => { if (savePending()) flushSave(); };
 addEventListener('pagehide', flushPending);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
+// Finanzas abierta dos veces en el mismo aparato (app y pestaña): se mezcla lo que guarda la otra; si no, la siguiente escritura de esta lo borraría
+addEventListener('storage', e => {
+  if (e.key !== STORE || !e.newValue) return;
+  try {
+    const o = migrate(safeJsonParse(e.newValue)), pending = (state.dirty || 0) !== (state.settings.pushed || 0), dirty = state.dirty || 0;
+    state = migrate(mergeStates(state, o));
+    for (const k of LOCAL_ONLY) state.settings[k] = o.settings[k];
+    state.dirty = pending ? Math.max(dirty, o.dirty || 0, o.settings.pushed || 0) + 1 : o.dirty || 0;
+    invalidateCalcCache(); if (ready) render(true);
+  } catch (err) { console.warn(err); }
+});
 function stateCoreJson() {
   const { ohlcv, hist, market, ...core } = state;
   return JSON.stringify(core);

@@ -1,6 +1,6 @@
 # CONTEXTO · Finanzas
 
-**Versión actual: v12** · revisión 43 · Worker **w6**
+**Versión actual: v12** · revisión 44 · Worker **w6**
 
 ## Qué es
 PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binance, OKX, Bybit), brókeres, wallets on-chain, derivados en vivo, flujo mensual, fiscalidad española y Copiloto IA (Gemini). Se publica en GitHub Pages con un Cloudflare Worker gratuito (`w6`).
@@ -30,12 +30,15 @@ PWA privada y local-first para unificar bancos, exchanges (KuCoin, Kraken, Binan
 
 ## Historial y copias locales
 - `snaps[día]._m`: hora del registro. Al mezclar gana el más reciente (`snapWins`), igual en todos los dispositivos.
+- Dos ventanas en el mismo aparato: el evento `storage` mezcla lo que guarda la otra (`mergeStates`) antes de que esta vuelva a escribir.
 - Copias automáticas: IndexedDB `finanzas-copias` (7 días); si falla, `localStorage` (`caudal_backup_*`). `bkInit` traslada las antiguas releyéndolas antes de borrar.
 
 ## Rendimiento
 - **Abrir**: `saveBoot()` guarda la última pantalla de Inicio en `finanzas_inicio` (regenerable; se borra con los datos) y el script en línea de `index.html` la pinta antes de cargar la app. Solo vale para la misma revisión y formato de pantalla.
 - **Versiones**: los archivos llevan `?v=revisión`, que en `sw.js` no cambia nunca. Tras subir `APP_REVISION`, ejecutar `tools/sincronizar_version.py` (pone la revisión y recalcula las huellas CSP). La navegación da 120 ms a la red si hay copia; una versión nueva entra en la siguiente apertura, ya descargada entera.
 - **Cálculos**: `txMemo` para lo que solo depende de movimientos, cuentas y saldos (sobrevive a los precios) y `calcMemo` para lo que usa precios. `txIndex()`, `flowOf(mes)`, `txByDate()` evitan recorrer `state.tx`.
+- **Divisas**: lo que pasa cuentas a euros usa `fxMemo` (con todo en euros equivale a `txMemo`).
+- **Instalar versión**: si falla un archivo de `CORE` en `sw.js`, no se instala y sigue la anterior.
 - **Pintar**: `render()` compara y cambia solo lo distinto (`patchHTML`). `render(true)` es el repintado de fondo.
 - **Guardar**: `change()` pinta primero y escribe a los 60 ms; `flushSave()` lo adelanta si la app se oculta, se cierra o va a usar la red.
 - **Deslizar**: la pestaña vecina se prepara en reposo (`preparePanes`) y se mueve con el dedo; al soltar, `commitPane` la convierte en `#main` sin repintar. Los toques se escuchan en el elemento tocado (`bindGestureMove`) y los precios en directo esperan a que acabe el gesto: si un repintado quita ese elemento, el documento deja de recibir el dedo.

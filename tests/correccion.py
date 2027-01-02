@@ -99,6 +99,28 @@ CASES = [
  ('Juntar duplicados conserva la categoría editada más reciente (_m mayor)', """()=>{const e={src:'enablebanking',extId:'x1'};
    state.tx=[T('a','2026-12-30','COMPRA',-10,'super',{...e,bal:90,_m:10}),T('b','2026-12-30','COMPRA',-10,'ocio',{...e,_m:50})];
    dedupeBankTransactions(state,{sameExt:true});return state.tx.length===1&&state.tx[0].cat==='ocio'}"""),
+ # --- Divisas, devoluciones, conexión y varias ventanas ---
+ ('La devolución de una compra con su categoría de gasto cuenta en el mes, en el día y en Movimientos', """()=>{state.tx=[T('a','2027-01-01','TIENDA',-80,'compras'),T('b','2027-01-01','TIENDA',50,'compras')];filt={q:'',cat:'',acc:'',type:'',m:'2027-01',day:''};const m=monthTotals();return near(m.save,-30)&&m.exp===80&&dailyFlow('2027-01')['2027-01-01'].inc===50&&buildMovsContext().inc===50}"""),
+ ('La previsión y el aviso de saldo bajo pasan los dólares a euros', """()=>{state.accounts.push({id:'u1',name:'Banco USD',kind:'bank',currency:'USD',manualBal:0,_m:1});state.accounts[0].manualBal=1000;
+   state.tx=[T('n','2026-12-28','NOMINA',1100,'nomina',{acc:'u1'}),...['10','11','12'].map(m=>T('s'+m,'2026-'+m+'-15','NETFLIX',-11,'suscripciones',{acc:'u1'}))];state.accounts[2].manualBal=33-1100+105;
+   const f=forecast();return near(f.bal,1000+105/1.1)&&near(f.fixed,10)&&near(f.salary,1000)&&near(Object.values(bankHistory(5)).at(-1),1000+105/1.1)&&alerts().some(a=>a.id.startsWith('low|u1'))}"""),
+ ('Revolut con dos divisas: cada una en su cuenta, y reimportar no duplica y recoloca lo antiguo', """()=>{const f=[['Type','Product','Started Date','Completed Date','Description','Amount','Fee','Currency','State','Balance'],['CARD','Current','2026-12-30 10:00:00','2026-12-30 10:00:00','PAN','-10','0','EUR','COMPLETED','90'],['CARD','Current','2026-12-31 10:00:00','2026-12-31 10:00:00','HOTEL','-110','0','USD','COMPLETED','220']];
+   state.accounts.push({id:'r',name:'Revolut',kind:'bank',inst:'Revolut',fmt:'revolut',currency:'EUR',_m:1});state.tx=[T('v','2026-12-31','HOTEL',-110,'otros',{acc:'r',bal:220,src:'viejo.csv'})];
+   imp(f);imp(f);const us=state.accounts.filter(a=>a.currency==='USD');return us.length===1&&state.tx.length===2&&state.tx.find(t=>t.id==='v').acc===us[0].id&&bankBalance(accById('r'))===90&&near(netWorth().total,290)}"""),
+ ('Un intento fallido sin servidor no retrasa el siguiente', """async()=>{state.settings.worker='https://worker.test';window.__api=async()=>{throw new TypeError('sin red')};state.apiTs=5;await syncBalances();const mal=state.apiTs===5;window.__api=async u=>u.includes('/balances')?{exchanges:{},errors:{}}:{};await syncBalances();return mal&&state.apiTs>5}"""),
+ ('Sin conexión el banco no pierde su turno', """async()=>{state.settings.worker='https://worker.test';state.accounts[0].ebUid='u1';Object.defineProperty(navigator,'onLine',{value:false,configurable:true});try{await syncConnectedBanks()}finally{delete navigator.onLine}const libre=!state.accounts[0].ebSyncAttemptTs;EB([],77);await syncConnectedBanks();return libre&&bankBalance(state.accounts[0])===77}"""),
+ ('Restaurar una copia conserva el servidor de respaldo y queda pendiente de subir', """()=>{Object.assign(state.settings,{workerFallback:'https://respaldo.test',deviceId:'dev_mio',lastRemote:9,pushed:3});state.dirty=3;const o=defaults();o.dirty=2;o.accounts=[{id:'z',name:'Z',kind:'bank'}];importBackup(o);$('bk-ok').click();const s=state.settings;return s.workerFallback==='https://respaldo.test'&&s.deviceId==='dev_mio'&&s.lastRemote===9&&state.dirty!==s.pushed}"""),
+]
+
+# Dos ventanas abiertas a la vez, y una actualización que se queda a medias
+SW_TEST = """async code=>{const run=async falla=>{const on={},puts=[];const c={add:async r=>{if(r.url.includes(falla))throw Error('red');puts.push(r.url)}};
+  new Function('self','caches','location',code)({addEventListener:(t,f)=>on[t]=f,skipWaiting(){},clients:{}},{open:async()=>c},location);let p;on.install({waitUntil:x=>p=x});try{await p;return 'ok'}catch(e){return 'no'}};
+  return [await run('js/app.js'),await run('icon-512'),await run('#nada')].join()}"""
+TWO_TABS = [
+ ('Dos ventanas: el gasto apuntado en una no lo borra la otra', "()=>{state.accounts=[{id:'b1',name:'B',kind:'bank',currency:'EUR',manualBal:0,_m:1}];state.tx=[];save(false)}",
+  "()=>{change(()=>state.tx.push({id:'nuevo',acc:'b1',date:today(),desc:'CAFE',amount:-2,cat:'otros'}));state.settings.token='NUEVO';save(false)}",
+  "()=>{save(false);const s=JSON.parse(localStorage.getItem(STORE));return s.tx.some(t=>t.id==='nuevo')&&s.settings.token==='NUEVO'&&s.dirty!==s.settings.pushed}"),
+ ('Dos ventanas: lo borrado en una no vuelve desde la otra', None, "()=>{change(()=>{state.tx=[]});save(false)}", "()=>{save(false);return JSON.parse(localStorage.getItem(STORE)).tx.length===0}"),
 ]
 
 async def correction_checks():
@@ -122,6 +144,14 @@ async def correction_checks():
                 good = await pg.evaluate(js) is True; why = ''
             except Exception as e: good, why = False, ' · ' + str(e).split('\n')[0][:160]
             out.append((good, name + why))
+        out.append((await pg.evaluate(SW_TEST, (ROOT / 'sw.js').read_text(encoding='utf-8')) == 'no,ok,ok', 'Una actualización descargada a medias no sustituye a la versión que funciona'))
+        pg2 = await pg.context.new_page(); await pg2.route(re.compile(r'^https://'), lambda r: r.abort())
+        await pg2.add_init_script('window.__NO_LIVE_WS__=true'); await pg2.goto(pg.url.split('#')[0]); await pg2.wait_for_selector('body[data-ready=true]', state='attached')
+        await pg.evaluate(PREP)
+        for name, prep, one, other in TWO_TABS:
+            if prep: await pg.evaluate(prep); await pg.wait_for_timeout(200)
+            await pg2.evaluate(one); await pg.wait_for_timeout(300)
+            out.append((await pg.evaluate(other) is True, name))
         if errs: out.append((False, 'Errores de página: ' + '; '.join(errs)[:300]))
         await b.close()
     return out

@@ -75,8 +75,8 @@ function parseBank(rows, fmt, head) {
     const iT = col(hs, 'completeddate', 'starteddate'), iD = col(hs, 'description'), iA = col(hs, 'amount'), iF = col(hs, 'fee'), iB = col(hs, 'balance'), iS = col(hs, 'state'), iC = col(hs, 'currency');
     for (const r of rows.slice(head + 1)) {
       if (iS >= 0 && !/COMPLETED/i.test(r[iS])) continue;
-      const a = toNum(r[iA]) - (toNum(r[iF]) || 0); if (!isFinite(a)) continue;
-      out.push({ date: toDate(r[iT]).slice(0, 10), desc: String(r[iD] || '').trim(), amount: round(a), bal: iB >= 0 ? toNum(r[iB]) : NaN, cur: r[iC] || 'EUR' });
+      const a = toNum(r[iA]) - (toNum(r[iF]) || 0), cur = String(r[iC] || 'EUR').trim().toUpperCase(); if (!isFinite(a)) continue;
+      out.push({ date: toDate(r[iT]).slice(0, 10), desc: String(r[iD] || '').trim(), amount: round(a), bal: iB >= 0 ? toNum(r[iB]) : NaN, cur });
     }
     meta.inst = 'Revolut'; return { rows: out.filter(x => x.date), meta };
   }
@@ -329,7 +329,9 @@ function openImport(rows, det, fname, map) {
   catch (e) { toast('No se pudo leer: ' + e.message); return; }
   if (!parsed.length) { toast('No hay movimientos en ' + fname); return; }
   const kinds = type === 'bank' ? ['bank'] : ['exchange', 'broker', 'wallet'];
-  const guess = state.accounts.find(a => (meta.iban && a.iban === meta.iban) || (det.fmt && a.fmt === det.fmt && kinds.includes(a.kind)));
+  // Revolut mezcla divisas en un mismo archivo: cada una va a su cuenta
+  const curOf = a => (a.currency || 'EUR').toUpperCase(), curs = [...new Set(parsed.map(p => p.cur).filter(Boolean))], main = curs.includes('EUR') ? 'EUR' : curs[0] || 'EUR';
+  const guess = state.accounts.find(a => (!curs.length || curOf(a) === main) && ((meta.iban && a.iban === meta.iban) || (det.fmt && a.fmt === det.fmt && kinds.includes(a.kind))));
   const dates = parsed.map(p => (p.date || p.t)).sort();
   const defName = meta.inst ? meta.inst + (meta.iban ? ' ·' + meta.iban.slice(-4) : '') : det.fmt ? F.name.split(' ')[0] : fname.replace(/\.\w+$/, '');
   modal('Importar ' + esc(fname), '<p>Formato detectado: <b>' + esc(F.name) + '</b> · ' + parsed.length + ' movimientos del ' + fmtDate(dates[0], { day: 'numeric', month: 'short', year: 'numeric' }) + ' al ' + fmtDate(dates.at(-1), { day: 'numeric', month: 'short', year: 'numeric' }) + '.</p>'
@@ -342,7 +344,7 @@ function openImport(rows, det, fname, map) {
     let added = 0, dup = 0;
     change(() => {
       let acc = accById($('imp-acc').value);
-      if (!acc) { acc = { id: 'a_' + uid(), name: $('imp-name').value.trim() || defName, kind: type === 'bank' ? 'bank' : 'exchange', inst: meta.inst || F.name.split(' ')[0], currency: 'EUR', iban: meta.iban || '', fmt: det.fmt, reportsSpain: det.fmt === 'binance' }; state.accounts.push(acc); }
+      if (!acc) { acc = { id: 'a_' + uid(), name: $('imp-name').value.trim() || defName, kind: type === 'bank' ? 'bank' : 'exchange', inst: meta.inst || F.name.split(' ')[0], currency: main, iban: meta.iban || '', fmt: det.fmt, reportsSpain: det.fmt === 'binance' }; state.accounts.push(acc); }
       if (meta.iban && !acc.iban) acc.iban = meta.iban;
       if (meta.holder && !acc.holder) acc.holder = String(meta.holder).trim();
       if (type === 'bank') {
@@ -354,8 +356,13 @@ function openImport(rows, det, fname, map) {
           else up += (Math.abs(a.bal + b.amount - b.bal) < .005) - (Math.abs(b.bal + a.amount - a.bal) < .005);
         }
         // Cada movimiento guardado solo absorbe una fila: dos iguales dentro del mismo archivo son dos movimientos
-        const seen = groupBy(state.tx, txKey);
-        parsed.forEach((p, i) => { const t = { id: 't_' + uid() + i, acc: acc.id, date: p.date, desc: p.desc, amount: p.amount, bal: isFinite(p.bal) ? p.bal : null, ord: up > 0 ? parsed.length - 1 - i : i, src: fname }; t.cat = categorize(t); const old = seen.get(txKey(t))?.shift(); if (old) { old.ord = t.ord; dup++; return; } state.tx.push(t); added++; });
+        const seen = groupBy(state.tx, txKey), accFor = cur => {
+          if (!cur || cur === curOf(acc)) return acc;
+          let o = state.accounts.find(x => x.kind === 'bank' && x.fmt === det.fmt && curOf(x) === cur);
+          if (!o) { o = { id: 'a_' + uid(), name: acc.name + ' ' + cur, kind: 'bank', inst: acc.inst, currency: cur, iban: '', fmt: det.fmt }; state.accounts.push(o); }
+          return o;
+        };
+        parsed.forEach((p, i) => { const to = accFor(p.cur), t = { id: 't_' + uid() + i, acc: to.id, date: p.date, desc: p.desc, amount: p.amount, bal: isFinite(p.bal) ? p.bal : null, ord: up > 0 ? parsed.length - 1 - i : i, src: fname }; t.cat = categorize(t); const old = seen.get(txKey(t))?.shift() || (to !== acc && seen.get(txKey({ ...t, acc: acc.id }))?.shift()); if (old) { old.acc = to.id; old.ord = t.ord; dup++; return; } state.tx.push(t); added++; });
       } else {
         // Kraken trae referencia única y a veces repite la fila provisional; en el resto, dos filas iguales son dos operaciones
         const seen = groupBy(state.ledger, lgKey), uniq = det.fmt === 'kraken';
@@ -364,7 +371,7 @@ function openImport(rows, det, fname, map) {
       }
     }, '');
     $('modal').close(); toast(added + ' movimientos importados' + (dup ? ' · ' + dup + ' ya estaban' : ''), true);
-    if (type !== 'bank') refreshPrices();
+    if (type !== 'bank' || curs.some(c => c !== 'EUR')) refreshPrices();
   };
 }
 
@@ -422,7 +429,7 @@ function importBackup(o) {
   o = stripUnsafeKeys(o);
   if (!o || !Array.isArray(o.accounts)) throw Error('No es una copia de Finanzas.');
   modal('Restaurar copia', '<p>La copia tiene ' + o.accounts.length + ' cuentas, ' + (o.tx || []).length + ' movimientos y ' + (o.ledger || []).length + ' operaciones. Sustituye lo que hay ahora (puedes deshacer).</p><button class="btn primary" type="button" id="bk-ok">Restaurar</button>');
-  $('bk-ok').onclick = () => { const keep = clone(state.settings); change(() => { state = migrate(o); state.settings = { ...state.settings, worker: keep.worker, token: keep.token, sync: keep.sync }; }, 'Copia restaurada'); $('modal').close(); };
+  $('bk-ok').onclick = () => { const keep = {}, dirty = state.dirty || 0; for (const k of LOCAL_ONLY) keep[k] = state.settings[k]; change(() => { state = migrate(o); Object.assign(state.settings, keep); state.dirty = Math.max(dirty, +state.dirty || 0, +keep.pushed || 0); }, 'Copia restaurada'); $('modal').close(); };
 }
 
 function openAIImportModal(opts = {}) {
