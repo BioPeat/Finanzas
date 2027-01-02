@@ -169,7 +169,7 @@ function purgeBankExcelForAccount(acc, opts = { removeSiblingExcelAccounts: true
   const targetInst = instKey(acc);
   if (opts.removeSiblingExcelAccounts !== false && targetInst) {
     const siblings = state.accounts.filter(other =>
-      other.id !== acc.id && other.kind === 'bank' && !other.ebUid && instKey(other) === targetInst
+      other.id !== acc.id && other.kind === 'bank' && !other.ebUid && instKey(other) === targetInst && accCur(other) === accCur(acc)
       && (other.fmt === targetInst || state.tx.some(t => t.acc === other.id && isFileImportSrc(t.src)) || !state.tx.some(t => t.acc === other.id && t.src === 'manual'))
     );
     if (siblings.length) {
@@ -200,7 +200,7 @@ function reconcileEnableBankingAccounts() {
   const ebAccs = state.accounts.filter(a => a.ebUid);
   let purged = false;
   if (ebAccs.length) {
-    const needPurge = ebAccs.some(a => hasUploadedBankExcel(a.id) || (instKey(a) && state.accounts.some(o => o.id !== a.id && o.kind === 'bank' && !o.ebUid && instKey(o) === instKey(a))));
+    const needPurge = ebAccs.some(a => hasUploadedBankExcel(a.id) || (instKey(a) && state.accounts.some(o => o.id !== a.id && o.kind === 'bank' && !o.ebUid && instKey(o) === instKey(a) && accCur(o) === accCur(a))));
     if (needPurge) {
       const before = clone(state);
       for (const a of ebAccs) purgeBankExcelForAccount(a, { removeSiblingExcelAccounts: true });
@@ -341,7 +341,7 @@ async function handleBankCallback() {
           || (hashB ? state.accounts.find(x => x.ebHash === hashB) : null)
           || (iban ? state.accounts.find(x => normIban(x.iban) === iban) : null)
           || (last4 && targetInst ? state.accounts.find(x => x.kind === 'bank' && normIban(x.iban).slice(-4) === last4 && instKey(x) === targetInst) : null)
-          || (targetInst ? state.accounts.find(x => x.kind === 'bank' && !x.ebUid && instKey(x) === targetInst) : null);
+          || (targetInst ? state.accounts.find(x => x.kind === 'bank' && !x.ebUid && instKey(x) === targetInst && accCur(x) === accCur(ba)) : null);
         if (!a) {
           a = { id: 'a_' + uid(), name: bankName + (last4 ? ' ·' + last4 : ''), kind: 'bank', inst: bankName, currency: ba.currency || 'EUR', iban, manualBal: 0 };
           state.accounts.push(a);

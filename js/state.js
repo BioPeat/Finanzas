@@ -1,6 +1,6 @@
 // ===== Estado, almacenamiento local, sincronización cifrada y utilidades =====
 "use strict";
-const APP_VERSION = 'v12', APP_REVISION = 44, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
+const APP_VERSION = 'v12', APP_REVISION = 45, STORE = 'caudal_v1', APP_NAME = 'Finanzas';
 const BOOT = 'finanzas_inicio'; // foto regenerable de Inicio para pintar al instante al abrir (index.html)
 
 const $ = id => document.getElementById(id);
@@ -338,6 +338,10 @@ addEventListener('storage', e => {
     state = migrate(mergeStates(state, o));
     for (const k of LOCAL_ONLY) state.settings[k] = o.settings[k];
     state.dirty = pending ? Math.max(dirty, o.dirty || 0, o.settings.pushed || 0) + 1 : o.dirty || 0;
+    // Si las dos escribieron a la vez, en el disco falta lo de esta: se vuelve a guardar ya mezclado
+    const older = (m, k, v) => !(m?.[k] >= v), falta = LISTS.some(k => { const m = Object.fromEntries(o[k].map(x => [x.id, x._m || 0])); return state[k].some(x => x.id && older(m, x.id, x._m || 0)); })
+      || Object.entries(state.deleted).some(([k, v]) => older(o.deleted, k, v)) || Object.entries(state.stamps).some(([g, s]) => Object.entries(s).some(([k, v]) => older(o.stamps[g], k, v)));
+    if (falta) queueSave(300);
     invalidateCalcCache(); if (ready) render(true);
   } catch (err) { console.warn(err); }
 });
@@ -713,6 +717,7 @@ function readPair() {
 
 const accById = id => (typeof txMemo === 'function' ? txMemo('accMap', () => new Map(state.accounts.map(a => [a.id, a]))).get(id) : state.accounts.find(a => a.id === id));
 const accName = id => accById(id)?.name || 'Cuenta';
+const accCur = a => (a.currency || 'EUR').toUpperCase();
 function instKey(a) {
   const s = String(a?.inst || a?.name || a?.api || '').toLowerCase();
   if (/santander/.test(s)) return 'santander';

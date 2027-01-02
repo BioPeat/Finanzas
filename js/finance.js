@@ -196,7 +196,7 @@ function selfTransferCandidates(m) {
   });
 }
 // ===== Activos, divisas y normalización =====
-const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK'];
+const FIAT = ['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'TRY', 'BRL', 'ARS', 'MXN', 'PLN', 'SEK', 'NOK', 'DKK', 'HUF', 'CZK', 'THB', 'MAD', 'AED', 'HKD', 'SGD', 'NZD', 'ILS', 'ZAR', 'ISK'];
 const STABLE = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'DAI', 'TUSD', 'USDP', 'PYUSD', 'USDE', 'EURC', 'EURI', 'EURT', 'USD1'];
 const EUR_STABLE = ['EURC', 'EURI', 'EURT'];
 const CLASS_NAMES = { cash: 'Efectivo y cuentas', crypto: 'Cripto', stable: 'Stablecoins', etf: 'ETF', fund: 'Fondos', stock: 'Acciones', index: 'Índices', bond: 'Renta fija', deriv: 'Derivados', other: 'Otros' };

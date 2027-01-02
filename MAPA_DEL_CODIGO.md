@@ -34,41 +34,41 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `save(sync = true, light = false)` · js/state.js:325
 - `saveDeferred(sync = false, light = true, ms = 180)` · js/state.js:327
 - `saveQuiet()` · js/state.js:329
-- `stateCoreJson()` · js/state.js:344
-- `snapObj(x)` · js/state.js:348
-- `sameObj(a, b, skipM = false)` · js/state.js:354
-- `coreRest()` · js/state.js:373
-- `coreSnapshot()` · js/state.js:380
-- `restoreSnapshot(s, caches)` · js/state.js:394
-- `markStamp(grp, key)` · js/state.js:400
-- `touchSetting(key)` · js/state.js:402
-- `stampChanges(before, snap)` · js/state.js:403
-- `change(fn, msg)` · js/state.js:438
-- `undo()` · js/state.js:449
-- `toast(text, canUndo = false)` · js/state.js:471
-### Sincronización cifrada entre dispositivos · línea 476
-- `b64u(b)` · js/state.js:477
-- `syncKey()` · js/state.js:479
-- `syncId()` · js/state.js:480
-- `syncPayload()` · js/state.js:482
-- `encrypt(obj)` · js/state.js:483
-- `decrypt(s)` · js/state.js:489
-- `snapWins(a, b)` · js/state.js:495
-- `ebDelKey(t)` · js/state.js:499
-- `mergeStates(local, remote)` · js/state.js:503
-- `scheduleSync(ms = 1500)` · js/state.js:536
-- `syncNow(manual = false)` · js/state.js:537
-- `ago(t)` · js/state.js:599
-- `paintSync()` · js/state.js:600
-- `pairLink()` · js/state.js:607
-- `isPrivateHost(h)` · js/state.js:613
-- `isSafeWorkerUrl(u)` · js/state.js:629
-- `hostOf(u)` · js/state.js:640
-- `applyPairData(cfg, hasLocal)` · js/state.js:641
-- `confirmPairDialog(cfg, hasLocal, hostChanged)` · js/state.js:662
-- `readPair()` · js/state.js:685
-- `instKey(a)` · js/state.js:716
-- `assetColor(sym)` · js/state.js:726
+- `stateCoreJson()` · js/state.js:348
+- `snapObj(x)` · js/state.js:352
+- `sameObj(a, b, skipM = false)` · js/state.js:358
+- `coreRest()` · js/state.js:377
+- `coreSnapshot()` · js/state.js:384
+- `restoreSnapshot(s, caches)` · js/state.js:398
+- `markStamp(grp, key)` · js/state.js:404
+- `touchSetting(key)` · js/state.js:406
+- `stampChanges(before, snap)` · js/state.js:407
+- `change(fn, msg)` · js/state.js:442
+- `undo()` · js/state.js:453
+- `toast(text, canUndo = false)` · js/state.js:475
+### Sincronización cifrada entre dispositivos · línea 480
+- `b64u(b)` · js/state.js:481
+- `syncKey()` · js/state.js:483
+- `syncId()` · js/state.js:484
+- `syncPayload()` · js/state.js:486
+- `encrypt(obj)` · js/state.js:487
+- `decrypt(s)` · js/state.js:493
+- `snapWins(a, b)` · js/state.js:499
+- `ebDelKey(t)` · js/state.js:503
+- `mergeStates(local, remote)` · js/state.js:507
+- `scheduleSync(ms = 1500)` · js/state.js:540
+- `syncNow(manual = false)` · js/state.js:541
+- `ago(t)` · js/state.js:603
+- `paintSync()` · js/state.js:604
+- `pairLink()` · js/state.js:611
+- `isPrivateHost(h)` · js/state.js:617
+- `isSafeWorkerUrl(u)` · js/state.js:633
+- `hostOf(u)` · js/state.js:644
+- `applyPairData(cfg, hasLocal)` · js/state.js:645
+- `confirmPairDialog(cfg, hasLocal, hostChanged)` · js/state.js:666
+- `readPair()` · js/state.js:689
+- `instKey(a)` · js/state.js:721
+- `assetColor(sym)` · js/state.js:731
 
 ## js/finance.js
 ### Categorías, finanzas, cartera, derivados, análisis y fiscalidad España · línea 1
@@ -184,10 +184,10 @@ Generado automáticamente a partir de los módulos `js/*.js`.
 - `readFile(file)` · js/importers.js:294
 - `importFiles(files)` · js/importers.js:311
 - `openImport(rows, det, fname, map)` · js/importers.js:325
-- `openMapper(rows, fname, rawText = '')` · js/importers.js:378
-- `openPositionsImport(rows, head, fname, map)` · js/importers.js:404
-- `importBackup(o)` · js/importers.js:428
-- `openAIImportModal(opts = {})` · js/importers.js:435
+- `openMapper(rows, fname, rawText = '')` · js/importers.js:380
+- `openPositionsImport(rows, head, fname, map)` · js/importers.js:406
+- `importBackup(o)` · js/importers.js:430
+- `openAIImportModal(opts = {})` · js/importers.js:437
 
 ## js/live.js
 ### Datos en directo (WebSocket, precios, velas OHLCV, técnico, radar y TradingView) · línea 1
